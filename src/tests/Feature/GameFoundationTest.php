@@ -82,6 +82,20 @@ class GameFoundationTest extends TestCase
         $this->assertNotSame($participant->session_token_hash, $response->getCookie('rsa_reconnect')?->getValue());
     }
 
+    public function test_qr_join_link_prefills_the_open_game(): void
+    {
+        $game = $this->createGame();
+
+        $this->get(route('join.create', ['code' => $game->code]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Join')
+                ->where('code', $game->code)
+                ->where('game.code', $game->code)
+                ->where('game.name', $game->name)
+                ->has('game.teams', 4));
+    }
+
     public function test_reconnect_cookie_restores_the_lobby_and_can_toggle_ready(): void
     {
         $game = $this->createGame();

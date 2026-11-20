@@ -7,7 +7,13 @@ const props = defineProps<{ code: string; game: null | { name: string; code: str
 const searchCode = ref(props.code);
 const form = useForm({ code: props.code, nickname: '', team_id: null as number | null });
 
-watch(() => props.code, (value) => { form.code = value; searchCode.value = value; });
+watch(
+    () => props.code,
+    (value) => {
+        form.code = value;
+        searchCode.value = value;
+    },
+);
 const loadGame = () => router.get(route('join.create'), { code: searchCode.value }, { preserveState: false });
 const join = () => form.post(route('join.store'));
 </script>
@@ -18,18 +24,68 @@ const join = () => form.post(route('join.store'));
         <div class="w-full max-w-xl">
             <Link :href="route('home')" class="mb-7 block text-center font-black tracking-wider text-amber-200">♛ ROYAL SHOPPING ARENA</Link>
             <section class="royal-glass p-6 sm:p-9">
-                <div class="text-center"><p class="text-sm font-bold uppercase tracking-[0.2em] text-amber-300">Entrée des joueurs</p><h1 class="mt-2 text-4xl font-black">Rejoignez l’arène</h1><p class="mt-2 text-violet-100/60">Saisissez le code à six chiffres affiché par l’organisateur.</p></div>
+                <div class="text-center">
+                    <p class="text-sm font-bold uppercase tracking-[0.2em] text-amber-300">Entrée des joueurs</p>
+                    <h1 class="mt-2 text-4xl font-black">Rejoignez l’arène</h1>
+                    <p class="mt-2 text-violet-100/60">Scannez le QR code de l’organisateur ou saisissez le code à six chiffres.</p>
+                </div>
                 <form v-if="!game" class="mt-8" @submit.prevent="loadGame">
-                    <label class="royal-field"><span>Code de partie</span><input v-model="searchCode" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" class="text-center text-3xl font-black tracking-[0.3em]" placeholder="000000" required /></label>
+                    <label class="royal-field"
+                        ><span>Code de partie</span
+                        ><input
+                            v-model="searchCode"
+                            inputmode="numeric"
+                            maxlength="6"
+                            pattern="[0-9]{6}"
+                            class="text-center text-3xl font-black tracking-[0.3em]"
+                            placeholder="000000"
+                            required
+                    /></label>
                     <p v-if="code && !game" class="mt-3 text-sm text-rose-300">Aucune partie ouverte ne correspond à ce code.</p>
                     <button type="submit" class="royal-button royal-button--gold mt-6 w-full">Continuer</button>
                 </form>
                 <form v-else class="mt-8 space-y-6" @submit.prevent="join">
-                    <div class="rounded-2xl border border-amber-300/20 bg-amber-300/10 p-4 text-center"><p class="text-sm text-amber-100/70">Partie {{ game.code }}</p><h2 class="text-xl font-black text-amber-100">{{ game.name }}</h2></div>
-                    <label class="royal-field"><span>Votre pseudo</span><input v-model="form.nickname" type="text" maxlength="40" autocomplete="nickname" placeholder="Ex. Capitaine Nova" required /><small v-if="form.errors.nickname">{{ form.errors.nickname }}</small></label>
-                    <fieldset><legend class="mb-3 text-sm font-bold text-violet-100">Choisissez votre équipe</legend><div class="grid grid-cols-2 gap-3"><button v-for="team in game.teams" :key="team.id" type="button" class="rounded-2xl border p-4 text-left transition" :class="form.team_id === team.id ? 'border-amber-300 bg-amber-300/15' : 'border-white/10 bg-white/5 hover:border-white/25'" @click="form.team_id = team.id"><span class="mb-3 block h-3 w-3 rounded-full" :style="{ backgroundColor: team.color }" /><strong>{{ team.name }}</strong></button></div><small v-if="form.errors.team_id" class="mt-2 block text-rose-300">{{ form.errors.team_id }}</small></fieldset>
-                    <button type="submit" class="royal-button royal-button--gold w-full" :disabled="form.processing || !form.team_id">{{ form.processing ? 'Connexion…' : 'Entrer dans le lobby' }}</button>
-                    <button type="button" class="w-full text-sm text-violet-200/60 hover:text-white" @click="router.get(route('join.create'))">Changer de code</button>
+                    <div class="rounded-2xl border border-amber-300/20 bg-amber-300/10 p-4 text-center">
+                        <p class="text-sm text-amber-100/70">Accès direct · {{ game.code }}</p>
+                        <h2 class="text-xl font-black text-amber-100">{{ game.name }}</h2>
+                    </div>
+                    <label class="royal-field"
+                        ><span>Votre pseudo</span
+                        ><input
+                            v-model="form.nickname"
+                            type="text"
+                            maxlength="40"
+                            autocomplete="nickname"
+                            placeholder="Ex. Capitaine Nova"
+                            required
+                        /><small v-if="form.errors.nickname">{{ form.errors.nickname }}</small></label
+                    >
+                    <fieldset>
+                        <legend class="mb-3 text-sm font-bold text-violet-100">Choisissez votre équipe</legend>
+                        <div class="grid grid-cols-2 gap-3">
+                            <button
+                                v-for="team in game.teams"
+                                :key="team.id"
+                                type="button"
+                                class="rounded-2xl border p-4 text-left transition"
+                                :class="
+                                    form.team_id === team.id ? 'border-amber-300 bg-amber-300/15' : 'border-white/10 bg-white/5 hover:border-white/25'
+                                "
+                                @click="form.team_id = team.id"
+                            >
+                                <span class="mb-3 block h-3 w-3 rounded-full" :style="{ backgroundColor: team.color }" /><strong>{{
+                                    team.name
+                                }}</strong>
+                            </button>
+                        </div>
+                        <small v-if="form.errors.team_id" class="mt-2 block text-rose-300">{{ form.errors.team_id }}</small>
+                    </fieldset>
+                    <button type="submit" class="royal-button royal-button--gold w-full" :disabled="form.processing || !form.team_id">
+                        {{ form.processing ? 'Connexion…' : 'Entrer dans le lobby' }}
+                    </button>
+                    <button type="button" class="w-full text-sm text-violet-200/60 hover:text-white" @click="router.get(route('join.create'))">
+                        Changer de code
+                    </button>
                 </form>
             </section>
         </div>

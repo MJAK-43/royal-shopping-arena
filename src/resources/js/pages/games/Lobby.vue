@@ -24,8 +24,11 @@ const props = defineProps<{
 
 const qrCode = ref('');
 const copied = ref(false);
+const copiedJoinLink = ref(false);
+const qrOpen = ref(false);
 const busy = ref(false);
 const now = ref(Date.now());
+const joinUrl = computed(() => route('join.create', { code: props.game.code }));
 const me = computed(() =>
     props.game.teams.flatMap((team) => team.participants).find((participant) => participant.id === props.viewer.participant_id),
 );
@@ -54,13 +57,34 @@ const copyCode = async () => {
     copied.value = true;
     window.setTimeout(() => (copied.value = false), 1500);
 };
+const copyJoinLink = async () => {
+    await navigator.clipboard.writeText(joinUrl.value);
+    copiedJoinLink.value = true;
+    window.setTimeout(() => (copiedJoinLink.value = false), 1500);
+};
+const downloadQrCode = () => {
+    if (!qrCode.value) return;
+
+    const link = document.createElement('a');
+    link.href = qrCode.value;
+    link.download = `royal-shopping-arena-${props.game.code}.png`;
+    link.click();
+};
+const closeQrOnEscape = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') qrOpen.value = false;
+};
 const isOnline = (participant: Participant) => participant.last_seen_at && Date.now() - new Date(participant.last_seen_at).getTime() < 45000;
 
 onMounted(async () => {
-    const joinUrl = `${window.location.origin}/join?code=${props.game.code}`;
-    qrCode.value = await QRCode.toDataURL(joinUrl, { width: 240, margin: 1, color: { dark: '#24103d', light: '#ffffff' } });
+    qrCode.value = await QRCode.toDataURL(joinUrl.value, {
+        width: 640,
+        margin: 2,
+        errorCorrectionLevel: 'H',
+        color: { dark: '#24103d', light: '#ffffff' },
+    });
     refreshTimer = setInterval(refresh, 10000);
     clockTimer = setInterval(() => (now.value = Date.now()), 1000);
+    window.addEventListener('keydown', closeQrOnEscape);
     echo?.channel(`games.${props.game.code}`).listen('.game.state.changed', refresh);
     if (!props.viewer.is_staff)
         presenceTimer = setInterval(
@@ -73,6 +97,7 @@ onBeforeUnmount(() => {
     clearInterval(refreshTimer);
     clearInterval(presenceTimer);
     clearInterval(clockTimer);
+    window.removeEventListener('keydown', closeQrOnEscape);
     echo?.leave(`games.${props.game.code}`);
 });
 </script>
@@ -105,7 +130,30 @@ onBeforeUnmount(() => {
                         {{ game.code }}
                     </button>
                     <p class="mt-2 text-sm text-violet-100/55">{{ copied ? 'Code copié !' : 'Touchez le code pour le copier' }}</p>
-                    <img v-if="qrCode" :src="qrCode" alt="QR code pour rejoindre la partie" class="mx-auto mt-6 w-48 rounded-2xl bg-white p-2" />
+                    <div class="mt-6 rounded-3xl border border-amber-300/20 bg-white/[0.06] p-4">
+                        <p class="font-black text-amber-200">Scannez pour rejoindre</p>
+                        <p class="mt-1 text-xs text-violet-100/55">Le code de la partie sera rempli automatiquement.</p>
+                        <button
+                            v-if="qrCode"
+                            type="button"
+                            class="group mx-auto mt-4 block rounded-2xl bg-white p-2 shadow-xl shadow-black/20 transition hover:scale-[1.02] focus:outline-none focus:ring-4 focus:ring-amber-300/40"
+                            aria-label="Afficher le QR code en plein écran"
+                            @click="qrOpen = true"
+                        >
+                            <img :src="qrCode" alt="QR code pour rejoindre la partie" class="w-48 rounded-xl" />
+                        </button>
+                        <div class="mt-4 grid grid-cols-2 gap-2 text-xs font-bold">
+                            <button type="button" class="rounded-xl bg-white/10 px-3 py-2.5 hover:bg-white/15" @click="qrOpen = true">
+                                Plein écran
+                            </button>
+                            <button type="button" class="rounded-xl bg-white/10 px-3 py-2.5 hover:bg-white/15" @click="copyJoinLink">
+                                {{ copiedJoinLink ? 'Lien copié !' : 'Copier le lien' }}
+                            </button>
+                        </div>
+                        <button type="button" class="mt-2 text-xs font-semibold text-violet-200/60 hover:text-white" @click="downloadQrCode">
+                            Télécharger le QR code
+                        </button>
+                    </div>
                     <h1 class="mt-6 text-2xl font-black">{{ game.name }}</h1>
                     <p class="mt-2 text-violet-100/60">{{ game.participant_count }} / {{ game.max_participants }} joueurs connectés</p>
                     <div class="mt-5 h-2 overflow-hidden rounded-full bg-white/10">
@@ -231,4 +279,35 @@ onBeforeUnmount(() => {
             </section>
         </div>
     </main>
+
+    <Teleport to="body">
+        <div
+            v-if="qrOpen"
+            class="fixed inset-0 z-[100] grid place-items-center bg-[#0d0418]/95 p-5 text-white backdrop-blur-xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="join-qr-title"
+            @click.self="qrOpen = false"
+        >
+            <section class="w-full max-w-2xl text-center">
+                <button
+                    type="button"
+                    class="absolute right-5 top-5 grid h-12 w-12 place-items-center rounded-full border border-white/15 bg-white/10 text-2xl hover:bg-white/20"
+                    aria-label="Fermer le QR code"
+                    @click="qrOpen = false"
+                >
+                    ×
+                </button>
+                <p class="text-sm font-bold uppercase tracking-[0.24em] text-amber-300">Royal Shopping Arena</p>
+                <h2 id="join-qr-title" class="mt-3 text-3xl font-black sm:text-5xl">Scannez pour rejoindre</h2>
+                <p class="mt-3 text-lg text-violet-100/65">Ouvrez l’appareil photo de votre téléphone et visez ce QR code.</p>
+                <div class="mx-auto mt-8 w-fit rounded-[2rem] bg-white p-4 shadow-2xl shadow-violet-950/60 sm:p-6">
+                    <img :src="qrCode" alt="QR code de participation" class="w-[min(70vw,28rem)] rounded-2xl" />
+                </div>
+                <p class="mt-6 text-sm text-violet-100/60">Code de secours</p>
+                <p class="mt-1 text-4xl font-black tracking-[0.2em] text-amber-200 sm:text-6xl">{{ game.code }}</p>
+                <button type="button" class="royal-button royal-button--gold mt-7" @click="downloadQrCode">Télécharger le QR code</button>
+            </section>
+        </div>
+    </Teleport>
 </template>
