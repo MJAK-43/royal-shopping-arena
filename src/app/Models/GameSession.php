@@ -109,6 +109,11 @@ class GameSession extends Model
         return $this->hasMany(CardActivation::class);
     }
 
+    public function surpriseEvents(): HasMany
+    {
+        return $this->hasMany(SurpriseEvent::class);
+    }
+
     public function winner(): BelongsTo
     {
         return $this->belongsTo(Team::class, 'winner_team_id');

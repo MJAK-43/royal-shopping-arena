@@ -15,6 +15,7 @@ use App\Models\LiquidationMatch;
 use App\Models\MiniGameSession;
 use App\Models\ShopVisit;
 use App\Models\StoreDistributionBatch;
+use App\Models\SurpriseEvent;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -79,6 +80,39 @@ class GamePlayController extends Controller
                 'ranking' => $miniGame->scores()->with('team:id,name,color')->orderByDesc('score')->orderBy('id')->get(),
                 'mini_game_name' => $miniGame->type->name,
             ];
+        }
+
+        if ($round && $game->current_phase === GamePhaseType::Rewards) {
+            $revenge = SurpriseEvent::query()->where('game_round_id', $round->id)->where('type', 'last_place_revenge')
+                ->with('recipient:id,name,color')->first();
+            $phaseData = ['revenge' => $revenge ? [
+                'recipient' => $revenge->recipient,
+                'reward_type' => $revenge->reward_type,
+                'reward_payload' => $revenge->reward_payload,
+                'tie_break' => $revenge->tie_break,
+            ] : null];
+        }
+
+        if ($round && $game->current_phase === GamePhaseType::SurpriseEvent) {
+            $surprise = SurpriseEvent::query()->where('game_round_id', $round->id)->where('type', 'destiny_gift')
+                ->with('recipient:id,name,color')->first();
+            $ownVote = $surprise && $participant
+                ? $surprise->votes()->where('voter_team_id', $participant->team_id)->value('target_team_id')
+                : null;
+            $phaseData = ['surprise' => $surprise ? [
+                'id' => $surprise->id,
+                'status' => $surprise->status,
+                'threshold' => $surprise->active_team_threshold,
+                'vote_count' => $surprise->votes()->count(),
+                'eligible_team_count' => $game->teams()->where('status', 'active')->count(),
+                'own_vote_team_id' => $ownVote,
+                'can_vote' => (bool) ($participant?->is_captain && $surprise->status === 'voting' && ! $ownVote),
+                'recipient' => $surprise->recipient,
+                'can_open' => (bool) ($participant?->is_captain && $surprise->status === 'ready_to_open' && $participant->team_id === $surprise->recipient_team_id),
+                'reward_type' => $surprise->reward_type,
+                'reward_payload' => $surprise->reward_payload,
+                'tie_break' => $surprise->tie_break,
+            ] : null];
         }
 
         if ($round && $game->current_phase === GamePhaseType::StoreDistribution) {

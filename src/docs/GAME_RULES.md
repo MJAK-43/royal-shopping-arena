@@ -63,3 +63,14 @@ Le prompt maître joint reste la source complète pour le catalogue des cartes e
 - Seconde Chance ajoute un duel complet de trois questions ; ce second résultat est définitif.
 - Ange Gardien laisse le transfert des biens s’exécuter mais maintient le perdant parmi les équipes actives.
 - Les multiplicateurs compatibles se cumulent multiplicativement.
+
+## Décisions Phase 6
+
+- Le Cadeau du Destin se déclenche au maximum une fois lorsque le nombre d’équipes actives atteint exactement cinq, puis une fois lorsqu’il atteint exactement trois.
+- Chaque capitaine actif dispose d’un vote secret et définitif ; le vote pour sa propre équipe est autorisé. Seuls le nombre de votes reçus et le propre choix du votant sont projetés.
+- L’équipe ayant le plus de voix reçoit le cadeau. Toute égalité est résolue avec un nonce, la liste ordonnée des candidats et l’index sélectionné.
+- À expiration, les votes reçus sont dépouillés. Sans aucun vote, toutes les équipes actives sont placées dans le départage afin que la partie ne reste jamais bloquée.
+- Seul le capitaine bénéficiaire ouvre la boîte. Tant qu’elle reste fermée, la phase surprise ne peut pas se terminer.
+- Le tirage exclut les cartes épuisées, les boutiques déjà attribuées et une pénalité de points lorsque le solde est nul. Une pénalité est plafonnée au solde et n’élimine jamais l’équipe.
+- La Revanche du Dernier survient une fois, lors d’une inauguration tirée secrètement à partir de la deuxième. Le dernier reçoit gratuitement une carte disponible, sans immunité.
+- Une égalité à la dernière place suit le même départage sécurisé. Un inventaire plein ou un stock épuisé produit une résolution sans carte plutôt qu’une duplication.

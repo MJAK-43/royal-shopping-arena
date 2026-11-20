@@ -2,7 +2,7 @@
 
 ## Phase actuelle
 
-Phase 5 — Cartes de pouvoir, terminée localement le 20 novembre 2026.
+Phase 6 — Événements spéciaux, terminée localement le 20 novembre 2026.
 
 ## Livré
 
@@ -17,11 +17,17 @@ Phase 5 — Cartes de pouvoir, terminée localement le 20 novembre 2026.
 - Intégration aux inaugurations, distributions et liquidations : multiplicateur, avantage, points détournés, Droit du Roi, Ange Gardien, duel Pierre-Feuille-Ciseaux et Seconde Chance.
 - Interface mobile de boutique, inventaire, activation, ciblage, espionnage et contre-pouvoirs.
 - Résolution automatique des fenêtres expirées par le planificateur.
+- Cadeau du Destin déclenché une seule fois aux seuils de cinq et trois équipes actives, avec vote secret par capitaine et auto-vote autorisé.
+- Départage aléatoire prouvable, ouverture obligatoire par le capitaine bénéficiaire et récompenses limitées aux ressources réellement disponibles.
+- Récompenses du Destin : pénalité de points plafonnée au solde, carte disponible ou boutique neutre, sans élimination automatique.
+- Revanche du Dernier planifiée secrètement à partir de la deuxième inauguration et attribution gratuite d’une carte disponible au dernier du classement.
+- Ordre de résolution figé dans la machine à états : classement, récompenses, boutique, distribution, liquidation, victoire puis surprise.
+- Interface mobile dédiée au vote, à l’attente du bénéficiaire, à l’ouverture et à la révélation de la récompense.
 
 ## Vérifications
 
-- Migration Phase 5 réversible sur SQLite.
-- Suite PHP complète, TypeScript strict et build Vite de production validés.
+- Migration Phase 6 réversible sur SQLite (montée, rollback et remontée validés).
+- Suite PHP complète de 65 tests, TypeScript strict et build Vite de production validés.
 - Aucun changement effectué sur le serveur de production.
 
 ## Hypothèses documentées
@@ -31,13 +37,15 @@ Phase 5 — Cartes de pouvoir, terminée localement le 20 novembre 2026.
 - Pierre-Feuille-Ciseaux utilise trois choix collectifs ; une égalité finale conserve le départage sécurisé du duel.
 - Les multiplicateurs compatibles se cumulent multiplicativement.
 - Les changements administratifs du catalogue ne modifient jamais une partie déjà lancée.
+- La Revanche du Dernier est tirée entre la manche 2 et la dernière manche théorique de distribution ; le numéro reste absent des projections joueur.
+- Si aucun vote du Destin n’est reçu avant expiration, toutes les équipes actives participent au départage sécurisé.
+- Une récompense indisponible est exclue du tirage ; si toutes le sont, l’événement se résout sans récompense.
 
 ## Limites connues
 
-- Les événements Cadeau du Destin, Revanche du Dernier et récompenses surprises relèvent de la Phase 6.
 - Les illustrations finales, animations spécialisées et sons relèvent de la Phase 7.
 - La QA visuelle automatisée reste indisponible à cause du runtime navigateur local.
 
 ## Prochaine étape
 
-Phase 6 : événements à cinq et trois équipes, votes secrets, cadeaux, Revanche du Dernier et ordre fixe des événements simultanés.
+Phase 7 : direction artistique finale, animations premium, sons, accessibilité visuelle et QA navigateur multi-écran.

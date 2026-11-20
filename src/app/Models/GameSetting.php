@@ -14,6 +14,7 @@ class GameSetting extends Model
         return [
             'destiny_gift_enabled' => 'boolean',
             'last_place_revenge_enabled' => 'boolean',
+            'last_place_revenge_round' => 'integer',
         ];
     }
 

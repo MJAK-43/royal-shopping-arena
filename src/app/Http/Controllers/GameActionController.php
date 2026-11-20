@@ -8,12 +8,14 @@ use App\Domain\Games\LiquidationEngine;
 use App\Domain\Games\LiquidationSelectionEngine;
 use App\Domain\Games\ParticipantSession;
 use App\Domain\Games\PowerShopEngine;
+use App\Domain\Games\SpecialEventEngine;
 use App\Domain\Games\StoreDistributionEngine;
 use App\Domain\Games\SubmitBid;
 use App\Domain\Games\SubmitMiniGameAnswer;
 use App\Enums\UserRole;
 use App\Http\Requests\CardActionRequest;
 use App\Http\Requests\CardReactionRequest;
+use App\Http\Requests\OpenDestinyGiftRequest;
 use App\Http\Requests\PurchaseCardRequest;
 use App\Http\Requests\SelectLiquidationTeamRequest;
 use App\Http\Requests\SkipShopRequest;
@@ -21,6 +23,7 @@ use App\Http\Requests\SubmitBidRequest;
 use App\Http\Requests\SubmitLiquidationAnswerRequest;
 use App\Http\Requests\SubmitMiniGameAnswerRequest;
 use App\Http\Requests\SubmitStoreDistributionRequest;
+use App\Http\Requests\SurpriseVoteRequest;
 use App\Models\CardActivation;
 use App\Models\GameSession;
 use Illuminate\Http\RedirectResponse;
@@ -28,6 +31,24 @@ use Illuminate\Http\Request;
 
 class GameActionController extends Controller
 {
+    public function surpriseVote(SurpriseVoteRequest $request, GameSession $game, ParticipantSession $sessions, SpecialEventEngine $events): RedirectResponse
+    {
+        $participant = $sessions->resolve($request, $game);
+        abort_unless($participant, 403);
+        $events->vote($game, $participant, $request->integer('target_team_id'), $request->validated('idempotency_key'));
+
+        return back(303)->with('success', 'Votre vote secret est verrouillé.');
+    }
+
+    public function openDestinyGift(OpenDestinyGiftRequest $request, GameSession $game, ParticipantSession $sessions, SpecialEventEngine $events): RedirectResponse
+    {
+        $participant = $sessions->resolve($request, $game);
+        abort_unless($participant, 403);
+        $events->openDestinyGift($game, $participant, $request->validated('idempotency_key'));
+
+        return back(303)->with('success', 'Le cadeau du Destin est révélé.');
+    }
+
     public function purchaseCard(PurchaseCardRequest $request, GameSession $game, ParticipantSession $sessions, PowerShopEngine $shop): RedirectResponse
     {
         $participant = $sessions->resolve($request, $game);

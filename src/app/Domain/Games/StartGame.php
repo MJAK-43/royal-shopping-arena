@@ -70,6 +70,13 @@ final class StartGame
             }
             $this->cards->create($game);
 
+            $revengeRound = null;
+            if ($game->settings->last_place_revenge_enabled) {
+                $expectedRounds = max(2, (int) ceil($game->settings->store_count / $game->settings->stores_per_inauguration));
+                $revengeRound = random_int(2, $expectedRounds);
+            }
+            $game->settings->update(['last_place_revenge_round' => $revengeRound]);
+
             $game->update([
                 'status' => GameStatus::InProgress,
                 'current_round' => 1,
@@ -82,6 +89,7 @@ final class StartGame
                 'round' => 1,
                 'phase' => $phase->value,
                 'store_count' => $game->settings->store_count,
+                'last_place_revenge_scheduled' => (bool) $revengeRound,
             ], $idempotencyKey, $actor);
 
             return $game->fresh();

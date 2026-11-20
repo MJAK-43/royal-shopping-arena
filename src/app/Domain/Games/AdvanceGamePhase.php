@@ -26,6 +26,7 @@ final class AdvanceGamePhase
         private readonly LiquidationSelectionEngine $selections,
         private readonly LiquidationEngine $liquidations,
         private readonly PowerShopEngine $shop,
+        private readonly SpecialEventEngine $specialEvents,
     ) {}
 
     public function handle(GameSession $game, int $expectedVersion, string $idempotencyKey, ?User $actor = null): GameSession
@@ -65,6 +66,23 @@ final class AdvanceGamePhase
 
             if ($current === GamePhaseType::Ranking) {
                 $this->ranking->resolve($game);
+            }
+
+            if ($current === GamePhaseType::SurpriseEvent) {
+                $event = $game->surpriseEvents()->where('game_round_id', $game->rounds()->where('number', $game->current_round)->value('id'))
+                    ->where('type', 'destiny_gift')->lockForUpdate()->first();
+                if ($event?->status === 'voting') {
+                    $event = $this->specialEvents->resolveCurrentVote($game);
+                    $game->increment('state_version');
+                    $this->events->record($game, 'surprise.voting_closed', [
+                        'surprise_event_id' => $event?->id,
+                    ], $idempotencyKey, $actor);
+
+                    return $game->fresh();
+                }
+                if ($event?->status === 'ready_to_open') {
+                    throw ValidationException::withMessages(['gift' => "L'équipe bénéficiaire doit ouvrir son cadeau avant de continuer."]);
+                }
             }
 
             $round = $game->rounds()->where('number', $game->current_round)->firstOrFail();
@@ -176,11 +194,17 @@ final class AdvanceGamePhase
             if ($next === GamePhaseType::PowerShop) {
                 $this->shop->start($game);
             }
+            if ($next === GamePhaseType::Rewards) {
+                $this->specialEvents->resolveLastPlaceRevenge($game);
+            }
             if ($next === GamePhaseType::FirstLiquidationSelection) {
                 $this->selections->start($game);
             }
             if ($next === GamePhaseType::Liquidation) {
                 $this->liquidations->start($game);
+            }
+            if ($next === GamePhaseType::SurpriseEvent) {
+                $this->specialEvents->startDestinyGift($game);
             }
             $this->events->record($game, 'phase.advanced', [
                 'from' => $current->value,

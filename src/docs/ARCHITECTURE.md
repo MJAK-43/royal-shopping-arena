@@ -53,6 +53,14 @@ La résolution transfère chaque boutique via `TransferStoreOwnership`, chaque p
 - Jeton invité aléatoire 256 bits, cookie HTTP-only/SameSite=Lax/Secure sous HTTPS, empreinte SHA-256 en base.
 - Secrets Reverb absents du dépôt et injectés par l'environnement.
 
+## Événements spéciaux
+
+`SpecialEventEngine` est l’unique point d’entrée des deux événements. `surprise_events` matérialise le déclencheur unique (`destiny:5`, `destiny:3` ou `last_place_revenge`), son état, le bénéficiaire, la preuve de départage et la récompense. La contrainte unique par partie interdit tout redéclenchement concurrent.
+
+Les choix confidentiels résident dans `surprise_votes`, avec une contrainte unique par équipe et événement. La projection Inertia n’expose jamais les cibles des autres équipes. Le dépouillement transforme l’événement en `ready_to_open` ; la machine à états refuse alors de quitter la phase avant l’ouverture par le capitaine autorisé.
+
+Le tirage de récompense est effectué sous verrou dans la même transaction que son application. Les points réutilisent `AdjustTeamPoints`, les boutiques `TransferStoreOwnership` et les cartes les exemplaires physiques du stock de partie. `VictoryEvaluator` est exécuté après une boutique offerte. La Revanche du Dernier est résolue dans la phase Récompenses, avant toute ouverture de boutique, tandis que le Cadeau du Destin reste cantonné à la phase Surprise.
+
 ## Cartes de pouvoir
 
 `card_definitions` est le catalogue administratif. Au lancement, `CardCatalogSnapshot` copie prix et quantités dans `game_card_stocks`, puis crée chaque `card_instances` individuellement. L’unicité physique est ainsi garantie jusqu’à l’achat, au transfert et à la destruction.

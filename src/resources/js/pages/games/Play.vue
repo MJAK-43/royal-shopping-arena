@@ -36,7 +36,13 @@ type PhaseData = {
         winner: Team;
         immune_store_id: number | null;
         can_distribute: boolean;
-        allocations: { id: number; store_id: number; recipient_team_id: number | null; store: { id: number; name: string; category: string }; recipient: Team | null }[];
+        allocations: {
+            id: number;
+            store_id: number;
+            recipient_team_id: number | null;
+            store: { id: number; name: string; category: string };
+            recipient: Team | null;
+        }[];
     } | null;
     liquidation?: {
         id: number;
@@ -68,10 +74,46 @@ type PhaseData = {
         inventory_count: number;
         inventory_limit: number;
     };
+    revenge?: {
+        recipient: Team;
+        reward_type: string;
+        reward_payload: { card_name?: string };
+        tie_break: { candidate_team_ids: number[]; nonce: string; selected_index: number } | null;
+    } | null;
+    surprise?: {
+        id: number;
+        status: 'voting' | 'ready_to_open' | 'resolved';
+        threshold: number;
+        vote_count: number;
+        eligible_team_count: number;
+        own_vote_team_id: number | null;
+        can_vote: boolean;
+        recipient: Team | null;
+        can_open: boolean;
+        reward_type: string | null;
+        reward_payload: { amount?: number; card_name?: string; store_name?: string } | null;
+        tie_break: { candidate_team_ids: number[]; nonce: string; selected_index: number } | null;
+    } | null;
 };
-type CardDefinition = { key: string; name: string; description: string; activation_windows?: string[]; target_mode?: string; hostile?: boolean; counter_card?: boolean };
+type CardDefinition = {
+    key: string;
+    name: string;
+    description: string;
+    activation_windows?: string[];
+    target_mode?: string;
+    hostile?: boolean;
+    counter_card?: boolean;
+};
 type PowerCard = { id: number; status?: string; price: number; definition: CardDefinition; can_activate?: boolean };
-type PendingCard = { id: number; source_team: Team; definition: CardDefinition; target_team_ids: number[]; reaction_deadline_at: string; has_reacted: boolean; can_refuse: boolean };
+type PendingCard = {
+    id: number;
+    source_team: Team;
+    definition: CardDefinition;
+    target_team_ids: number[];
+    reaction_deadline_at: string;
+    has_reacted: boolean;
+    can_refuse: boolean;
+};
 
 const props = defineProps<{
     game: {
@@ -103,11 +145,14 @@ const answer = ref('');
 const selectedTeamId = ref<number | null>(null);
 const immuneStoreId = ref<number | null>(props.phase_data.distribution?.immune_store_id ?? null);
 const distributionTeams = ref<Record<number, number>>(
-    Object.fromEntries((props.phase_data.distribution?.allocations ?? []).map((item) => [item.store_id, item.recipient_team_id ?? props.viewer.team_id ?? 0])),
+    Object.fromEntries(
+        (props.phase_data.distribution?.allocations ?? []).map((item) => [item.store_id, item.recipient_team_id ?? props.viewer.team_id ?? 0]),
+    ),
 );
 const activeCardId = ref<number | null>(null);
 const cardTargetTeams = ref<number[]>([]);
 const cardTargetStores = ref<number[]>([]);
+const surpriseTargetId = ref<number | null>(props.phase_data.surprise?.own_vote_team_id ?? null);
 const currentTeam = computed(() => props.game.teams.find((team) => team.id === props.viewer.team_id));
 const remainingSeconds = computed(() =>
     props.game.phase_deadline_at ? Math.max(0, Math.ceil((new Date(props.game.phase_deadline_at).getTime() - now.value) / 1000)) : null,
@@ -179,12 +224,20 @@ const submitLiquidationAnswer = () => {
 
 const buyCard = (cardInstanceId: number | null, mystery = false) => {
     busy.value = true;
-    router.post(route('games.shop.purchase', { game: props.game.code }), { card_instance_id: cardInstanceId, mystery, idempotency_key: key() }, { preserveScroll: true, onFinish: () => (busy.value = false) });
+    router.post(
+        route('games.shop.purchase', { game: props.game.code }),
+        { card_instance_id: cardInstanceId, mystery, idempotency_key: key() },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
 };
 
 const skipShop = () => {
     busy.value = true;
-    router.post(route('games.shop.skip', { game: props.game.code }), { idempotency_key: key() }, { preserveScroll: true, onFinish: () => (busy.value = false) });
+    router.post(
+        route('games.shop.skip', { game: props.game.code }),
+        { idempotency_key: key() },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
 };
 
 const activateCard = (card: PowerCard) => {
@@ -192,11 +245,24 @@ const activateCard = (card: PowerCard) => {
     router.post(
         route('games.cards.activate', { game: props.game.code }),
         { card_instance_id: card.id, target_team_ids: cardTargetTeams.value, target_store_ids: cardTargetStores.value, idempotency_key: key() },
-        { preserveScroll: true, onSuccess: () => { activeCardId.value = null; cardTargetTeams.value = []; cardTargetStores.value = []; }, onFinish: () => (busy.value = false) },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                activeCardId.value = null;
+                cardTargetTeams.value = [];
+                cardTargetStores.value = [];
+            },
+            onFinish: () => (busy.value = false),
+        },
     );
 };
 
-const reactToCard = (activation: PendingCard, protectedTeamId: number, counterCardId: number | null, reactionType: 'cancel' | 'reflect' | 'refuse') => {
+const reactToCard = (
+    activation: PendingCard,
+    protectedTeamId: number,
+    counterCardId: number | null,
+    reactionType: 'cancel' | 'reflect' | 'refuse',
+) => {
     busy.value = true;
     router.post(
         route('games.cards.react', { game: props.game.code, activation: activation.id }),
@@ -207,7 +273,37 @@ const reactToCard = (activation: PendingCard, protectedTeamId: number, counterCa
 
 const resolveCard = (activation: PendingCard) => {
     busy.value = true;
-    router.post(route('games.cards.resolve', { game: props.game.code, activation: activation.id }), {}, { preserveScroll: true, onFinish: () => (busy.value = false) });
+    router.post(
+        route('games.cards.resolve', { game: props.game.code, activation: activation.id }),
+        {},
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+
+const submitSurpriseVote = () => {
+    if (!surpriseTargetId.value) return;
+    busy.value = true;
+    router.post(
+        route('games.surprise.vote', { game: props.game.code }),
+        { target_team_id: surpriseTargetId.value, idempotency_key: key() },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+
+const openDestinyGift = () => {
+    busy.value = true;
+    router.post(
+        route('games.surprise.open', { game: props.game.code }),
+        { idempotency_key: key() },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+
+const rewardLabel = (type: string | null, payload: { amount?: number; card_name?: string; store_name?: string } | null) => {
+    if (type === 'point_penalty') return `${Math.abs(payload?.amount ?? 0)} points perdus`;
+    if (type === 'power_card') return `Carte offerte : ${payload?.card_name}`;
+    if (type === 'neutral_store') return `Boutique offerte : ${payload?.store_name}`;
+    return 'Aucune récompense disponible';
 };
 
 const control = (action: 'pause' | 'resume' | 'cancel' | 'advance') => {
@@ -448,19 +544,98 @@ onBeforeUnmount(() => {
                 </div>
             </section>
 
+            <section v-else-if="game.current_phase?.value === 'rewards'" class="royal-glass mt-5 p-7 text-center sm:p-10">
+                <Sparkles class="mx-auto h-12 w-12 text-amber-300" />
+                <template v-if="phase_data.revenge">
+                    <p class="mt-4 text-sm font-black uppercase tracking-[0.22em] text-rose-200">Revanche du Dernier</p>
+                    <h2 class="mt-3 text-3xl font-black">{{ phase_data.revenge.recipient.name }} reçoit une carte gratuite</h2>
+                    <p class="mt-3 text-violet-100/60">{{ phase_data.revenge.reward_payload.card_name ?? 'Le stock disponible est épuisé.' }}</p>
+                </template>
+                <template v-else>
+                    <h2 class="mt-4 text-3xl font-black">Récompenses de l’inauguration</h2>
+                    <p class="mt-3 text-violet-100/60">
+                        Le classement est verrouillé. La Boutique des Pouvoirs va maintenant accueillir les équipes qualifiées.
+                    </p>
+                </template>
+            </section>
+
+            <section v-else-if="game.current_phase?.value === 'surprise_event'" class="royal-glass mt-5 overflow-hidden p-7 text-center sm:p-10">
+                <PackageOpen class="mx-auto h-14 w-14 text-amber-300" />
+                <template v-if="!phase_data.surprise">
+                    <h2 class="mt-4 text-3xl font-black">Aucun événement cette manche</h2>
+                    <p class="mt-3 text-violet-100/60">L’arène reste calme… pour le moment.</p>
+                </template>
+                <template v-else-if="phase_data.surprise.status === 'voting'">
+                    <p class="mt-4 text-sm font-black uppercase tracking-[0.22em] text-amber-200">Cadeau du Destin</p>
+                    <h2 class="mt-3 text-3xl font-black">Choisissez secrètement une équipe</h2>
+                    <p class="mt-3 text-violet-100/60">Le vote pour soi-même est autorisé. Seul le nombre de votes reçus est public.</p>
+                    <div v-if="phase_data.surprise.can_vote" class="mx-auto mt-7 grid max-w-2xl gap-3 sm:grid-cols-2">
+                        <button
+                            v-for="team in game.teams.filter((item) => item.status === 'active')"
+                            :key="team.id"
+                            class="rounded-2xl border p-4 text-left font-black"
+                            :class="surpriseTargetId === team.id ? 'border-amber-300 bg-amber-300/10' : 'border-white/10 bg-white/5'"
+                            @click="surpriseTargetId = team.id"
+                        >
+                            <span class="mr-2 inline-block h-3 w-3 rounded-full" :style="{ backgroundColor: team.color }" />{{ team.name }}
+                        </button>
+                        <button
+                            class="royal-button royal-button--gold sm:col-span-2"
+                            :disabled="busy || !surpriseTargetId"
+                            @click="submitSurpriseVote"
+                        >
+                            Verrouiller mon vote
+                        </button>
+                    </div>
+                    <p v-else-if="phase_data.surprise.own_vote_team_id" class="mt-7 font-bold text-emerald-300">Vote secret enregistré.</p>
+                    <p class="mt-5 text-sm text-violet-100/45">
+                        {{ phase_data.surprise.vote_count }} / {{ phase_data.surprise.eligible_team_count }} équipes ont voté
+                    </p>
+                </template>
+                <template v-else-if="phase_data.surprise.status === 'ready_to_open'">
+                    <p class="mt-4 text-sm font-black uppercase tracking-[0.22em] text-amber-200">Le vote a parlé</p>
+                    <h2 class="mt-3 text-3xl font-black">{{ phase_data.surprise.recipient?.name }} reçoit le cadeau</h2>
+                    <button
+                        v-if="phase_data.surprise.can_open"
+                        class="royal-button royal-button--gold mt-7"
+                        :disabled="busy"
+                        @click="openDestinyGift"
+                    >
+                        Ouvrir la boîte mystère
+                    </button>
+                    <p v-else class="mt-5 text-violet-100/60">Le capitaine bénéficiaire doit ouvrir la boîte.</p>
+                </template>
+                <template v-else>
+                    <p class="mt-4 text-sm font-black uppercase tracking-[0.22em] text-amber-200">Destin révélé</p>
+                    <h2 class="mt-3 text-3xl font-black">{{ phase_data.surprise.recipient?.name }}</h2>
+                    <p class="mt-4 text-xl font-bold">{{ rewardLabel(phase_data.surprise.reward_type, phase_data.surprise.reward_payload) }}</p>
+                </template>
+            </section>
+
             <section v-else-if="game.current_phase?.value === 'power_shop' && phase_data.shop" class="mt-5 grid gap-5 lg:grid-cols-[1fr_300px]">
                 <article class="royal-glass p-6 sm:p-8">
                     <WandSparkles class="h-11 w-11 text-amber-300" />
                     <h2 class="mt-4 text-3xl font-black">Boutique des Pouvoirs</h2>
                     <p class="mt-2 text-violet-100/60">Chaque exemplaire est unique. Votre équipe peut acheter une carte ou quitter la boutique.</p>
                     <div v-if="phase_data.shop.can_shop" class="mt-7 grid gap-4 sm:grid-cols-2">
-                        <button v-for="card in phase_data.shop.visible_cards" :key="card.id" class="rounded-3xl border border-violet-300/20 bg-gradient-to-b from-violet-400/15 to-black/10 p-5 text-left transition hover:border-amber-300/50" :disabled="busy" @click="buyCard(card.id)">
+                        <button
+                            v-for="card in phase_data.shop.visible_cards"
+                            :key="card.id"
+                            class="rounded-3xl border border-violet-300/20 bg-gradient-to-b from-violet-400/15 to-black/10 p-5 text-left transition hover:border-amber-300/50"
+                            :disabled="busy"
+                            @click="buyCard(card.id)"
+                        >
                             <Sparkles class="h-7 w-7 text-amber-300" />
                             <h3 class="mt-4 text-xl font-black">{{ card.definition.name }}</h3>
                             <p class="mt-2 min-h-16 text-sm text-violet-100/55">{{ card.definition.description }}</p>
                             <p class="mt-4 text-lg font-black text-amber-200">{{ card.price }} pts</p>
                         </button>
-                        <button v-if="phase_data.shop.mystery_available" class="rounded-3xl border border-amber-300/25 bg-amber-300/10 p-5 text-left" :disabled="busy" @click="buyCard(null, true)">
+                        <button
+                            v-if="phase_data.shop.mystery_available"
+                            class="rounded-3xl border border-amber-300/25 bg-amber-300/10 p-5 text-left"
+                            :disabled="busy"
+                            @click="buyCard(null, true)"
+                        >
                             <PackageOpen class="h-8 w-8 text-amber-300" />
                             <h3 class="mt-4 text-xl font-black">Boîte Mystère</h3>
                             <p class="mt-2 min-h-16 text-sm text-violet-100/55">Une carte aléatoire, différente des deux cartes visibles.</p>
@@ -468,18 +643,29 @@ onBeforeUnmount(() => {
                         </button>
                     </div>
                     <div v-else class="mt-7 rounded-2xl border border-white/10 bg-white/5 p-5 text-violet-100/60">
-                        {{ phase_data.shop.visit_status === 'waiting' ? 'Une autre équipe choisit avant vous.' : 'Votre équipe ne visite pas la boutique cette manche.' }}
+                        {{
+                            phase_data.shop.visit_status === 'waiting'
+                                ? 'Une autre équipe choisit avant vous.'
+                                : 'Votre équipe ne visite pas la boutique cette manche.'
+                        }}
                     </div>
-                    <button v-if="phase_data.shop.can_shop" class="mt-5 text-sm font-bold text-violet-200/70" :disabled="busy" @click="skipShop">Quitter sans acheter</button>
+                    <button v-if="phase_data.shop.can_shop" class="mt-5 text-sm font-bold text-violet-200/70" :disabled="busy" @click="skipShop">
+                        Quitter sans acheter
+                    </button>
                 </article>
                 <aside class="royal-glass p-6">
                     <p class="text-sm font-bold uppercase tracking-wider text-violet-100/45">Inventaire</p>
-                    <p class="mt-3 text-4xl font-black">{{ phase_data.shop.inventory_count }} <span class="text-lg text-violet-100/35">/ {{ phase_data.shop.inventory_limit }}</span></p>
+                    <p class="mt-3 text-4xl font-black">
+                        {{ phase_data.shop.inventory_count }} <span class="text-lg text-violet-100/35">/ {{ phase_data.shop.inventory_limit }}</span>
+                    </p>
                     <p class="mt-4 text-sm text-violet-100/50">Les prix et les stocks ont été figés au lancement de la partie.</p>
                 </aside>
             </section>
 
-            <section v-else-if="game.current_phase?.value === 'store_distribution' && phase_data.distribution" class="mt-5 grid gap-5 lg:grid-cols-[1fr_300px]">
+            <section
+                v-else-if="game.current_phase?.value === 'store_distribution' && phase_data.distribution"
+                class="mt-5 grid gap-5 lg:grid-cols-[1fr_300px]"
+            >
                 <article class="royal-glass p-6 sm:p-8">
                     <Store class="h-10 w-10 text-amber-300" />
                     <h2 class="mt-4 text-3xl font-black">Répartition des boutiques</h2>
@@ -487,35 +673,55 @@ onBeforeUnmount(() => {
                         {{ phase_data.distribution.winner.name }} répartit librement le lot. Une seule boutique confère l’immunité à son bénéficiaire.
                     </p>
                     <div class="mt-7 space-y-4">
-                        <div v-for="allocation in phase_data.distribution.allocations" :key="allocation.id" class="rounded-2xl border border-white/10 bg-white/5 p-4">
+                        <div
+                            v-for="allocation in phase_data.distribution.allocations"
+                            :key="allocation.id"
+                            class="rounded-2xl border border-white/10 bg-white/5 p-4"
+                        >
                             <div class="flex flex-wrap items-center gap-3">
                                 <div class="min-w-0 flex-1">
                                     <p class="font-black">{{ allocation.store.name }}</p>
                                     <p class="text-xs uppercase tracking-wider text-violet-100/40">{{ allocation.store.category }}</p>
                                 </div>
                                 <template v-if="phase_data.distribution.can_distribute">
-                                    <select v-model.number="distributionTeams[allocation.store_id]" class="rounded-xl border border-white/10 bg-slate-950 px-3 py-2 font-bold">
-                                        <option v-for="team in game.teams.filter((item) => item.status === 'active')" :key="team.id" :value="team.id">{{ team.name }}</option>
+                                    <select
+                                        v-model.number="distributionTeams[allocation.store_id]"
+                                        class="rounded-xl border border-white/10 bg-slate-950 px-3 py-2 font-bold"
+                                    >
+                                        <option v-for="team in game.teams.filter((item) => item.status === 'active')" :key="team.id" :value="team.id">
+                                            {{ team.name }}
+                                        </option>
                                     </select>
-                                    <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-300/20 px-3 py-2 text-sm font-bold text-amber-200">
-                                        <input v-model.number="immuneStoreId" type="radio" :value="allocation.store_id" /> <Shield class="h-4 w-4" /> Immunité
+                                    <label
+                                        class="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-300/20 px-3 py-2 text-sm font-bold text-amber-200"
+                                    >
+                                        <input v-model.number="immuneStoreId" type="radio" :value="allocation.store_id" />
+                                        <Shield class="h-4 w-4" /> Immunité
                                     </label>
                                 </template>
                                 <div v-else-if="allocation.recipient" class="flex items-center gap-2 font-bold">
-                                    <span class="h-3 w-3 rounded-full" :style="{ backgroundColor: allocation.recipient.color }" /> {{ allocation.recipient.name }}
+                                    <span class="h-3 w-3 rounded-full" :style="{ backgroundColor: allocation.recipient.color }" />
+                                    {{ allocation.recipient.name }}
                                     <Shield v-if="phase_data.distribution.immune_store_id === allocation.store_id" class="h-4 w-4 text-amber-300" />
                                 </div>
                             </div>
                         </div>
                     </div>
-                    <button v-if="phase_data.distribution.can_distribute" class="royal-button royal-button--gold mt-6 w-full sm:w-auto" :disabled="busy || !immuneStoreId" @click="submitDistribution">
+                    <button
+                        v-if="phase_data.distribution.can_distribute"
+                        class="royal-button royal-button--gold mt-6 w-full sm:w-auto"
+                        :disabled="busy || !immuneStoreId"
+                        @click="submitDistribution"
+                    >
                         Valider la répartition
                     </button>
                 </article>
                 <aside class="royal-glass p-6">
                     <Shield class="h-8 w-8 text-amber-300" />
                     <h3 class="mt-3 font-black">Règle d’immunité</h3>
-                    <p class="mt-2 text-sm text-violet-100/55">L’équipe bénéficiaire ne peut pas être envoyée en liquidation cette manche, sauf s’il ne reste que deux équipes.</p>
+                    <p class="mt-2 text-sm text-violet-100/55">
+                        L’équipe bénéficiaire ne peut pas être envoyée en liquidation cette manche, sauf s’il ne reste que deux équipes.
+                    </p>
                 </aside>
             </section>
 
@@ -557,7 +763,10 @@ onBeforeUnmount(() => {
                 </button>
             </section>
 
-            <section v-else-if="game.current_phase?.value === 'liquidation' && phase_data.liquidation" class="mt-5 grid gap-5 lg:grid-cols-[1fr_300px]">
+            <section
+                v-else-if="game.current_phase?.value === 'liquidation' && phase_data.liquidation"
+                class="mt-5 grid gap-5 lg:grid-cols-[1fr_300px]"
+            >
                 <article class="royal-glass p-6 sm:p-8">
                     <div class="flex flex-wrap items-center justify-between gap-4">
                         <div class="flex items-center gap-3 text-lg font-black">
@@ -565,29 +774,58 @@ onBeforeUnmount(() => {
                             <span class="text-rose-300">VS</span>
                             <span :style="{ color: phase_data.liquidation.second_team?.color }">{{ phase_data.liquidation.second_team?.name }}</span>
                         </div>
-                        <span class="rounded-full bg-white/5 px-3 py-2 font-bold">{{ phase_data.liquidation.position }}/{{ phase_data.liquidation.question_count }}</span>
+                        <span class="rounded-full bg-white/5 px-3 py-2 font-bold"
+                            >{{ phase_data.liquidation.position }}/{{ phase_data.liquidation.question_count }}</span
+                        >
                     </div>
                     <h2 class="mt-8 text-2xl font-black leading-tight sm:text-4xl">{{ phase_data.liquidation.question?.prompt }}</h2>
                     <div v-if="phase_data.liquidation.is_duelist && !phase_data.liquidation.has_answered" class="mt-7">
                         <div v-if="phase_data.liquidation.question?.options" class="grid gap-3 sm:grid-cols-2">
-                            <button v-for="option in phase_data.liquidation.question.options" :key="option" class="rounded-2xl border p-4 text-left font-bold" :class="answer === option ? 'border-rose-300 bg-rose-300/10' : 'border-white/10 bg-white/5'" @click="answer = option">{{ option }}</button>
+                            <button
+                                v-for="option in phase_data.liquidation.question.options"
+                                :key="option"
+                                class="rounded-2xl border p-4 text-left font-bold"
+                                :class="answer === option ? 'border-rose-300 bg-rose-300/10' : 'border-white/10 bg-white/5'"
+                                @click="answer = option"
+                            >
+                                {{ option }}
+                            </button>
                         </div>
-                        <input v-else v-model="answer" class="w-full rounded-2xl border border-white/10 bg-black/20 px-5 py-4 text-xl font-bold" placeholder="Votre réponse" @keyup.enter="submitLiquidationAnswer" />
-                        <button class="royal-button royal-button--gold mt-5" :disabled="busy || answer === ''" @click="submitLiquidationAnswer">Verrouiller ma réponse</button>
+                        <input
+                            v-else
+                            v-model="answer"
+                            class="w-full rounded-2xl border border-white/10 bg-black/20 px-5 py-4 text-xl font-bold"
+                            placeholder="Votre réponse"
+                            @keyup.enter="submitLiquidationAnswer"
+                        />
+                        <button class="royal-button royal-button--gold mt-5" :disabled="busy || answer === ''" @click="submitLiquidationAnswer">
+                            Verrouiller ma réponse
+                        </button>
                     </div>
-                    <div v-else-if="phase_data.liquidation.has_answered" class="mt-7 rounded-2xl border border-emerald-300/20 bg-emerald-300/10 p-5 font-bold text-emerald-200">Réponse enregistrée.</div>
+                    <div
+                        v-else-if="phase_data.liquidation.has_answered"
+                        class="mt-7 rounded-2xl border border-emerald-300/20 bg-emerald-300/10 p-5 font-bold text-emerald-200"
+                    >
+                        Réponse enregistrée.
+                    </div>
                 </article>
                 <aside class="royal-glass p-6 text-center">
                     <p class="text-sm font-bold uppercase tracking-wider text-violet-100/50">Score du duel</p>
-                    <p class="mt-4 text-5xl font-black">{{ phase_data.liquidation.first_score }} <span class="text-violet-100/25">—</span> {{ phase_data.liquidation.second_score }}</p>
-                    <p class="mt-5 text-sm text-violet-100/50">{{ phase_data.liquidation.answer_count }} / {{ phase_data.liquidation.participant_count }} réponses</p>
+                    <p class="mt-4 text-5xl font-black">
+                        {{ phase_data.liquidation.first_score }} <span class="text-violet-100/25">—</span> {{ phase_data.liquidation.second_score }}
+                    </p>
+                    <p class="mt-5 text-sm text-violet-100/50">
+                        {{ phase_data.liquidation.answer_count }} / {{ phase_data.liquidation.participant_count }} réponses
+                    </p>
                 </aside>
             </section>
 
             <section v-else-if="game.current_phase?.value === 'resolution' && phase_data.liquidation" class="royal-glass mt-5 p-8 text-center">
                 <Trophy class="mx-auto h-12 w-12 text-amber-300" />
                 <h2 class="mt-4 text-3xl font-black">{{ phase_data.liquidation.winner?.name }} remporte le duel</h2>
-                <p class="mt-3 text-violet-100/60">{{ phase_data.liquidation.loser?.name }} est éliminée. Ses points et ses boutiques sont transférés au vainqueur.</p>
+                <p class="mt-3 text-violet-100/60">
+                    {{ phase_data.liquidation.loser?.name }} est éliminée. Ses points et ses boutiques sont transférés au vainqueur.
+                </p>
             </section>
 
             <section v-else class="royal-glass mt-5 p-8 text-center">
@@ -607,31 +845,74 @@ onBeforeUnmount(() => {
                     </div>
                     <div v-if="!activation.has_reacted && viewer.is_captain" class="mt-4 flex flex-wrap gap-2">
                         <template v-for="counter in cards.inventory.filter((card) => card.definition.counter_card)" :key="counter.id">
-                            <button v-for="targetId in activation.target_team_ids" :key="`${counter.id}-${targetId}`" class="rounded-xl border border-white/10 px-3 py-2 text-sm font-bold" :disabled="busy" @click="reactToCard(activation, targetId, counter.id, counter.definition.key === 'return_to_sender' ? 'reflect' : 'cancel')">
+                            <button
+                                v-for="targetId in activation.target_team_ids"
+                                :key="`${counter.id}-${targetId}`"
+                                class="rounded-xl border border-white/10 px-3 py-2 text-sm font-bold"
+                                :disabled="busy"
+                                @click="
+                                    reactToCard(
+                                        activation,
+                                        targetId,
+                                        counter.id,
+                                        counter.definition.key === 'return_to_sender' ? 'reflect' : 'cancel',
+                                    )
+                                "
+                            >
                                 {{ counter.definition.name }} · {{ game.teams.find((team) => team.id === targetId)?.name }}
                             </button>
                         </template>
-                        <button v-if="activation.can_refuse && viewer.team_id" class="rounded-xl border border-amber-300/30 px-3 py-2 text-sm font-bold text-amber-200" :disabled="busy" @click="reactToCard(activation, viewer.team_id, null, 'refuse')">Refuser le cadeau</button>
+                        <button
+                            v-if="activation.can_refuse && viewer.team_id"
+                            class="rounded-xl border border-amber-300/30 px-3 py-2 text-sm font-bold text-amber-200"
+                            :disabled="busy"
+                            @click="reactToCard(activation, viewer.team_id, null, 'refuse')"
+                        >
+                            Refuser le cadeau
+                        </button>
                     </div>
-                    <button class="mt-3 text-sm font-bold text-amber-200" :disabled="busy" @click="resolveCard(activation)">Résoudre après la fenêtre de 10 s</button>
+                    <button class="mt-3 text-sm font-bold text-amber-200" :disabled="busy" @click="resolveCard(activation)">
+                        Résoudre après la fenêtre de 10 s
+                    </button>
                 </div>
             </section>
 
             <section v-if="cards.inventory.length" class="royal-glass mt-5 p-5 sm:p-6">
-                <div class="flex items-center gap-3"><WandSparkles class="h-7 w-7 text-amber-300" /><h2 class="text-xl font-black">Inventaire de l’équipe</h2></div>
+                <div class="flex items-center gap-3">
+                    <WandSparkles class="h-7 w-7 text-amber-300" />
+                    <h2 class="text-xl font-black">Inventaire de l’équipe</h2>
+                </div>
                 <div class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <article v-for="card in cards.inventory" :key="card.id" class="rounded-2xl border border-white/10 bg-white/5 p-4">
                         <p class="font-black text-amber-100">{{ card.definition.name }}</p>
                         <p class="mt-2 text-sm text-violet-100/50">{{ card.definition.description }}</p>
-                        <button v-if="card.can_activate" class="mt-4 rounded-xl bg-violet-500/25 px-3 py-2 text-sm font-bold" @click="activeCardId = activeCardId === card.id ? null : card.id">{{ activeCardId === card.id ? 'Fermer' : 'Activer' }}</button>
+                        <button
+                            v-if="card.can_activate"
+                            class="mt-4 rounded-xl bg-violet-500/25 px-3 py-2 text-sm font-bold"
+                            @click="activeCardId = activeCardId === card.id ? null : card.id"
+                        >
+                            {{ activeCardId === card.id ? 'Fermer' : 'Activer' }}
+                        </button>
                         <div v-if="activeCardId === card.id" class="mt-4 space-y-3 border-t border-white/10 pt-4">
                             <div v-if="['team', 'two_teams', 'team_store'].includes(card.definition.target_mode ?? '')" class="space-y-2">
-                                <label v-for="team in cards.targets.filter((item) => item.id !== viewer.team_id)" :key="team.id" class="flex items-center gap-2 text-sm"><input v-model="cardTargetTeams" type="checkbox" :value="team.id" /> {{ team.name }}</label>
+                                <label
+                                    v-for="team in cards.targets.filter((item) => item.id !== viewer.team_id)"
+                                    :key="team.id"
+                                    class="flex items-center gap-2 text-sm"
+                                    ><input v-model="cardTargetTeams" type="checkbox" :value="team.id" /> {{ team.name }}</label
+                                >
                             </div>
-                            <div v-if="['two_stores', 'team_store'].includes(card.definition.target_mode ?? '')" class="max-h-40 space-y-2 overflow-auto">
-                                <label v-for="storeItem in cards.stores" :key="storeItem.id" class="flex items-center gap-2 text-sm"><input v-model="cardTargetStores" type="checkbox" :value="storeItem.id" /> {{ storeItem.name }}</label>
+                            <div
+                                v-if="['two_stores', 'team_store'].includes(card.definition.target_mode ?? '')"
+                                class="max-h-40 space-y-2 overflow-auto"
+                            >
+                                <label v-for="storeItem in cards.stores" :key="storeItem.id" class="flex items-center gap-2 text-sm"
+                                    ><input v-model="cardTargetStores" type="checkbox" :value="storeItem.id" /> {{ storeItem.name }}</label
+                                >
                             </div>
-                            <button class="royal-button royal-button--gold w-full" :disabled="busy" @click="activateCard(card)">Confirmer l’activation</button>
+                            <button class="royal-button royal-button--gold w-full" :disabled="busy" @click="activateCard(card)">
+                                Confirmer l’activation
+                            </button>
                         </div>
                     </article>
                 </div>
