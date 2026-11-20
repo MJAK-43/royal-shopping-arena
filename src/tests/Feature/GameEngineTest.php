@@ -11,6 +11,7 @@ use App\Events\GameStateChanged;
 use App\Models\GameSession;
 use App\Models\Participant;
 use App\Models\User;
+use Database\Seeders\MiniGameCatalogSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
@@ -24,6 +25,7 @@ class GameEngineTest extends TestCase
     {
         parent::setUp();
         Event::fake([GameStateChanged::class]);
+        $this->seed(MiniGameCatalogSeeder::class);
     }
 
     protected function tearDown(): void
@@ -128,6 +130,7 @@ class GameEngineTest extends TestCase
         Carbon::setTestNow('2026-11-20 12:00:00');
         [$game, $organizer] = $this->createReadyGame(['phase_duration_seconds' => 90]);
         $game = $this->start($game, $organizer);
+        $game->update(['phase_deadline_at' => now()->addSeconds(90)]);
 
         Carbon::setTestNow('2026-11-20 12:00:25');
         $this->actingAs($organizer)->post(route('games.pause', $game), $this->controlPayload($game, 'pause'))->assertRedirect();
@@ -162,7 +165,7 @@ class GameEngineTest extends TestCase
             'idempotency_key' => 'stale-command',
         ])->assertStatus(409);
 
-        for ($index = 0; $index < 12; $index++) {
+        for ($index = 0; $game->fresh()->current_round === 1 && $index < 25; $index++) {
             $game->refresh();
             $this->post(route('games.advance', $game), $this->controlPayload($game, "cycle-{$index}"))->assertRedirect();
         }

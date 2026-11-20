@@ -2,35 +2,43 @@
 
 ## Phase actuelle
 
-Phase 2 — Moteur de jeu, terminée localement le 20 novembre 2026.
+Phase 3 — Mini-jeux et enchères, terminée localement le 20 novembre 2026.
 
 ## Livré
 
-- Fondations Phase 1 : authentification organisateur, parties, équipes, joueurs invités, reconnexion et lobby premium.
-- Machine à états serveur couvrant les treize phases d'un tour et le passage automatique au tour suivant.
-- Démarrage, pause, reprise, annulation et avance contrôlés par l'organisateur ou un administrateur.
-- Expiration automatique des phases via `games:advance-expired` et le planificateur Laravel.
-- Verrouillage transactionnel, version d'état, commandes idempotentes et journal d'événements ordonné.
-- Grand livre atomique des points avec interdiction d'un solde négatif.
-- Magasins neutres créés au lancement, propriétaire unique et historique atomique des transferts.
-- Laravel Reverb / Echo avec événement public limité à l'état non secret et polling de secours.
-- Affichage du tour, de la phase, du chronomètre et des commandes organisateur dans le lobby.
+- Fondations et moteur de jeu des Phases 1 et 2.
+- Enchères secrètes réservées au capitaine, modifiables avant clôture et bornées par le solde.
+- Résolution atomique : seul le gagnant paie ; une égalité utilise un nonce sécurisé conservé dans l'historique.
+- Première enchère affichée puis automatiquement passée sans dotation artificielle lorsque tous les soldes sont nuls.
+- Deux avantages actifs et réellement appliqués : multiplicateur ×2 et bonus final de 200 points.
+- Catalogue déterministe de 12 types et 43 contenus, sans API externe ou payante.
+- Première inauguration de dix questions, à 100 points par bonne réponse d'équipe.
+- Réponse collective par majorité ; le capitaine départage une égalité.
+- Sélection sans répétition de contenu et sans répétition consécutive du type de mini-jeu.
+- Clôture automatique d'une question lorsque tous les joueurs ont répondu, ou à expiration du chronomètre.
+- Arène mobile connectée : enchère, révélation, questions, progression, classement et console organisateur.
+- Données secrètes filtrées côté serveur : montants adverses, réponses et solutions ne sont jamais envoyés aux autres joueurs.
 
 ## Vérifications
 
-- Migrations SQLite complètes et routes/planificateur validés.
-- Suite PHP complète : 41 tests réussis, 166 assertions.
-- Vérification TypeScript et build Vite de production réussis.
-- Audit npm de production : 0 vulnérabilité connue.
+- Migrations et catalogue rejouables sur SQLite.
+- Suite PHP complète : 48 tests réussis, 287 assertions.
+- TypeScript strict et build Vite de production réussis.
 - Aucun changement effectué sur le serveur de production.
+
+## Hypothèses documentées
+
+- Si un vote d'équipe est à égalité et que le capitaine n'a pas répondu, l'équipe ne marque pas sur cette question.
+- Les mini-jeux hors quiz utilisent trois questions par manche tant qu'une configuration d'administration n'est pas disponible.
+- Les avantages non encore implémentés sont catalogués mais inactifs ; ils ne peuvent donc pas être attribués.
 
 ## Limites connues
 
-- Les comportements propres aux enchères et aux mini-jeux commencent en Phase 3 ; la Phase 2 fournit leurs états et transitions.
-- Redis, Reverb, le worker et `schedule:work` doivent encore être provisionnés comme services isolés lors du déploiement.
+- Les formats mémoire, réflexe et observation utilisent encore le composant de question commun ; leurs animations spécialisées relèvent de la Phase 7.
+- La distribution des magasins, les immunités et les liquidations commencent en Phase 4.
+- Redis, Reverb et `schedule:work` restent à provisionner comme services isolés au déploiement.
 - La QA visuelle automatisée reste indisponible à cause du runtime navigateur local.
-- Le domaine Plesk `christmas.inovixora.com` n'existe pas encore.
 
 ## Prochaine étape
 
-Phase 3 : enchères secrètes, saut automatique de la première enchère sans solde, quiz de capital initial, catalogue de mini-jeux, contenus déterministes et règles anti-répétition.
+Phase 4 : lots de magasins, distribution par le vainqueur, immunité temporaire, sélection des équipes, duels, transfert intégral des biens et éliminations.

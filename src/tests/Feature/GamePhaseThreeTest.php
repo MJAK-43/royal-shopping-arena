@@ -1,0 +1,280 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\GamePhaseType;
+use App\Events\GameStateChanged;
+use App\Models\AuctionAdvantage;
+use App\Models\AuctionResult;
+use App\Models\GameContentUsage;
+use App\Models\GameSession;
+use App\Models\MiniGameContent;
+use App\Models\MiniGameSession;
+use App\Models\Participant;
+use App\Models\User;
+use Database\Seeders\MiniGameCatalogSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+class GamePhaseThreeTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Event::fake([GameStateChanged::class]);
+        $this->seed(MiniGameCatalogSeeder::class);
+    }
+
+    /** @return array{game: GameSession, organizer: User, participants: array<int, array{model: Participant, token: string}>} */
+    private function createGame(int $membersTeamOne = 1, int $membersTeamTwo = 1): array
+    {
+        $organizer = User::factory()->create();
+        $this->actingAs($organizer)->post(route('games.store'), [
+            'name' => 'Tournoi Phase 3',
+            'team_count' => 3,
+            'max_participants' => 12,
+            'store_count' => 9,
+            'stores_per_inauguration' => 2,
+            'phase_duration_seconds' => 60,
+            'destiny_gift_enabled' => true,
+            'last_place_revenge_enabled' => true,
+            'mystery_box_price' => 600,
+        ])->assertRedirect();
+        $game = GameSession::query()->latest('id')->firstOrFail();
+        $teams = $game->teams()->orderBy('id')->take(2)->get();
+        $participants = [];
+
+        foreach ([$membersTeamOne, $membersTeamTwo] as $teamIndex => $memberCount) {
+            foreach (range(1, $memberCount) as $memberIndex) {
+                $token = bin2hex(random_bytes(32));
+                $participant = $game->participants()->create([
+                    'team_id' => $teams[$teamIndex]->id,
+                    'nickname' => "T{$teamIndex}J{$memberIndex}",
+                    'session_token_hash' => hash('sha256', $token),
+                    'is_captain' => $memberIndex === 1,
+                    'is_ready' => true,
+                    'last_seen_at' => now(),
+                ]);
+                $participants[] = ['model' => $participant, 'token' => $token];
+            }
+        }
+
+        return compact('game', 'organizer', 'participants');
+    }
+
+    private function start(GameSession $game, User $organizer): GameSession
+    {
+        $this->actingAs($organizer)->post(route('games.start', $game), [
+            'expected_version' => 0,
+            'idempotency_key' => 'start-phase-three',
+        ])->assertRedirect();
+
+        return $game->fresh();
+    }
+
+    public function test_catalog_contains_twelve_types_and_a_deterministic_initial_bank(): void
+    {
+        $this->assertDatabaseCount('mini_game_types', 12);
+        $this->assertDatabaseCount('mini_game_contents', 43);
+        $this->assertDatabaseCount('auction_advantages', 6);
+        $this->assertSame(2, AuctionAdvantage::query()->where('active', true)->count());
+    }
+
+    public function test_first_zero_balance_auction_is_shown_then_skipped_without_artificial_points(): void
+    {
+        ['game' => $game, 'organizer' => $organizer] = $this->createGame();
+        $game = $this->start($game, $organizer);
+
+        $this->assertSame(GamePhaseType::Auction, $game->current_phase);
+        $this->assertTrue($game->phase_deadline_at->lessThanOrEqualTo(now()));
+
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        $this->assertSame(GamePhaseType::AdvantageReveal, $game->fresh()->current_phase);
+        $result = AuctionResult::query()->firstOrFail();
+        $this->assertNull($result->winner_team_id);
+        $this->assertSame(0, $result->highest_amount);
+        $this->assertDatabaseCount('point_transactions', 0);
+
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        $game->refresh();
+        $this->assertSame(GamePhaseType::Inauguration, $game->current_phase);
+        $miniGame = MiniGameSession::query()->with('type')->firstOrFail();
+        $this->assertSame('general_knowledge', $miniGame->type->slug);
+        $this->assertSame(10, $miniGame->question_count);
+        $this->assertSame(1, $miniGame->current_position);
+        $this->assertSame(0, $game->teams()->sum('points'));
+    }
+
+    public function test_bid_is_captain_only_bounded_by_balance_and_hidden_from_other_teams(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame(2, 1);
+        $game = $this->start($game, $organizer);
+        $captain = $participants[0];
+        $member = $participants[1];
+        $otherCaptain = $participants[2];
+        $captain['model']->team()->update(['points' => 500]);
+        $game->update(['phase_deadline_at' => now()->addMinute()]);
+
+        $this->withCookie('rsa_reconnect', $member['token'])->post(route('games.bid', $game), [
+            'amount' => 100,
+            'idempotency_key' => 'member-bid',
+        ])->assertSessionHasErrors('bid');
+
+        $this->withCookie('rsa_reconnect', $captain['token'])->post(route('games.bid', $game), [
+            'amount' => 501,
+            'idempotency_key' => 'too-high',
+        ])->assertSessionHasErrors('amount');
+
+        $this->withCookie('rsa_reconnect', $captain['token'])->post(route('games.bid', $game), [
+            'amount' => 300,
+            'idempotency_key' => 'valid-secret-bid',
+        ])->assertRedirect();
+
+        $this->withCookie('rsa_reconnect', $captain['token'])->get(route('games.play', $game))
+            ->assertInertia(fn (Assert $page) => $page->where('phase_data.own_bid', 300));
+        $this->withCookie('rsa_reconnect', $otherCaptain['token'])->get(route('games.play', $game))
+            ->assertInertia(fn (Assert $page) => $page->where('phase_data.own_bid', null)->where('phase_data.bid_count', 1));
+    }
+
+    public function test_tied_auction_is_auditable_and_only_the_winner_pays(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame();
+        $game = $this->start($game, $organizer);
+        foreach ($game->teams()->whereHas('participants')->get() as $team) {
+            $team->update(['points' => 1000]);
+        }
+        $game->update(['phase_deadline_at' => now()->addMinute()]);
+
+        foreach ($participants as $index => $participant) {
+            $this->withCookie('rsa_reconnect', $participant['token'])->post(route('games.bid', $game), [
+                'amount' => 300,
+                'idempotency_key' => "tie-bid-{$index}",
+            ])->assertRedirect();
+        }
+
+        $game->refresh();
+        $this->actingAs($organizer)->post(route('games.advance', $game), [
+            'expected_version' => $game->state_version,
+            'idempotency_key' => 'resolve-tied-auction',
+        ])->assertRedirect();
+
+        $result = AuctionResult::query()->firstOrFail();
+        $this->assertContains($result->winner_team_id, collect($participants)->pluck('model.team_id')->all());
+        $this->assertCount(2, $result->tie_break['candidate_team_ids']);
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{32}$/', $result->tie_break['nonce']);
+        $balances = $game->teams()->whereHas('participants')->pluck('points')->sort()->values()->all();
+        $this->assertSame([700, 1000], $balances);
+        $this->assertDatabaseCount('point_transactions', 1);
+    }
+
+    public function test_team_majority_and_captain_tie_break_award_fixed_team_points_once(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame(3, 2);
+        $game = $this->start($game, $organizer);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        $game->refresh();
+
+        $session = MiniGameSession::query()->firstOrFail();
+        $usage = $session->usages()->with('content')->firstOrFail();
+        $numericContent = MiniGameContent::query()->where('content_key', 'continents')->firstOrFail();
+        $usage->update(['mini_game_content_id' => $numericContent->id]);
+        $usage->load('content');
+        $correct = $usage->content->correct_answer['value'];
+        $wrong = collect($usage->content->options)->first(fn ($option) => $option !== $correct) ?? 'incorrect';
+        $submitted = [
+            $correct,
+            $correct,
+            $wrong,
+            $correct,
+            $wrong,
+        ];
+
+        foreach ($participants as $index => $participant) {
+            $this->withCookie('rsa_reconnect', $participant['token'])->post(route('games.answer', $game), [
+                'answer' => $submitted[$index],
+                'idempotency_key' => "answer-{$index}",
+            ])->assertRedirect();
+        }
+
+        $session->refresh();
+        $this->assertSame(2, $session->current_position);
+        $this->assertSame([100, 100], $session->scores()->orderBy('team_id')->pluck('score')->all());
+        $this->assertSame([100, 100], $game->teams()->whereHas('participants')->orderBy('id')->pluck('points')->all());
+        $this->assertDatabaseCount('answers', 5);
+        $this->assertDatabaseCount('point_transactions', 2);
+
+        $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.answer', $game), [
+            'answer' => $correct,
+            'idempotency_key' => 'answer-0',
+        ])->assertRedirect();
+        $this->assertDatabaseCount('answers', 5);
+        $this->assertDatabaseCount('point_transactions', 2);
+    }
+
+    public function test_content_is_never_reused_within_a_game(): void
+    {
+        ['game' => $game, 'organizer' => $organizer] = $this->createGame();
+        $this->start($game, $organizer);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        $this->artisan('games:advance-expired')->assertSuccessful();
+
+        for ($index = 0; $index < 10; $index++) {
+            $game->refresh();
+            $this->actingAs($organizer)->post(route('games.advance', $game), [
+                'expected_version' => $game->state_version,
+                'idempotency_key' => "empty-question-{$index}",
+            ])->assertRedirect();
+        }
+
+        $this->assertDatabaseCount('game_content_usage', 10);
+        $this->assertSame(10, GameContentUsage::query()->distinct()->count('mini_game_content_id'));
+
+        $firstTypeId = MiniGameSession::query()->firstOrFail()->mini_game_type_id;
+        for ($index = 0; $game->fresh()->current_round === 1 && $index < 12; $index++) {
+            $game->refresh();
+            $this->post(route('games.advance', $game), [
+                'expected_version' => $game->state_version,
+                'idempotency_key' => "finish-round-{$index}",
+            ])->assertRedirect();
+        }
+        $game->refresh();
+        $this->assertSame(2, $game->current_round);
+        $this->post(route('games.advance', $game), [
+            'expected_version' => $game->state_version,
+            'idempotency_key' => 'resolve-round-two-auction',
+        ])->assertRedirect();
+        $this->assertNotSame($firstTypeId, AuctionResult::query()->latest('id')->firstOrFail()->mini_game_type_id);
+    }
+
+    public function test_double_score_advantage_changes_only_the_winner_team_reward(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame();
+        $this->start($game, $organizer);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+
+        $winner = $participants[0]['model']->team;
+        $advantage = AuctionAdvantage::query()->where('key', 'double_score')->firstOrFail();
+        AuctionResult::query()->firstOrFail()->update([
+            'winner_team_id' => $winner->id,
+            'auction_advantage_id' => $advantage->id,
+        ]);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+
+        $session = MiniGameSession::query()->firstOrFail();
+        $correct = $session->usages()->with('content')->firstOrFail()->content->correct_answer['value'];
+        foreach ($participants as $index => $participant) {
+            $this->withCookie('rsa_reconnect', $participant['token'])->post(route('games.answer', $game), [
+                'answer' => $correct,
+                'idempotency_key' => "double-answer-{$index}",
+            ])->assertRedirect();
+        }
+
+        $this->assertSame([200, 100], $session->scores()->orderBy('team_id')->pluck('score')->all());
+        $this->assertSame([200, 100], $game->teams()->whereHas('participants')->orderBy('id')->pluck('points')->all());
+    }
+}

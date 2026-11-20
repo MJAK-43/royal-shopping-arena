@@ -20,6 +20,7 @@ Aucun service, domaine, pare-feu ou site existant n'a été modifié pendant l'a
 4. Déployer une release versionnée hors de `public`, puis lier la racine publique.
 5. Installer Composer dans le contexte de l'abonnement ou livrer `vendor` depuis une CI compatible Linux.
 6. Définir `.env` hors Git, lancer `php artisan migrate --force`, caches Laravel et build Vite.
+   Initialiser aussi les contenus déterministes avec `php artisan db:seed --class=MiniGameCatalogSeeder --force` avant d'ouvrir la première partie.
 7. Créer l'administrateur par `php artisan admin:create` avec saisie masquée.
 8. Activer HTTPS avant les cookies Secure.
 9. Activer Redis avec une base et un préfixe dédiés à l'application.

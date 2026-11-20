@@ -27,4 +27,12 @@ Chaque transition est contrôlée par la machine à états serveur. Une expirati
 - Chaque mutation de points est historisée.
 - Les achats, transferts, cartes et liquidations sont atomiques.
 
+## Décisions Phase 3
+
+- Une réponse individuelle est définitive dès son enregistrement pour la question courante.
+- La réponse majoritaire devient celle de l'équipe. En cas d'égalité, la réponse du capitaine gagne si elle fait partie des réponses à égalité ; sans réponse du capitaine, l'équipe ne marque pas.
+- Une bonne réponse vaut 100 points par équipe pendant le quiz initial, quel que soit le nombre de joueurs.
+- Les types de mini-jeux suivants utilisent trois questions par défaut jusqu'à l'ajout de leur configuration administrative.
+- Seuls les avantages dont le moteur est effectif sont actifs dans le tirage.
+
 Le prompt maître joint reste la source complète pour le catalogue des cartes et les événements.

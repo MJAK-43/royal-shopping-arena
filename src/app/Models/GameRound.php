@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class GameRound extends Model
 {
@@ -23,5 +24,15 @@ class GameRound extends Model
     public function phases(): HasMany
     {
         return $this->hasMany(GamePhase::class);
+    }
+
+    public function auctionResult(): HasOne
+    {
+        return $this->hasOne(AuctionResult::class);
+    }
+
+    public function miniGameSession(): HasOne
+    {
+        return $this->hasOne(MiniGameSession::class);
     }
 }

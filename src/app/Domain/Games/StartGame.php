@@ -4,7 +4,9 @@ namespace App\Domain\Games;
 
 use App\Enums\GameStatus;
 use App\Events\GameStateChanged;
+use App\Models\AuctionAdvantage;
 use App\Models\GameSession;
+use App\Models\MiniGameType;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -31,6 +33,10 @@ final class StartGame
             if ($game->status !== GameStatus::Lobby) {
                 throw ValidationException::withMessages(['game' => 'Cette partie ne peut plus être lancée.']);
             }
+            $initialType = MiniGameType::query()->where('slug', 'general_knowledge')->where('active', true)->first();
+            if (! $initialType || $initialType->contents()->where('active', true)->count() < 10 || AuctionAdvantage::query()->where('active', true)->doesntExist()) {
+                throw ValidationException::withMessages(['game' => 'Le catalogue Phase 3 doit être initialisé avant le lancement.']);
+            }
 
             $participants = $game->participants()->get(['team_id', 'is_ready']);
             if ($participants->pluck('team_id')->filter()->unique()->count() < 2) {
@@ -41,7 +47,8 @@ final class StartGame
             }
 
             $now = now();
-            $deadline = $now->copy()->addSeconds($game->settings->phase_duration_seconds);
+            // Every team starts at zero: show the first auction, then let the scheduler skip it immediately.
+            $deadline = $now;
             $round = $game->rounds()->create(['number' => 1, 'started_at' => $now]);
             $phase = GamePhasePlan::first();
             $game->phases()->create([

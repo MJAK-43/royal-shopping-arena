@@ -2,6 +2,7 @@
 
 namespace App\Domain\Games;
 
+use App\Enums\GamePhaseType;
 use App\Enums\GameStatus;
 use App\Events\GameStateChanged;
 use App\Models\GameSession;
@@ -12,7 +13,11 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 final class AdvanceGamePhase
 {
-    public function __construct(private readonly GameEventRecorder $events) {}
+    public function __construct(
+        private readonly GameEventRecorder $events,
+        private readonly AuctionResolver $auctions,
+        private readonly MiniGameEngine $miniGames,
+    ) {}
 
     public function handle(GameSession $game, int $expectedVersion, string $idempotencyKey, ?User $actor = null): GameSession
     {
@@ -31,6 +36,23 @@ final class AdvanceGamePhase
 
             $now = now();
             $current = $game->current_phase;
+
+            if ($current === GamePhaseType::Inauguration) {
+                $resolution = $this->miniGames->resolveCurrentQuestion($game);
+                if (! $resolution['complete']) {
+                    $game->increment('state_version');
+                    $this->events->record($game, 'mini_game.question_advanced', [
+                        'resolved_position' => $resolution['position'],
+                        'next_position' => $resolution['position'] + 1,
+                    ], $idempotencyKey, $actor);
+
+                    return $game->fresh();
+                }
+            }
+
+            $auctionResult = $current === GamePhaseType::Auction
+                ? $this->auctions->resolve($game)
+                : null;
             $game->phases()->whereNull('completed_at')->latest('id')->firstOrFail()->update(['completed_at' => $now]);
             $next = GamePhasePlan::next($current);
             $roundNumber = $game->current_round;
@@ -45,6 +67,12 @@ final class AdvanceGamePhase
             }
 
             $deadline = $now->copy()->addSeconds($game->settings->phase_duration_seconds);
+            if ($next === GamePhaseType::Auction && $game->teams()->where('status', 'active')->max('points') === 0) {
+                $deadline = $now;
+            }
+            if ($next === GamePhaseType::AdvantageReveal && ! $auctionResult?->winner_team_id) {
+                $deadline = $now;
+            }
             $game->phases()->create([
                 'game_round_id' => $round->id,
                 'phase' => $next,
@@ -58,6 +86,9 @@ final class AdvanceGamePhase
                 'state_version' => $game->state_version + 1,
                 'phase_deadline_at' => $deadline,
             ]);
+            if ($next === GamePhaseType::Inauguration) {
+                $this->miniGames->start($game);
+            }
             $this->events->record($game, 'phase.advanced', [
                 'from' => $current->value,
                 'to' => $next->value,

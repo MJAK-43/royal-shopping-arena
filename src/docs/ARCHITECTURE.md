@@ -30,6 +30,14 @@ La séquence des treize phases est centralisée dans `GamePhasePlan`. L'expirati
 
 `GameStateChanged` publie uniquement le code, le statut, la phase, la manche, la version et l'échéance sur `games.{code}`. Aucune donnée secrète ou personnelle n'est diffusée. Echo recharge les données autorisées via Inertia ; un polling de dix secondes assure le repli. Les futures données secrètes utiliseront des canaux privés distincts.
 
+## Enchères et mini-jeux
+
+Les mises sont stockées dans `bids` et ne sont jamais sérialisées dans l'état public. `AuctionResolver` verrouille la partie, choisit le gagnant, débite uniquement sa mise et conserve la preuve de départage. Le type de mini-jeu suivant est choisi avant l'avantage afin de garantir leur compatibilité.
+
+`MiniGameEngine` sélectionne un contenu inédit, ouvre une échéance serveur puis agrège les réponses individuelles. Le score est attribué une seule fois à l'équipe, indépendamment du nombre de membres. `game_content_usage` possède une contrainte unique par partie et contenu ; le sélecteur exclut également le type joué à la manche précédente.
+
+Les solutions sont masquées sur le modèle et les contrôleurs construisent des projections explicites. Le WebSocket signale seulement qu'un état a changé ; les données autorisées sont ensuite rechargées par HTTP.
+
 ## Sécurité
 
 - Validation des commandes par `FormRequest` et contrôle du rôle.

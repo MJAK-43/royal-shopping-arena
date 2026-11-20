@@ -5,19 +5,24 @@ namespace App\Http\Controllers;
 use App\Domain\Games\ParticipantSession;
 use App\Enums\UserRole;
 use App\Models\GameSession;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class LobbyController extends Controller
 {
-    public function show(Request $request, GameSession $game, ParticipantSession $sessions): Response
+    public function show(Request $request, GameSession $game, ParticipantSession $sessions): Response|RedirectResponse
     {
         $participant = $sessions->resolve($request, $game);
         $user = $request->user();
         $staffCanView = $user && ($game->organizer_id === $user->id || $user->role === UserRole::Admin);
 
         abort_unless($staffCanView || $participant, 403);
+
+        if ($game->status->value !== 'lobby') {
+            return to_route('games.play', $game);
+        }
 
         $participant?->update(['last_seen_at' => now()]);
         $game->load([

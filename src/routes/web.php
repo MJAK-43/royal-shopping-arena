@@ -1,6 +1,8 @@
 <?php
 
+use App\Http\Controllers\GameActionController;
 use App\Http\Controllers\GameControlController;
+use App\Http\Controllers\GamePlayController;
 use App\Http\Controllers\GameSessionController;
 use App\Http\Controllers\JoinGameController;
 use App\Http\Controllers\LobbyController;
@@ -15,6 +17,9 @@ Route::get('/', function () {
 Route::get('join', [JoinGameController::class, 'create'])->name('join.create');
 Route::post('join', [JoinGameController::class, 'store'])->middleware('throttle:join-game')->name('join.store');
 Route::get('games/{game}/lobby', [LobbyController::class, 'show'])->name('games.lobby');
+Route::get('games/{game}/play', [GamePlayController::class, 'show'])->name('games.play');
+Route::post('games/{game}/bid', [GameActionController::class, 'bid'])->middleware('throttle:30,1')->name('games.bid');
+Route::post('games/{game}/answer', [GameActionController::class, 'answer'])->middleware('throttle:60,1')->name('games.answer');
 Route::post('games/{game}/ready', [ParticipantPresenceController::class, 'ready'])->middleware('throttle:30,1')->name('games.ready');
 Route::post('games/{game}/presence', [ParticipantPresenceController::class, 'touch'])->middleware('throttle:30,1')->name('games.presence');
 

@@ -79,6 +79,16 @@ class GameSession extends Model
         return $this->hasMany(PointTransaction::class);
     }
 
+    public function bids(): HasMany
+    {
+        return $this->hasMany(Bid::class);
+    }
+
+    public function miniGameSessions(): HasMany
+    {
+        return $this->hasMany(MiniGameSession::class);
+    }
+
     public function winner(): BelongsTo
     {
         return $this->belongsTo(Team::class, 'winner_team_id');
