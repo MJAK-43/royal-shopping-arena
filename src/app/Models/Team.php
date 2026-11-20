@@ -12,7 +12,7 @@ class Team extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['game_session_id', 'name', 'color', 'emblem', 'status'];
+    protected $fillable = ['game_session_id', 'name', 'color', 'emblem', 'points', 'status', 'is_immune'];
 
     protected function casts(): array
     {
@@ -30,5 +30,15 @@ class Team extends Model
     public function participants(): HasMany
     {
         return $this->hasMany(Participant::class);
+    }
+
+    public function stores(): HasMany
+    {
+        return $this->hasMany(Store::class, 'owner_team_id');
+    }
+
+    public function pointTransactions(): HasMany
+    {
+        return $this->hasMany(PointTransaction::class);
     }
 }

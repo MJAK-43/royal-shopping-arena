@@ -13,9 +13,9 @@ Une équipe gagne dès qu'elle possède tous les magasins. Si elle devient la se
 
 ## Tour
 
-Enchères secrètes → révélation → inauguration → classement → boutique → distribution → désignation → liquidation → résolution → victoire → surprise éventuelle.
+Enchères secrètes → révélation de l'avantage → inauguration → classement → récompenses → boutique → distribution → première désignation → choix de l'adversaire → liquidation → résolution → victoire → surprise éventuelle.
 
-Chaque transition sera contrôlée par la machine à états serveur. Une expiration produit une commande automatique et traçable.
+Chaque transition est contrôlée par la machine à états serveur. Une expiration produit une commande automatique, idempotente et traçable. Après la surprise éventuelle, une nouvelle manche recommence aux enchères.
 
 ## Invariants
 

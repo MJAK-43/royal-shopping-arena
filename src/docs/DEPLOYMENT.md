@@ -22,7 +22,11 @@ Aucun service, domaine, pare-feu ou site existant n'a été modifié pendant l'a
 6. Définir `.env` hors Git, lancer `php artisan migrate --force`, caches Laravel et build Vite.
 7. Créer l'administrateur par `php artisan admin:create` avec saisie masquée.
 8. Activer HTTPS avant les cookies Secure.
-9. En Phase 2 seulement, ajouter Redis, Reverb et workers sous systemd/Supervisor avec ports locaux et proxy WSS propre au domaine.
+9. Activer Redis avec une base et un préfixe dédiés à l'application.
+10. Lancer `reverb:start`, le worker de file et `schedule:work` comme services propres au domaine sous systemd/Supervisor.
+11. Exposer Reverb uniquement par le proxy WSS du domaine ; garder son port d'écoute lié à `127.0.0.1`.
+
+Le planificateur doit tourner avec `schedule:work`, et non uniquement avec un cron par minute, car les échéances de phase sont vérifiées à la seconde. `BROADCAST_CONNECTION=reverb` et les variables `REVERB_*`/`VITE_REVERB_*` doivent être uniques et générées au déploiement. Restreindre `allowed_origins` au domaine de production avant ouverture publique.
 
 ## Sauvegarde et retour arrière
 

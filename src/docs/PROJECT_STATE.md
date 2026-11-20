@@ -2,33 +2,35 @@
 
 ## Phase actuelle
 
-Phase 1 — Fondations, terminée localement le 20 novembre 2026.
+Phase 2 — Moteur de jeu, terminée localement le 20 novembre 2026.
 
 ## Livré
 
-- Laravel 13.43 / PHP 8.3, Vue 3, TypeScript strict, Inertia et Tailwind.
-- Authentification organisateur avec inscription publique désactivée.
-- Commande sécurisée `php artisan admin:create` pour créer un administrateur.
-- Création transactionnelle d'une partie et de ses équipes.
-- Code de partie aléatoire unique à six chiffres.
-- Entrée joueur sans compte, choix d'équipe et premier capitaine automatique.
-- Cookie HTTP-only de reconnexion ; seul son SHA-256 est conservé en base.
-- Lobby mobile avec équipes, présence, état prêt, QR code et rafraîchissement serveur.
-- Page d'accueil et console organisateur au style royal violet/or/bleu nuit.
+- Fondations Phase 1 : authentification organisateur, parties, équipes, joueurs invités, reconnexion et lobby premium.
+- Machine à états serveur couvrant les treize phases d'un tour et le passage automatique au tour suivant.
+- Démarrage, pause, reprise, annulation et avance contrôlés par l'organisateur ou un administrateur.
+- Expiration automatique des phases via `games:advance-expired` et le planificateur Laravel.
+- Verrouillage transactionnel, version d'état, commandes idempotentes et journal d'événements ordonné.
+- Grand livre atomique des points avec interdiction d'un solde négatif.
+- Magasins neutres créés au lancement, propriétaire unique et historique atomique des transferts.
+- Laravel Reverb / Echo avec événement public limité à l'état non secret et polling de secours.
+- Affichage du tour, de la phase, du chronomètre et des commandes organisateur dans le lobby.
 
 ## Vérifications
 
-- 33 tests PHP réussis, 99 assertions.
-- Build Vite de production réussi.
-- Audit npm production : 0 vulnérabilité connue.
-- Audit serveur OVH en lecture seule effectué ; aucun changement de production.
+- Migrations SQLite complètes et routes/planificateur validés.
+- Suite PHP complète : 41 tests réussis, 166 assertions.
+- Vérification TypeScript et build Vite de production réussis.
+- Audit npm de production : 0 vulnérabilité connue.
+- Aucun changement effectué sur le serveur de production.
 
 ## Limites connues
 
-- La diffusion WebSocket Reverb et Redis commence en Phase 2 ; le lobby Phase 1 utilise un polling de trois secondes.
-- La QA visuelle automatisée n'a pas pu démarrer à cause du runtime navigateur local indisponible.
-- Le domaine Plesk `christmas.inovixora.com` n'existe pas encore. Aucun déploiement n'a été effectué.
+- Les comportements propres aux enchères et aux mini-jeux commencent en Phase 3 ; la Phase 2 fournit leurs états et transitions.
+- Redis, Reverb, le worker et `schedule:work` doivent encore être provisionnés comme services isolés lors du déploiement.
+- La QA visuelle automatisée reste indisponible à cause du runtime navigateur local.
+- Le domaine Plesk `christmas.inovixora.com` n'existe pas encore.
 
 ## Prochaine étape
 
-Phase 2 : machine à états, invariants de tour, journal d'événements, commandes idempotentes, Reverb/Echo, Redis isolé et tests de concurrence.
+Phase 3 : enchères secrètes, saut automatique de la première enchère sans solde, quiz de capital initial, catalogue de mini-jeux, contenus déterministes et règles anti-répétition.

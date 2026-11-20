@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\GamePhaseType;
 use App\Enums\GameStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -13,13 +14,17 @@ class GameSession extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['organizer_id', 'code', 'name', 'status'];
+    protected $guarded = [];
 
     protected function casts(): array
     {
         return [
             'status' => GameStatus::class,
+            'current_phase' => GamePhaseType::class,
+            'phase_deadline_at' => 'datetime',
             'started_at' => 'datetime',
+            'paused_at' => 'datetime',
+            'completed_at' => 'datetime',
             'cancelled_at' => 'datetime',
         ];
     }
@@ -47,5 +52,35 @@ class GameSession extends Model
     public function participants(): HasMany
     {
         return $this->hasMany(Participant::class);
+    }
+
+    public function rounds(): HasMany
+    {
+        return $this->hasMany(GameRound::class);
+    }
+
+    public function phases(): HasMany
+    {
+        return $this->hasMany(GamePhase::class);
+    }
+
+    public function stores(): HasMany
+    {
+        return $this->hasMany(Store::class);
+    }
+
+    public function events(): HasMany
+    {
+        return $this->hasMany(GameEventLog::class);
+    }
+
+    public function pointTransactions(): HasMany
+    {
+        return $this->hasMany(PointTransaction::class);
+    }
+
+    public function winner(): BelongsTo
+    {
+        return $this->belongsTo(Team::class, 'winner_team_id');
     }
 }

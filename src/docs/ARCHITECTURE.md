@@ -2,39 +2,37 @@
 
 ## Direction
 
-L'application est un monolithe Laravel modulaire. Les règles métier restent côté serveur ; Vue/Inertia affiche l'état et émet des commandes. Cette structure évite des microservices prématurés tout en gardant les domaines séparables.
+L'application reste un monolithe Laravel modulaire. Vue/Inertia affiche l'état et envoie des commandes HTTP ; seul le serveur valide et modifie la partie. Reverb diffuse ensuite un état public minimal aux clients.
 
-## Modules prévus
+## Agrégat de partie
 
-- `Domain/Games` : cycle de vie d'une partie, codes, commandes et machine à états.
-- `Domain/Teams` : équipes, membres, capitaines, points et statuts.
-- `Domain/MiniGames` : sélection anti-répétition, réponses et scores.
-- `Domain/Stores` : magasins, attribution, propriété et immunités.
-- `Domain/Cards` : catalogue, instances et stratégies d'effets.
-- `Domain/Liquidations` : duels, transferts et éliminations.
-- `Domain/Events` : surprises et ordre de résolution.
+`game_sessions` porte l'état courant, le numéro de manche, la version et l'échéance. Les tables `game_rounds` et `game_phases` conservent l'historique temporel complet. Une mutation :
 
-Les contrôleurs restent fins. Les opérations d'écriture passent par des actions métier transactionnelles. Les changements futurs de phase seront des commandes idempotentes avec verrouillage pessimiste des agrégats concernés.
+1. verrouille la partie ou la ressource concernée ;
+2. vérifie statut, version et autorisation ;
+3. détecte une répétition par clé d'idempotence ;
+4. applique les écritures dans une transaction ;
+5. ajoute un événement ordonné ;
+6. diffuse le nouvel état après validation.
 
-## Modèle Phase 1
+La séquence des treize phases est centralisée dans `GamePhasePlan`. L'expiration produit la même commande d'avance qu'une transition organisateur, avec une clé `timer:{game}:{version}`.
 
-- `users` : administrateurs et organisateurs authentifiés.
-- `game_sessions` : identité, code unique, organisateur et statut.
-- `game_settings` : configuration figée lors du futur lancement.
-- `teams` : identité visuelle, points, statut et immunité.
-- `participants` : joueur invité, équipe, capitaine, prêt, présence et empreinte de reconnexion.
+## Invariants Phase 2
 
-Les tables des manches, magasins, transactions de points, cartes et événements seront ajoutées avec leurs domaines, pas avant leur utilisation.
-
-## Sécurité
-
-- Inscription publique organisateur désactivée.
-- Validation serveur par `FormRequest`.
-- Limitation de débit sur l'entrée joueur et les actions de présence.
-- Jeton de reconnexion aléatoire 256 bits, cookie HTTP-only/SameSite=Lax/Secure sous HTTPS, empreinte SHA-256 en base.
-- Capacité, phase et appartenance d'équipe revalidées sous transaction.
-- Aucun secret versionné.
+- Le solde d'une équipe ne devient jamais négatif ; chaque variation crée une `point_transactions`.
+- Un magasin ne possède qu'un `owner_team_id` et chaque changement crée une ligne `store_ownership_history`.
+- Une commande rejouée avec la même clé n'applique pas deux fois ses effets.
+- Une commande fondée sur une ancienne `state_version` reçoit un conflit HTTP 409.
+- Seul l'organisateur de la partie ou un administrateur contrôle le cycle de vie.
+- Les joueurs ne changent pas directement de phase.
 
 ## Temps réel
 
-Le polling Phase 1 est une implémentation fonctionnelle temporaire du lobby. En Phase 2, Reverb diffusera des événements privés autorisés par partie et Redis portera les files/cache. Les commandes continueront à passer par HTTP afin que le serveur reste autoritaire.
+`GameStateChanged` publie uniquement le code, le statut, la phase, la manche, la version et l'échéance sur `games.{code}`. Aucune donnée secrète ou personnelle n'est diffusée. Echo recharge les données autorisées via Inertia ; un polling de dix secondes assure le repli. Les futures données secrètes utiliseront des canaux privés distincts.
+
+## Sécurité
+
+- Validation des commandes par `FormRequest` et contrôle du rôle.
+- Transactions SQL et verrouillage pessimiste sur les mutations critiques.
+- Jeton invité aléatoire 256 bits, cookie HTTP-only/SameSite=Lax/Secure sous HTTPS, empreinte SHA-256 en base.
+- Secrets Reverb absents du dépôt et injectés par l'environnement.

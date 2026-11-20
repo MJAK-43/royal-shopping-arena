@@ -30,6 +30,13 @@ class LobbyController extends Controller
                 'code' => $game->code,
                 'name' => $game->name,
                 'status' => $game->status,
+                'current_round' => $game->current_round,
+                'current_phase' => $game->current_phase ? [
+                    'value' => $game->current_phase->value,
+                    'label' => $game->current_phase->label(),
+                ] : null,
+                'state_version' => $game->state_version,
+                'phase_deadline_at' => $game->phase_deadline_at?->toIso8601String(),
                 'participant_count' => $game->participants()->count(),
                 'max_participants' => $game->settings->max_participants,
                 'teams' => $game->teams,
@@ -37,6 +44,10 @@ class LobbyController extends Controller
             'viewer' => [
                 'is_staff' => (bool) $staffCanView,
                 'participant_id' => $participant?->id,
+                'can_start' => (bool) $staffCanView
+                    && $game->status->value === 'lobby'
+                    && $game->participants()->where('is_ready', false)->doesntExist()
+                    && $game->participants()->distinct()->count('team_id') >= 2,
             ],
         ]);
     }

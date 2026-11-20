@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\GameControlController;
 use App\Http\Controllers\GameSessionController;
 use App\Http\Controllers\JoinGameController;
 use App\Http\Controllers\LobbyController;
@@ -21,6 +22,11 @@ Route::middleware('auth')->group(function () {
     Route::get('dashboard', [GameSessionController::class, 'index'])->name('dashboard');
     Route::get('games/create', [GameSessionController::class, 'create'])->name('games.create');
     Route::post('games', [GameSessionController::class, 'store'])->name('games.store');
+    Route::post('games/{game}/start', [GameControlController::class, 'start'])->name('games.start');
+    Route::post('games/{game}/pause', [GameControlController::class, 'pause'])->name('games.pause');
+    Route::post('games/{game}/resume', [GameControlController::class, 'resume'])->name('games.resume');
+    Route::post('games/{game}/cancel', [GameControlController::class, 'cancel'])->name('games.cancel');
+    Route::post('games/{game}/advance', [GameControlController::class, 'advance'])->name('games.advance');
 });
 
 require __DIR__.'/settings.php';

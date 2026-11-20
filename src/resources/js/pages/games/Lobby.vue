@@ -2,33 +2,79 @@
 import { Head, Link, router } from '@inertiajs/vue3';
 import QRCode from 'qrcode';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { echo } from '@/lib/echo';
 
 type Participant = { id: number; nickname: string; is_captain: boolean; is_ready: boolean; last_seen_at: string | null };
 type Team = { id: number; name: string; color: string; emblem: string; participants: Participant[] };
 const props = defineProps<{
-    game: { code: string; name: string; status: string; participant_count: number; max_participants: number; teams: Team[] };
-    viewer: { is_staff: boolean; participant_id: number | null };
+    game: {
+        code: string;
+        name: string;
+        status: string;
+        current_round: number;
+        current_phase: { value: string; label: string } | null;
+        state_version: number;
+        phase_deadline_at: string | null;
+        participant_count: number;
+        max_participants: number;
+        teams: Team[];
+    };
+    viewer: { is_staff: boolean; participant_id: number | null; can_start: boolean };
 }>();
 
 const qrCode = ref('');
 const copied = ref(false);
-const me = computed(() => props.game.teams.flatMap((team) => team.participants).find((participant) => participant.id === props.viewer.participant_id));
+const busy = ref(false);
+const now = ref(Date.now());
+const me = computed(() =>
+    props.game.teams.flatMap((team) => team.participants).find((participant) => participant.id === props.viewer.participant_id),
+);
+const remainingSeconds = computed(() =>
+    props.game.phase_deadline_at ? Math.max(0, Math.ceil((new Date(props.game.phase_deadline_at).getTime() - now.value) / 1000)) : null,
+);
 let refreshTimer: ReturnType<typeof setInterval>;
 let presenceTimer: ReturnType<typeof setInterval>;
+let clockTimer: ReturnType<typeof setInterval>;
 
 const refresh = () => router.reload({ only: ['game', 'viewer'] });
 const toggleReady = () => router.post(route('games.ready', { game: props.game.code }), {}, { preserveScroll: true });
-const copyCode = async () => { await navigator.clipboard.writeText(props.game.code); copied.value = true; window.setTimeout(() => copied.value = false, 1500); };
+const control = (action: 'start' | 'pause' | 'resume' | 'cancel' | 'advance') => {
+    busy.value = true;
+    router.post(
+        route(`games.${action}`, { game: props.game.code }),
+        {
+            expected_version: props.game.state_version,
+            idempotency_key: crypto.randomUUID(),
+        },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+const copyCode = async () => {
+    await navigator.clipboard.writeText(props.game.code);
+    copied.value = true;
+    window.setTimeout(() => (copied.value = false), 1500);
+};
 const isOnline = (participant: Participant) => participant.last_seen_at && Date.now() - new Date(participant.last_seen_at).getTime() < 45000;
 
 onMounted(async () => {
     const joinUrl = `${window.location.origin}/join?code=${props.game.code}`;
     qrCode.value = await QRCode.toDataURL(joinUrl, { width: 240, margin: 1, color: { dark: '#24103d', light: '#ffffff' } });
-    refreshTimer = setInterval(refresh, 3000);
-    if (!props.viewer.is_staff) presenceTimer = setInterval(() => router.post(route('games.presence', { game: props.game.code }), {}, { preserveState: true, preserveScroll: true, only: [] }), 15000);
+    refreshTimer = setInterval(refresh, 10000);
+    clockTimer = setInterval(() => (now.value = Date.now()), 1000);
+    echo?.channel(`games.${props.game.code}`).listen('.game.state.changed', refresh);
+    if (!props.viewer.is_staff)
+        presenceTimer = setInterval(
+            () => router.post(route('games.presence', { game: props.game.code }), {}, { preserveState: true, preserveScroll: true, only: [] }),
+            15000,
+        );
 });
 
-onBeforeUnmount(() => { clearInterval(refreshTimer); clearInterval(presenceTimer); });
+onBeforeUnmount(() => {
+    clearInterval(refreshTimer);
+    clearInterval(presenceTimer);
+    clearInterval(clockTimer);
+    echo?.leave(`games.${props.game.code}`);
+});
 </script>
 
 <template>
@@ -36,35 +82,149 @@ onBeforeUnmount(() => { clearInterval(refreshTimer); clearInterval(presenceTimer
     <main class="royal-shell min-h-screen px-5 py-6 text-white lg:px-8">
         <div class="mx-auto max-w-7xl">
             <header class="mb-8 flex flex-wrap items-center justify-between gap-4">
-                <Link :href="viewer.is_staff ? route('dashboard') : route('home')" class="font-black tracking-wider text-amber-200">♛ ROYAL SHOPPING ARENA</Link>
-                <span class="rounded-full border border-emerald-300/20 bg-emerald-400/10 px-4 py-2 text-sm font-semibold text-emerald-300"><span class="mr-2 inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-300" />Lobby ouvert</span>
+                <Link :href="viewer.is_staff ? route('dashboard') : route('home')" class="font-black tracking-wider text-amber-200"
+                    >♛ ROYAL SHOPPING ARENA</Link
+                >
+                <span class="rounded-full border border-emerald-300/20 bg-emerald-400/10 px-4 py-2 text-sm font-semibold text-emerald-300"
+                    ><span class="mr-2 inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-300" />{{
+                        game.status === 'lobby'
+                            ? 'Lobby ouvert'
+                            : game.status === 'in_progress'
+                              ? 'Partie en cours'
+                              : game.status === 'paused'
+                                ? 'Partie en pause'
+                                : 'Partie terminée'
+                    }}</span
+                >
             </header>
 
             <section class="grid gap-5 lg:grid-cols-[340px_1fr]">
                 <aside class="royal-glass p-6 text-center lg:sticky lg:top-6 lg:self-start">
                     <p class="text-sm font-bold uppercase tracking-[0.2em] text-amber-300">Code de partie</p>
-                    <button class="mt-3 text-5xl font-black tracking-[0.14em] text-white transition hover:text-amber-200" @click="copyCode">{{ game.code }}</button>
+                    <button class="mt-3 text-5xl font-black tracking-[0.14em] text-white transition hover:text-amber-200" @click="copyCode">
+                        {{ game.code }}
+                    </button>
                     <p class="mt-2 text-sm text-violet-100/55">{{ copied ? 'Code copié !' : 'Touchez le code pour le copier' }}</p>
                     <img v-if="qrCode" :src="qrCode" alt="QR code pour rejoindre la partie" class="mx-auto mt-6 w-48 rounded-2xl bg-white p-2" />
                     <h1 class="mt-6 text-2xl font-black">{{ game.name }}</h1>
                     <p class="mt-2 text-violet-100/60">{{ game.participant_count }} / {{ game.max_participants }} joueurs connectés</p>
-                    <div class="mt-5 h-2 overflow-hidden rounded-full bg-white/10"><div class="h-full rounded-full bg-gradient-to-r from-violet-400 to-amber-300 transition-all" :style="{ width: `${Math.min(100, (game.participant_count / game.max_participants) * 100)}%` }" /></div>
-                    <button v-if="!viewer.is_staff" class="royal-button mt-6 w-full" :class="me?.is_ready ? 'bg-emerald-400 text-emerald-950' : 'royal-button--gold'" @click="toggleReady">{{ me?.is_ready ? '✓ Vous êtes prêt' : 'Je suis prêt' }}</button>
-                    <p v-else class="mt-6 rounded-xl border border-white/10 bg-white/5 p-3 text-sm text-violet-100/60">Le lancement de partie sera activé avec le moteur de jeu en Phase 2.</p>
+                    <div class="mt-5 h-2 overflow-hidden rounded-full bg-white/10">
+                        <div
+                            class="h-full rounded-full bg-gradient-to-r from-violet-400 to-amber-300 transition-all"
+                            :style="{ width: `${Math.min(100, (game.participant_count / game.max_participants) * 100)}%` }"
+                        />
+                    </div>
+                    <button
+                        v-if="!viewer.is_staff && game.status === 'lobby'"
+                        class="royal-button mt-6 w-full"
+                        :class="me?.is_ready ? 'bg-emerald-400 text-emerald-950' : 'royal-button--gold'"
+                        @click="toggleReady"
+                    >
+                        {{ me?.is_ready ? '✓ Vous êtes prêt' : 'Je suis prêt' }}
+                    </button>
+                    <div v-if="game.current_phase" class="mt-6 rounded-xl border border-amber-300/20 bg-amber-300/10 p-4 text-left">
+                        <p class="text-xs font-bold uppercase tracking-[0.18em] text-amber-300">Manche {{ game.current_round }}</p>
+                        <p class="mt-1 text-lg font-black">{{ game.current_phase.label }}</p>
+                        <p v-if="remainingSeconds !== null" class="mt-1 text-sm text-violet-100/60">{{ remainingSeconds }} seconde(s) restantes</p>
+                    </div>
+                    <div v-if="viewer.is_staff" class="mt-6 grid gap-2">
+                        <button
+                            v-if="game.status === 'lobby'"
+                            class="royal-button royal-button--gold w-full disabled:cursor-not-allowed disabled:opacity-40"
+                            :disabled="busy || !viewer.can_start"
+                            @click="control('start')"
+                        >
+                            Lancer la partie
+                        </button>
+                        <button
+                            v-if="game.status === 'in_progress'"
+                            class="royal-button royal-button--gold w-full"
+                            :disabled="busy"
+                            @click="control('advance')"
+                        >
+                            Phase suivante
+                        </button>
+                        <button
+                            v-if="game.status === 'in_progress'"
+                            class="royal-button w-full border border-white/10 bg-white/10"
+                            :disabled="busy"
+                            @click="control('pause')"
+                        >
+                            Mettre en pause
+                        </button>
+                        <button
+                            v-if="game.status === 'paused'"
+                            class="royal-button royal-button--gold w-full"
+                            :disabled="busy"
+                            @click="control('resume')"
+                        >
+                            Reprendre
+                        </button>
+                        <button
+                            v-if="!['cancelled', 'completed'].includes(game.status)"
+                            class="mt-2 text-sm font-semibold text-rose-300 disabled:opacity-40"
+                            :disabled="busy"
+                            @click="control('cancel')"
+                        >
+                            Annuler la partie
+                        </button>
+                        <p v-if="game.status === 'lobby' && !viewer.can_start" class="text-xs text-violet-100/50">
+                            Deux équipes doivent être représentées et tous les joueurs prêts.
+                        </p>
+                    </div>
                 </aside>
 
                 <div>
-                    <div class="mb-5"><p class="text-sm font-bold uppercase tracking-[0.2em] text-amber-300">Composition</p><h2 class="mt-2 text-4xl font-black">Les équipes se rassemblent</h2></div>
+                    <div class="mb-5">
+                        <p class="text-sm font-bold uppercase tracking-[0.2em] text-amber-300">Composition</p>
+                        <h2 class="mt-2 text-4xl font-black">Les équipes se rassemblent</h2>
+                    </div>
                     <div class="grid gap-4 md:grid-cols-2">
-                        <article v-for="team in game.teams" :key="team.id" class="royal-glass overflow-hidden p-5" :style="{ borderColor: `${team.color}55` }">
-                            <header class="mb-4 flex items-center justify-between"><div class="flex items-center gap-3"><span class="grid h-11 w-11 place-items-center rounded-2xl text-xl" :style="{ backgroundColor: `${team.color}2a`, color: team.color }">♛</span><div><h3 class="text-xl font-black">{{ team.name }}</h3><p class="text-sm text-violet-100/50">{{ team.participants.length }} membre(s)</p></div></div><span class="h-3 w-3 rounded-full" :style="{ backgroundColor: team.color }" /></header>
+                        <article
+                            v-for="team in game.teams"
+                            :key="team.id"
+                            class="royal-glass overflow-hidden p-5"
+                            :style="{ borderColor: `${team.color}55` }"
+                        >
+                            <header class="mb-4 flex items-center justify-between">
+                                <div class="flex items-center gap-3">
+                                    <span
+                                        class="grid h-11 w-11 place-items-center rounded-2xl text-xl"
+                                        :style="{ backgroundColor: `${team.color}2a`, color: team.color }"
+                                        >♛</span
+                                    >
+                                    <div>
+                                        <h3 class="text-xl font-black">{{ team.name }}</h3>
+                                        <p class="text-sm text-violet-100/50">{{ team.participants.length }} membre(s)</p>
+                                    </div>
+                                </div>
+                                <span class="h-3 w-3 rounded-full" :style="{ backgroundColor: team.color }" />
+                            </header>
                             <div v-if="team.participants.length" class="space-y-2">
-                                <div v-for="participant in team.participants" :key="participant.id" class="flex items-center justify-between rounded-xl border border-white/5 bg-white/[0.04] p-3">
-                                    <div class="flex items-center gap-3"><span class="relative grid h-9 w-9 place-items-center rounded-full bg-white/10 font-bold">{{ participant.nickname.slice(0, 1).toUpperCase() }}<i class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#170825]" :class="isOnline(participant) ? 'bg-emerald-400' : 'bg-slate-500'" /></span><span><strong class="block">{{ participant.nickname }}</strong><small v-if="participant.is_captain" class="text-amber-300">Capitaine</small></span></div>
-                                    <span class="text-sm" :class="participant.is_ready ? 'text-emerald-300' : 'text-violet-200/40'">{{ participant.is_ready ? 'Prêt' : 'En attente' }}</span>
+                                <div
+                                    v-for="participant in team.participants"
+                                    :key="participant.id"
+                                    class="flex items-center justify-between rounded-xl border border-white/5 bg-white/[0.04] p-3"
+                                >
+                                    <div class="flex items-center gap-3">
+                                        <span class="relative grid h-9 w-9 place-items-center rounded-full bg-white/10 font-bold"
+                                            >{{ participant.nickname.slice(0, 1).toUpperCase()
+                                            }}<i
+                                                class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#170825]"
+                                                :class="isOnline(participant) ? 'bg-emerald-400' : 'bg-slate-500'" /></span
+                                        ><span
+                                            ><strong class="block">{{ participant.nickname }}</strong
+                                            ><small v-if="participant.is_captain" class="text-amber-300">Capitaine</small></span
+                                        >
+                                    </div>
+                                    <span class="text-sm" :class="participant.is_ready ? 'text-emerald-300' : 'text-violet-200/40'">{{
+                                        participant.is_ready ? 'Prêt' : 'En attente'
+                                    }}</span>
                                 </div>
                             </div>
-                            <div v-else class="rounded-xl border border-dashed border-white/10 p-6 text-center text-sm text-violet-100/40">En attente de joueurs…</div>
+                            <div v-else class="rounded-xl border border-dashed border-white/10 p-6 text-center text-sm text-violet-100/40">
+                                En attente de joueurs…
+                            </div>
                         </article>
                     </div>
                 </div>
