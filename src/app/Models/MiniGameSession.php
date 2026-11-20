@@ -17,7 +17,18 @@ class MiniGameSession extends Model
             'status' => MiniGameStatus::class,
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
+            'winner_tie_break' => 'array',
         ];
+    }
+
+    public function winner(): BelongsTo
+    {
+        return $this->belongsTo(Team::class, 'winner_team_id');
+    }
+
+    public function gameRound(): BelongsTo
+    {
+        return $this->belongsTo(GameRound::class);
     }
 
     public function type(): BelongsTo

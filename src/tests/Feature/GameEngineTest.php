@@ -3,10 +3,13 @@
 namespace Tests\Feature;
 
 use App\Domain\Games\AdjustTeamPoints;
+use App\Domain\Games\LiquidationSelectionEngine;
+use App\Domain\Games\StoreDistributionEngine;
 use App\Domain\Games\TransferStoreOwnership;
 use App\Enums\GamePhaseType;
 use App\Enums\GameStatus;
 use App\Enums\StoreStatus;
+use App\Enums\TeamStatus;
 use App\Events\GameStateChanged;
 use App\Models\GameSession;
 use App\Models\Participant;
@@ -58,6 +61,7 @@ class GameEngineTest extends TestCase
                 'team_id' => $team->id,
                 'nickname' => 'Joueur '.($index + 1),
                 'session_token_hash' => hash('sha256', "token-{$game->id}-{$index}"),
+                'is_captain' => true,
                 'is_ready' => true,
                 'last_seen_at' => now(),
             ]);
@@ -165,8 +169,34 @@ class GameEngineTest extends TestCase
             'idempotency_key' => 'stale-command',
         ])->assertStatus(409);
 
-        for ($index = 0; $game->fresh()->current_round === 1 && $index < 25; $index++) {
+        for ($index = 0; $game->fresh()->current_round === 1 && $index < 30; $index++) {
             $game->refresh();
+            if ($game->current_phase === GamePhaseType::StoreDistribution) {
+                $batch = $game->distributions()->with('allocations')->firstOrFail();
+                $captain = $game->participants()->where('team_id', $batch->winner_team_id)->firstOrFail();
+                app(StoreDistributionEngine::class)->submit(
+                    $game,
+                    $captain,
+                    $batch->allocations->map(fn ($allocation) => ['store_id' => $allocation->store_id, 'team_id' => $batch->winner_team_id])->all(),
+                    $batch->allocations->first()->store_id,
+                    'engine-cycle-distribution',
+                );
+                $game->refresh();
+            }
+            if ($game->current_phase === GamePhaseType::FirstLiquidationSelection) {
+                $match = $game->liquidationMatches()->firstOrFail();
+                $captain = $game->participants()->where('team_id', $match->selector_team_id)->firstOrFail();
+                $target = $game->teams()->where('status', TeamStatus::Active->value)->where('is_immune', false)->whereKeyNot($match->selector_team_id)->firstOrFail();
+                app(LiquidationSelectionEngine::class)->selectFirst($game, $captain, $target->id, 'engine-cycle-first');
+                $game->refresh();
+            }
+            if ($game->current_phase === GamePhaseType::OpponentSelection) {
+                $match = $game->liquidationMatches()->firstOrFail();
+                $captain = $game->participants()->where('team_id', $match->first_team_id)->firstOrFail();
+                $target = $game->teams()->where('status', TeamStatus::Active->value)->where('is_immune', false)->whereKeyNot($match->first_team_id)->firstOrFail();
+                app(LiquidationSelectionEngine::class)->selectOpponent($game, $captain, $target->id, 'engine-cycle-opponent');
+                $game->refresh();
+            }
             $this->post(route('games.advance', $game), $this->controlPayload($game, "cycle-{$index}"))->assertRedirect();
         }
 

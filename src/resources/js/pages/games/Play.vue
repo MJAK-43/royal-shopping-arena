@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { Head, Link, router } from '@inertiajs/vue3';
-import { Crown, Gavel, LockKeyhole, Pause, Play, Sparkles, Timer, Trophy } from 'lucide-vue-next';
+import { Crown, Gavel, LockKeyhole, Pause, Play, Shield, Sparkles, Store, Swords, Timer, Trophy } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { echo } from '@/lib/echo';
 
-type Team = { id: number; name: string; color: string; points: number | null };
+type Team = { id: number; name: string; color: string; points: number | null; status?: string; is_immune?: boolean; stores_count?: number };
 type MiniGame = {
     id: number;
     type: { slug: string; name: string; input_type: 'choice' | 'number' | 'text'; instructions: string };
@@ -30,6 +30,34 @@ type PhaseData = {
     mini_game?: MiniGame;
     ranking?: Ranking[];
     mini_game_name?: string;
+    distribution?: {
+        id: number;
+        status: string;
+        winner: Team;
+        immune_store_id: number | null;
+        can_distribute: boolean;
+        allocations: { id: number; store_id: number; recipient_team_id: number | null; store: { id: number; name: string; category: string }; recipient: Team | null }[];
+    } | null;
+    liquidation?: {
+        id: number;
+        status: string;
+        selector: Team;
+        first_team: Team | null;
+        second_team: Team | null;
+        winner: Team | null;
+        loser: Team | null;
+        first_score: number;
+        second_score: number;
+        position: number;
+        question_count: number;
+        question: { id: number; prompt: string; options: string[] | null } | null;
+        answer_count: number;
+        participant_count: number;
+        has_answered: boolean;
+        is_duelist: boolean;
+        can_choose: boolean;
+        eligible_teams: Team[];
+    };
 };
 
 const props = defineProps<{
@@ -42,6 +70,7 @@ const props = defineProps<{
         state_version: number;
         phase_deadline_at: string | null;
         teams: Team[];
+        winner: Team | null;
     };
     viewer: { is_staff: boolean; participant_id: number | null; team_id: number | null; is_captain: boolean };
     phase_data: PhaseData;
@@ -51,6 +80,11 @@ const now = ref(Date.now());
 const busy = ref(false);
 const bidAmount = ref<number | null>(props.phase_data.own_bid ?? null);
 const answer = ref('');
+const selectedTeamId = ref<number | null>(null);
+const immuneStoreId = ref<number | null>(props.phase_data.distribution?.immune_store_id ?? null);
+const distributionTeams = ref<Record<number, number>>(
+    Object.fromEntries((props.phase_data.distribution?.allocations ?? []).map((item) => [item.store_id, item.recipient_team_id ?? props.viewer.team_id ?? 0])),
+);
 const currentTeam = computed(() => props.game.teams.find((team) => team.id === props.viewer.team_id));
 const remainingSeconds = computed(() =>
     props.game.phase_deadline_at ? Math.max(0, Math.ceil((new Date(props.game.phase_deadline_at).getTime() - now.value) / 1000)) : null,
@@ -85,6 +119,41 @@ const submitAnswer = () => {
     );
 };
 
+const submitDistribution = () => {
+    const distribution = props.phase_data.distribution;
+    if (!distribution || !immuneStoreId.value) return;
+    busy.value = true;
+    router.post(
+        route('games.distribution', { game: props.game.code }),
+        {
+            allocations: distribution.allocations.map((item) => ({ store_id: item.store_id, team_id: distributionTeams.value[item.store_id] })),
+            immune_store_id: immuneStoreId.value,
+            idempotency_key: key(),
+        },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+
+const selectLiquidationTeam = (kind: 'first' | 'opponent') => {
+    if (!selectedTeamId.value) return;
+    busy.value = true;
+    router.post(
+        route(`games.liquidation.${kind}`, { game: props.game.code }),
+        { team_id: selectedTeamId.value, idempotency_key: key() },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+
+const submitLiquidationAnswer = () => {
+    if (answer.value === '') return;
+    busy.value = true;
+    router.post(
+        route('games.liquidation.answer', { game: props.game.code }),
+        { answer: answer.value, idempotency_key: key() },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+
 const control = (action: 'pause' | 'resume' | 'cancel' | 'advance') => {
     busy.value = true;
     router.post(
@@ -96,6 +165,11 @@ const control = (action: 'pause' | 'resume' | 'cancel' | 'advance') => {
 
 watch(
     () => props.phase_data.mini_game?.position,
+    () => (answer.value = ''),
+);
+
+watch(
+    () => props.phase_data.liquidation?.position,
     () => (answer.value = ''),
 );
 
@@ -150,7 +224,14 @@ onBeforeUnmount(() => {
                 </div>
             </section>
 
-            <div v-if="game.status === 'paused'" class="royal-glass mt-5 flex items-center gap-4 border-amber-300/30 p-5">
+            <section v-if="game.status === 'completed'" class="royal-glass mt-5 overflow-hidden p-8 text-center sm:p-12">
+                <Crown class="mx-auto h-16 w-16 text-amber-300" />
+                <p class="mt-5 text-sm font-black uppercase tracking-[0.25em] text-amber-200">Victoire royale</p>
+                <h2 class="mt-3 text-4xl font-black sm:text-6xl">{{ game.winner?.name }}</h2>
+                <p class="mx-auto mt-4 max-w-xl text-violet-100/60">Toutes les boutiques restantes appartiennent désormais à la maison gagnante.</p>
+            </section>
+
+            <div v-else-if="game.status === 'paused'" class="royal-glass mt-5 flex items-center gap-4 border-amber-300/30 p-5">
                 <Pause class="h-8 w-8 text-amber-300" />
                 <div>
                     <h2 class="font-black">Partie en pause</h2>
@@ -309,6 +390,117 @@ onBeforeUnmount(() => {
                         >
                     </div>
                 </div>
+            </section>
+
+            <section v-else-if="game.current_phase?.value === 'store_distribution' && phase_data.distribution" class="mt-5 grid gap-5 lg:grid-cols-[1fr_300px]">
+                <article class="royal-glass p-6 sm:p-8">
+                    <Store class="h-10 w-10 text-amber-300" />
+                    <h2 class="mt-4 text-3xl font-black">Répartition des boutiques</h2>
+                    <p class="mt-2 text-violet-100/60">
+                        {{ phase_data.distribution.winner.name }} répartit librement le lot. Une seule boutique confère l’immunité à son bénéficiaire.
+                    </p>
+                    <div class="mt-7 space-y-4">
+                        <div v-for="allocation in phase_data.distribution.allocations" :key="allocation.id" class="rounded-2xl border border-white/10 bg-white/5 p-4">
+                            <div class="flex flex-wrap items-center gap-3">
+                                <div class="min-w-0 flex-1">
+                                    <p class="font-black">{{ allocation.store.name }}</p>
+                                    <p class="text-xs uppercase tracking-wider text-violet-100/40">{{ allocation.store.category }}</p>
+                                </div>
+                                <template v-if="phase_data.distribution.can_distribute">
+                                    <select v-model.number="distributionTeams[allocation.store_id]" class="rounded-xl border border-white/10 bg-slate-950 px-3 py-2 font-bold">
+                                        <option v-for="team in game.teams.filter((item) => item.status === 'active')" :key="team.id" :value="team.id">{{ team.name }}</option>
+                                    </select>
+                                    <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-300/20 px-3 py-2 text-sm font-bold text-amber-200">
+                                        <input v-model.number="immuneStoreId" type="radio" :value="allocation.store_id" /> <Shield class="h-4 w-4" /> Immunité
+                                    </label>
+                                </template>
+                                <div v-else-if="allocation.recipient" class="flex items-center gap-2 font-bold">
+                                    <span class="h-3 w-3 rounded-full" :style="{ backgroundColor: allocation.recipient.color }" /> {{ allocation.recipient.name }}
+                                    <Shield v-if="phase_data.distribution.immune_store_id === allocation.store_id" class="h-4 w-4 text-amber-300" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <button v-if="phase_data.distribution.can_distribute" class="royal-button royal-button--gold mt-6 w-full sm:w-auto" :disabled="busy || !immuneStoreId" @click="submitDistribution">
+                        Valider la répartition
+                    </button>
+                </article>
+                <aside class="royal-glass p-6">
+                    <Shield class="h-8 w-8 text-amber-300" />
+                    <h3 class="mt-3 font-black">Règle d’immunité</h3>
+                    <p class="mt-2 text-sm text-violet-100/55">L’équipe bénéficiaire ne peut pas être envoyée en liquidation cette manche, sauf s’il ne reste que deux équipes.</p>
+                </aside>
+            </section>
+
+            <section
+                v-else-if="['first_liquidation_selection', 'opponent_selection'].includes(game.current_phase?.value ?? '') && phase_data.liquidation"
+                class="royal-glass mt-5 p-6 sm:p-8"
+            >
+                <Swords class="h-11 w-11 text-rose-300" />
+                <h2 class="mt-4 text-3xl font-black">
+                    {{ game.current_phase?.value === 'first_liquidation_selection' ? 'Désigner la première équipe' : 'Choisir son adversaire' }}
+                </h2>
+                <p class="mt-2 text-violet-100/60" v-if="game.current_phase?.value === 'first_liquidation_selection'">
+                    Le capitaine de {{ phase_data.liquidation.selector.name }} ouvre la liquidation.
+                </p>
+                <p class="mt-2 text-violet-100/60" v-else>
+                    Le capitaine de {{ phase_data.liquidation.first_team?.name }} choisit l’équipe qu’il affrontera.
+                </p>
+                <div class="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <button
+                        v-for="team in phase_data.liquidation.eligible_teams"
+                        :key="team.id"
+                        class="rounded-2xl border p-5 text-left transition"
+                        :class="selectedTeamId === team.id ? 'border-rose-300 bg-rose-300/10' : 'border-white/10 bg-white/5 hover:border-rose-300/40'"
+                        :disabled="!phase_data.liquidation.can_choose"
+                        @click="selectedTeamId = team.id"
+                    >
+                        <span class="mb-3 block h-3 w-3 rounded-full" :style="{ backgroundColor: team.color }" />
+                        <strong>{{ team.name }}</strong>
+                        <small class="mt-1 block text-violet-100/45">{{ team.stores_count ?? 0 }} boutique(s)</small>
+                    </button>
+                </div>
+                <button
+                    v-if="phase_data.liquidation.can_choose"
+                    class="royal-button royal-button--gold mt-6"
+                    :disabled="busy || !selectedTeamId"
+                    @click="selectLiquidationTeam(game.current_phase?.value === 'first_liquidation_selection' ? 'first' : 'opponent')"
+                >
+                    Confirmer ce choix
+                </button>
+            </section>
+
+            <section v-else-if="game.current_phase?.value === 'liquidation' && phase_data.liquidation" class="mt-5 grid gap-5 lg:grid-cols-[1fr_300px]">
+                <article class="royal-glass p-6 sm:p-8">
+                    <div class="flex flex-wrap items-center justify-between gap-4">
+                        <div class="flex items-center gap-3 text-lg font-black">
+                            <span :style="{ color: phase_data.liquidation.first_team?.color }">{{ phase_data.liquidation.first_team?.name }}</span>
+                            <span class="text-rose-300">VS</span>
+                            <span :style="{ color: phase_data.liquidation.second_team?.color }">{{ phase_data.liquidation.second_team?.name }}</span>
+                        </div>
+                        <span class="rounded-full bg-white/5 px-3 py-2 font-bold">{{ phase_data.liquidation.position }}/{{ phase_data.liquidation.question_count }}</span>
+                    </div>
+                    <h2 class="mt-8 text-2xl font-black leading-tight sm:text-4xl">{{ phase_data.liquidation.question?.prompt }}</h2>
+                    <div v-if="phase_data.liquidation.is_duelist && !phase_data.liquidation.has_answered" class="mt-7">
+                        <div v-if="phase_data.liquidation.question?.options" class="grid gap-3 sm:grid-cols-2">
+                            <button v-for="option in phase_data.liquidation.question.options" :key="option" class="rounded-2xl border p-4 text-left font-bold" :class="answer === option ? 'border-rose-300 bg-rose-300/10' : 'border-white/10 bg-white/5'" @click="answer = option">{{ option }}</button>
+                        </div>
+                        <input v-else v-model="answer" class="w-full rounded-2xl border border-white/10 bg-black/20 px-5 py-4 text-xl font-bold" placeholder="Votre réponse" @keyup.enter="submitLiquidationAnswer" />
+                        <button class="royal-button royal-button--gold mt-5" :disabled="busy || answer === ''" @click="submitLiquidationAnswer">Verrouiller ma réponse</button>
+                    </div>
+                    <div v-else-if="phase_data.liquidation.has_answered" class="mt-7 rounded-2xl border border-emerald-300/20 bg-emerald-300/10 p-5 font-bold text-emerald-200">Réponse enregistrée.</div>
+                </article>
+                <aside class="royal-glass p-6 text-center">
+                    <p class="text-sm font-bold uppercase tracking-wider text-violet-100/50">Score du duel</p>
+                    <p class="mt-4 text-5xl font-black">{{ phase_data.liquidation.first_score }} <span class="text-violet-100/25">—</span> {{ phase_data.liquidation.second_score }}</p>
+                    <p class="mt-5 text-sm text-violet-100/50">{{ phase_data.liquidation.answer_count }} / {{ phase_data.liquidation.participant_count }} réponses</p>
+                </aside>
+            </section>
+
+            <section v-else-if="game.current_phase?.value === 'resolution' && phase_data.liquidation" class="royal-glass mt-5 p-8 text-center">
+                <Trophy class="mx-auto h-12 w-12 text-amber-300" />
+                <h2 class="mt-4 text-3xl font-black">{{ phase_data.liquidation.winner?.name }} remporte le duel</h2>
+                <p class="mt-3 text-violet-100/60">{{ phase_data.liquidation.loser?.name }} est éliminée. Ses points et ses boutiques sont transférés au vainqueur.</p>
             </section>
 
             <section v-else class="royal-glass mt-5 p-8 text-center">

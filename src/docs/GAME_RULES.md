@@ -36,3 +36,15 @@ Chaque transition est contrôlée par la machine à états serveur. Une expirati
 - Seuls les avantages dont le moteur est effectif sont actifs dans le tirage.
 
 Le prompt maître joint reste la source complète pour le catalogue des cartes et les événements.
+
+## Décisions Phase 4
+
+- Le gagnant de l’inauguration répartit exactement le lot courant entre les équipes actives ; il peut attribuer plusieurs boutiques à la même équipe.
+- Il choisit une seule boutique du lot comme boutique immunisée. Son bénéficiaire est protégé pendant la manche.
+- Tant qu’au moins trois équipes sont actives, une équipe immunisée ne peut être choisie à aucune des deux étapes de sélection.
+- Avec seulement deux équipes actives, l’immunité ne bloque plus le duel final.
+- Le vainqueur de l’inauguration ne se désigne pas lui-même en premier. Le capitaine de l’équipe désignée choisit ensuite une autre équipe active.
+- Le Duel Éclair comporte trois questions inédites. Chaque bonne réponse collective vaut un point de duel ; la majorité et le capitaine suivent les règles des mini-jeux.
+- Une égalité après trois questions est départagée par un nonce aléatoire conservé avec la liste ordonnée des candidats et l’index choisi.
+- Le perdant est éliminé ; son solde et toutes ses boutiques sont transférés au gagnant dans la même résolution transactionnelle.
+- Une équipe seule active reçoit toutes les boutiques neutres avant que la partie soit marquée terminée.

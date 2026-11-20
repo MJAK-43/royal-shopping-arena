@@ -2,7 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Domain\Games\LiquidationSelectionEngine;
+use App\Domain\Games\StoreDistributionEngine;
 use App\Enums\GamePhaseType;
+use App\Enums\TeamStatus;
 use App\Events\GameStateChanged;
 use App\Models\AuctionAdvantage;
 use App\Models\AuctionResult;
@@ -235,8 +238,34 @@ class GamePhaseThreeTest extends TestCase
         $this->assertSame(10, GameContentUsage::query()->distinct()->count('mini_game_content_id'));
 
         $firstTypeId = MiniGameSession::query()->firstOrFail()->mini_game_type_id;
-        for ($index = 0; $game->fresh()->current_round === 1 && $index < 12; $index++) {
+        for ($index = 0; $game->fresh()->current_round === 1 && $index < 20; $index++) {
             $game->refresh();
+            if ($game->current_phase === GamePhaseType::StoreDistribution) {
+                $batch = $game->distributions()->with('allocations')->firstOrFail();
+                $captain = $game->participants()->where('team_id', $batch->winner_team_id)->firstOrFail();
+                app(StoreDistributionEngine::class)->submit(
+                    $game,
+                    $captain,
+                    $batch->allocations->map(fn ($allocation) => ['store_id' => $allocation->store_id, 'team_id' => $batch->winner_team_id])->all(),
+                    $batch->allocations->first()->store_id,
+                    'phase-three-distribution',
+                );
+                $game->refresh();
+            }
+            if ($game->current_phase === GamePhaseType::FirstLiquidationSelection) {
+                $match = $game->liquidationMatches()->firstOrFail();
+                $captain = $game->participants()->where('team_id', $match->selector_team_id)->firstOrFail();
+                $target = $game->teams()->where('status', TeamStatus::Active->value)->where('is_immune', false)->whereKeyNot($match->selector_team_id)->firstOrFail();
+                app(LiquidationSelectionEngine::class)->selectFirst($game, $captain, $target->id, 'phase-three-first-team');
+                $game->refresh();
+            }
+            if ($game->current_phase === GamePhaseType::OpponentSelection) {
+                $match = $game->liquidationMatches()->firstOrFail();
+                $captain = $game->participants()->where('team_id', $match->first_team_id)->firstOrFail();
+                $target = $game->teams()->where('status', TeamStatus::Active->value)->where('is_immune', false)->whereKeyNot($match->first_team_id)->firstOrFail();
+                app(LiquidationSelectionEngine::class)->selectOpponent($game, $captain, $target->id, 'phase-three-opponent');
+                $game->refresh();
+            }
             $this->post(route('games.advance', $game), [
                 'expected_version' => $game->state_version,
                 'idempotency_key' => "finish-round-{$index}",

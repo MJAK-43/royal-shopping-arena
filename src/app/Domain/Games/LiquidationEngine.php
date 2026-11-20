@@ -1,0 +1,239 @@
+<?php
+
+namespace App\Domain\Games;
+
+use App\Enums\GamePhaseType;
+use App\Enums\GameStatus;
+use App\Enums\LiquidationStatus;
+use App\Enums\TeamStatus;
+use App\Events\GameStateChanged;
+use App\Models\GameContentUsage;
+use App\Models\GameSession;
+use App\Models\LiquidationAnswer;
+use App\Models\LiquidationMatch;
+use App\Models\LiquidationQuestion;
+use App\Models\MiniGameContent;
+use App\Models\Participant;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+
+final class LiquidationEngine
+{
+    public function __construct(
+        private readonly TransferStoreOwnership $stores,
+        private readonly AdjustTeamPoints $points,
+        private readonly VictoryEvaluator $victory,
+        private readonly GameEventRecorder $events,
+    ) {}
+
+    public function start(GameSession $game): LiquidationQuestion
+    {
+        $match = $this->currentMatch($game);
+        if ($match->status !== LiquidationStatus::InProgress || ! $match->first_team_id || ! $match->second_team_id) {
+            throw ValidationException::withMessages(['liquidation' => "Le duel n'est pas prêt."]);
+        }
+        if ($existing = $match->questions()->whereNull('resolved_at')->latest('position')->first()) {
+            return $existing;
+        }
+
+        return $this->presentNext($game, $match);
+    }
+
+    /** @return array{answer: LiquidationAnswer, all_answered: bool, state_version: int} */
+    public function submitAnswer(GameSession $game, Participant $participant, string|int|float $value, string $idempotencyKey): array
+    {
+        [$result, $freshGame] = DB::transaction(function () use ($game, $participant, $value, $idempotencyKey) {
+            $game = GameSession::query()->lockForUpdate()->findOrFail($game->id);
+            if ($event = $this->events->find($game, $idempotencyKey)) {
+                if ($event->event_type !== 'liquidation.answer_submitted') {
+                    throw new ConflictHttpException("Cette clé d'idempotence appartient à une autre commande.");
+                }
+                $answer = LiquidationAnswer::query()->findOrFail($event->payload['answer_id']);
+
+                return [['answer' => $answer, 'all_answered' => false, 'state_version' => (int) $game->state_version], $game];
+            }
+            if ($game->status !== GameStatus::InProgress || $game->current_phase !== GamePhaseType::Liquidation) {
+                throw ValidationException::withMessages(['answer' => "Aucun duel n'est ouvert."]);
+            }
+            $match = $this->currentMatch($game, true);
+            if (! in_array($participant->team_id, [$match->first_team_id, $match->second_team_id], true)) {
+                throw ValidationException::withMessages(['answer' => 'Votre équipe ne participe pas à ce duel.']);
+            }
+            $question = $match->questions()->whereNull('resolved_at')->with('content')->latest('position')->firstOrFail();
+            if ($question->deadline_at->isPast()) {
+                throw ValidationException::withMessages(['answer' => 'Le délai de réponse est dépassé.']);
+            }
+            if ($existing = $question->answers()->where('participant_id', $participant->id)->first()) {
+                return [['answer' => $existing, 'all_answered' => $this->allAnswered($game, $match, $question), 'state_version' => (int) $game->state_version], $game];
+            }
+            $answer = ['value' => trim((string) $value)];
+            if ($question->content->options && ! in_array($answer['value'], $question->content->options, true)) {
+                throw ValidationException::withMessages(['answer' => 'Cette réponse ne fait pas partie des choix proposés.']);
+            }
+            if ($answer['value'] === '' || mb_strlen($answer['value']) > 200) {
+                throw ValidationException::withMessages(['answer' => 'La réponse est obligatoire et limitée à 200 caractères.']);
+            }
+            $record = $question->answers()->create([
+                'game_session_id' => $game->id,
+                'liquidation_match_id' => $match->id,
+                'team_id' => $participant->team_id,
+                'participant_id' => $participant->id,
+                'answer' => $answer,
+                'submitted_at' => now(),
+            ]);
+            $game->increment('state_version');
+            $this->events->record($game, 'liquidation.answer_submitted', [
+                'answer_id' => $record->id,
+                'match_id' => $match->id,
+                'position' => $question->position,
+                'team_id' => $participant->team_id,
+            ], $idempotencyKey, $participant);
+
+            return [['answer' => $record, 'all_answered' => $this->allAnswered($game, $match, $question), 'state_version' => (int) $game->state_version], $game->fresh()];
+        });
+        GameStateChanged::dispatch($freshGame);
+
+        return $result;
+    }
+
+    /** @return array{complete: bool, position: int} */
+    public function resolveCurrentQuestion(GameSession $game): array
+    {
+        $match = $this->currentMatch($game, true);
+        if ($match->status === LiquidationStatus::Resolved) {
+            return ['complete' => true, 'position' => $match->current_position];
+        }
+        $question = $match->questions()->whereNull('resolved_at')->with('content')->latest('position')->lockForUpdate()->firstOrFail();
+        $correct = $this->canonical($question->content->correct_answer);
+        foreach ([$match->first_team_id => 'first_score', $match->second_team_id => 'second_score'] as $teamId => $column) {
+            $answers = $question->answers()->where('team_id', $teamId)->with('participant')->get();
+            if ($this->teamAnswer($answers) === $correct) {
+                $match->increment($column);
+            }
+        }
+        $question->update(['resolved_at' => now()]);
+        $match->update(['current_position' => $question->position]);
+        $complete = $question->position >= $match->question_count;
+        if (! $complete) {
+            $this->presentNext($game, $match->fresh());
+        } else {
+            $match->refresh();
+            $winnerId = $match->first_score > $match->second_score ? $match->first_team_id : $match->second_team_id;
+            $tieBreak = null;
+            if ($match->first_score === $match->second_score) {
+                $candidateIds = [$match->first_team_id, $match->second_team_id];
+                sort($candidateIds);
+                $nonce = random_bytes(16);
+                $index = unpack('N', substr($nonce, 0, 4))[1] % 2;
+                $winnerId = $candidateIds[$index];
+                $tieBreak = ['candidate_team_ids' => $candidateIds, 'nonce' => bin2hex($nonce), 'selected_index' => $index];
+            }
+            $loserId = $winnerId === $match->first_team_id ? $match->second_team_id : $match->first_team_id;
+            $match->update([
+                'winner_team_id' => $winnerId,
+                'loser_team_id' => $loserId,
+                'tie_break' => $tieBreak,
+                'status' => LiquidationStatus::Resolved,
+                'resolved_at' => now(),
+            ]);
+        }
+        $this->events->record($game, 'liquidation.question_resolved', ['match_id' => $match->id, 'position' => $question->position, 'complete' => $complete]);
+
+        return ['complete' => $complete, 'position' => $question->position];
+    }
+
+    public function transferAssets(GameSession $game): LiquidationMatch
+    {
+        $match = $this->currentMatch($game, true);
+        if ($match->assets_transferred_at) {
+            return $match;
+        }
+        if ($match->status !== LiquidationStatus::Resolved || ! $match->winner_team_id || ! $match->loser_team_id) {
+            throw ValidationException::withMessages(['liquidation' => "Le duel n'est pas résolu."]);
+        }
+        $winner = $game->teams()->findOrFail($match->winner_team_id);
+        $loser = $game->teams()->lockForUpdate()->findOrFail($match->loser_team_id);
+        foreach ($loser->stores()->lockForUpdate()->get() as $store) {
+            $this->stores->handle($store, $winner, 'liquidation_transfer', "liquidation:{$match->id}:store:{$store->id}");
+        }
+        $amount = (int) $loser->points;
+        if ($amount > 0) {
+            $this->points->handle($loser, -$amount, 'liquidation_loss', "liquidation:{$match->id}:points:loss", 'liquidation_match', $match->id);
+            $this->points->handle($winner, $amount, 'liquidation_gain', "liquidation:{$match->id}:points:gain", 'liquidation_match', $match->id);
+        }
+        $loser->update(['status' => TeamStatus::Eliminated, 'is_immune' => false]);
+        $match->update(['assets_transferred_at' => now()]);
+        $this->events->record($game, 'liquidation.assets_transferred', [
+            'match_id' => $match->id,
+            'winner_team_id' => $winner->id,
+            'loser_team_id' => $loser->id,
+            'points' => $amount,
+        ]);
+        $this->victory->evaluate($game);
+
+        return $match->fresh();
+    }
+
+    private function presentNext(GameSession $game, LiquidationMatch $match): LiquidationQuestion
+    {
+        $used = GameContentUsage::query()->where('game_session_id', $game->id)->pluck('mini_game_content_id')
+            ->merge(LiquidationQuestion::query()->where('game_session_id', $game->id)->pluck('mini_game_content_id'));
+        $available = MiniGameContent::query()->where('active', true)->whereNotIn('id', $used)->get();
+        if ($available->isEmpty()) {
+            throw ValidationException::withMessages(['liquidation' => 'La banque de questions inédites est épuisée.']);
+        }
+        $content = $available->values()->get(random_int(0, $available->count() - 1));
+        $deadline = now()->addSeconds($game->settings->phase_duration_seconds);
+        $question = $match->questions()->create([
+            'game_session_id' => $game->id,
+            'mini_game_content_id' => $content->id,
+            'position' => $match->current_position + 1,
+            'opened_at' => now(),
+            'deadline_at' => $deadline,
+        ]);
+        $game->update(['phase_deadline_at' => $deadline]);
+        $game->phases()->whereNull('completed_at')->latest('id')->firstOrFail()->update(['deadline_at' => $deadline]);
+
+        return $question;
+    }
+
+    private function currentMatch(GameSession $game, bool $lock = false): LiquidationMatch
+    {
+        $round = $game->rounds()->where('number', $game->current_round)->firstOrFail();
+        $query = LiquidationMatch::query()->where('game_round_id', $round->id);
+
+        return ($lock ? $query->lockForUpdate() : $query)->firstOrFail();
+    }
+
+    private function allAnswered(GameSession $game, LiquidationMatch $match, LiquidationQuestion $question): bool
+    {
+        $expected = $game->participants()->whereIn('team_id', [$match->first_team_id, $match->second_team_id])->count();
+
+        return $expected > 0 && $question->answers()->distinct()->count('participant_id') >= $expected;
+    }
+
+    private function teamAnswer(Collection $answers): ?string
+    {
+        if ($answers->isEmpty()) {
+            return null;
+        }
+        $canonical = $answers->mapWithKeys(fn (LiquidationAnswer $answer) => [$answer->id => $this->canonical($answer->answer)]);
+        $counts = array_count_values($canonical->values()->all());
+        $maximum = max($counts);
+        $leaders = array_keys(array_filter($counts, fn (int $count) => $count === $maximum));
+        if (count($leaders) === 1) {
+            return $leaders[0];
+        }
+        $captain = $answers->first(fn (LiquidationAnswer $answer) => $answer->participant?->is_captain);
+        $captainAnswer = $captain ? $canonical->get($captain->id) : null;
+
+        return $captainAnswer && in_array($captainAnswer, $leaders, true) ? $captainAnswer : null;
+    }
+
+    private function canonical(array $answer): string
+    {
+        return 'value:'.mb_strtolower(trim((string) ($answer['value'] ?? '')), 'UTF-8');
+    }
+}

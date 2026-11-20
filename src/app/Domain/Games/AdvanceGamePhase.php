@@ -6,6 +6,8 @@ use App\Enums\GamePhaseType;
 use App\Enums\GameStatus;
 use App\Events\GameStateChanged;
 use App\Models\GameSession;
+use App\Models\LiquidationMatch;
+use App\Models\StoreDistributionBatch;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -17,6 +19,10 @@ final class AdvanceGamePhase
         private readonly GameEventRecorder $events,
         private readonly AuctionResolver $auctions,
         private readonly MiniGameEngine $miniGames,
+        private readonly InaugurationRankingResolver $ranking,
+        private readonly StoreDistributionEngine $distribution,
+        private readonly LiquidationSelectionEngine $selections,
+        private readonly LiquidationEngine $liquidations,
     ) {}
 
     public function handle(GameSession $game, int $expectedVersion, string $idempotencyKey, ?User $actor = null): GameSession
@@ -50,6 +56,53 @@ final class AdvanceGamePhase
                 }
             }
 
+            if ($current === GamePhaseType::Ranking) {
+                $this->ranking->resolve($game);
+            }
+
+            $round = $game->rounds()->where('number', $game->current_round)->firstOrFail();
+            if ($current === GamePhaseType::StoreDistribution) {
+                $batch = StoreDistributionBatch::query()->where('game_round_id', $round->id)->firstOrFail();
+                if ($batch->status->value !== 'completed') {
+                    throw ValidationException::withMessages(['distribution' => 'La répartition doit être validée avant de continuer.']);
+                }
+            }
+            if ($current === GamePhaseType::FirstLiquidationSelection) {
+                $match = LiquidationMatch::query()->where('game_round_id', $round->id)->firstOrFail();
+                if (! $match->first_team_id) {
+                    throw ValidationException::withMessages(['liquidation' => 'La première équipe doit être désignée.']);
+                }
+            }
+            if ($current === GamePhaseType::OpponentSelection) {
+                $match = LiquidationMatch::query()->where('game_round_id', $round->id)->firstOrFail();
+                if (! $match->second_team_id) {
+                    throw ValidationException::withMessages(['liquidation' => "L'adversaire doit être désigné."]);
+                }
+            }
+            if ($current === GamePhaseType::Liquidation) {
+                $resolution = $this->liquidations->resolveCurrentQuestion($game);
+                if (! $resolution['complete']) {
+                    $game->increment('state_version');
+                    $this->events->record($game, 'liquidation.question_advanced', [
+                        'resolved_position' => $resolution['position'],
+                        'next_position' => $resolution['position'] + 1,
+                    ], $idempotencyKey, $actor);
+
+                    return $game->fresh();
+                }
+            }
+            if ($current === GamePhaseType::Resolution) {
+                $this->liquidations->transferAssets($game);
+                $game->refresh();
+                if ($game->status === GameStatus::Completed) {
+                    $game->phases()->whereNull('completed_at')->latest('id')->firstOrFail()->update(['completed_at' => now()]);
+                    $game->increment('state_version');
+                    $this->events->record($game, 'phase.completed_by_victory', ['phase' => $current->value], $idempotencyKey, $actor);
+
+                    return $game->fresh();
+                }
+            }
+
             $auctionResult = $current === GamePhaseType::Auction
                 ? $this->auctions->resolve($game)
                 : null;
@@ -62,6 +115,8 @@ final class AdvanceGamePhase
                 $roundNumber++;
                 $round = $game->rounds()->create(['number' => $roundNumber, 'started_at' => $now]);
                 $next = GamePhasePlan::first();
+                $game->teams()->update(['is_immune' => false]);
+                $game->stores()->whereNotNull('immune_until_round')->where('immune_until_round', '<', $roundNumber)->update(['immune_until_round' => null]);
             } else {
                 $round = $game->rounds()->where('number', $roundNumber)->firstOrFail();
             }
@@ -88,6 +143,18 @@ final class AdvanceGamePhase
             ]);
             if ($next === GamePhaseType::Inauguration) {
                 $this->miniGames->start($game);
+            }
+            if ($next === GamePhaseType::StoreDistribution) {
+                $batch = $this->distribution->start($game);
+                if ($batch->store_count === 0) {
+                    $game->update(['phase_deadline_at' => $now]);
+                }
+            }
+            if ($next === GamePhaseType::FirstLiquidationSelection) {
+                $this->selections->start($game);
+            }
+            if ($next === GamePhaseType::Liquidation) {
+                $this->liquidations->start($game);
             }
             $this->events->record($game, 'phase.advanced', [
                 'from' => $current->value,

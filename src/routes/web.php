@@ -20,6 +20,10 @@ Route::get('games/{game}/lobby', [LobbyController::class, 'show'])->name('games.
 Route::get('games/{game}/play', [GamePlayController::class, 'show'])->name('games.play');
 Route::post('games/{game}/bid', [GameActionController::class, 'bid'])->middleware('throttle:30,1')->name('games.bid');
 Route::post('games/{game}/answer', [GameActionController::class, 'answer'])->middleware('throttle:60,1')->name('games.answer');
+Route::post('games/{game}/distribution', [GameActionController::class, 'distribute'])->middleware('throttle:30,1')->name('games.distribution');
+Route::post('games/{game}/liquidation/first', [GameActionController::class, 'selectFirst'])->middleware('throttle:30,1')->name('games.liquidation.first');
+Route::post('games/{game}/liquidation/opponent', [GameActionController::class, 'selectOpponent'])->middleware('throttle:30,1')->name('games.liquidation.opponent');
+Route::post('games/{game}/liquidation/answer', [GameActionController::class, 'liquidationAnswer'])->middleware('throttle:60,1')->name('games.liquidation.answer');
 Route::post('games/{game}/ready', [ParticipantPresenceController::class, 'ready'])->middleware('throttle:30,1')->name('games.ready');
 Route::post('games/{game}/presence', [ParticipantPresenceController::class, 'touch'])->middleware('throttle:30,1')->name('games.presence');
 

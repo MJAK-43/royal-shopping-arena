@@ -9,7 +9,9 @@ use App\Enums\UserRole;
 use App\Models\Answer;
 use App\Models\AuctionResult;
 use App\Models\GameSession;
+use App\Models\LiquidationMatch;
 use App\Models\MiniGameSession;
+use App\Models\StoreDistributionBatch;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -76,6 +78,59 @@ class GamePlayController extends Controller
             ];
         }
 
+        if ($round && $game->current_phase === GamePhaseType::StoreDistribution) {
+            $batch = StoreDistributionBatch::query()->where('game_round_id', $round->id)
+                ->with(['winner:id,name,color', 'allocations.store:id,name,category', 'allocations.recipient:id,name,color'])
+                ->first();
+            $phaseData = ['distribution' => $batch ? [
+                'id' => $batch->id,
+                'status' => $batch->status->value,
+                'winner' => $batch->winner,
+                'immune_store_id' => $batch->immune_store_id,
+                'allocations' => $batch->allocations,
+                'can_distribute' => (bool) ($participant?->is_captain && $participant->team_id === $batch->winner_team_id && $batch->status->value === 'pending'),
+            ] : null];
+        }
+
+        if ($round && in_array($game->current_phase, [GamePhaseType::FirstLiquidationSelection, GamePhaseType::OpponentSelection, GamePhaseType::Liquidation, GamePhaseType::Resolution], true)) {
+            $match = LiquidationMatch::query()->where('game_round_id', $round->id)
+                ->with(['selector:id,name,color', 'firstTeam:id,name,color', 'secondTeam:id,name,color', 'winner:id,name,color', 'loser:id,name,color'])
+                ->first();
+            if ($match) {
+                $activeCount = $game->teams()->where('status', 'active')->count();
+                $chooserId = $game->current_phase === GamePhaseType::FirstLiquidationSelection ? $match->selector_team_id : $match->first_team_id;
+                $excludedId = $game->current_phase === GamePhaseType::FirstLiquidationSelection ? $match->selector_team_id : $match->first_team_id;
+                $eligible = $game->teams()->where('status', 'active')->whereKeyNot($excludedId)
+                    ->when($activeCount > 2, fn ($query) => $query->where('is_immune', false))
+                    ->get(['id', 'name', 'color', 'points', 'is_immune']);
+                $question = $game->current_phase === GamePhaseType::Liquidation
+                    ? $match->questions()->whereNull('resolved_at')->with('content:id,prompt,options')->latest('position')->first()
+                    : null;
+                $phaseData = ['liquidation' => [
+                    'id' => $match->id,
+                    'status' => $match->status->value,
+                    'selector' => $match->selector,
+                    'first_team' => $match->firstTeam,
+                    'second_team' => $match->secondTeam,
+                    'winner' => $match->winner,
+                    'loser' => $match->loser,
+                    'first_score' => $match->first_score,
+                    'second_score' => $match->second_score,
+                    'position' => $match->current_position + ($question ? 1 : 0),
+                    'question_count' => $match->question_count,
+                    'question' => $question?->content,
+                    'answer_count' => $question?->answers()->count() ?? 0,
+                    'participant_count' => $match->first_team_id && $match->second_team_id
+                        ? $game->participants()->whereIn('team_id', [$match->first_team_id, $match->second_team_id])->count()
+                        : 0,
+                    'has_answered' => (bool) ($participant && $question && $question->answers()->where('participant_id', $participant->id)->exists()),
+                    'is_duelist' => (bool) ($participant && in_array($participant->team_id, [$match->first_team_id, $match->second_team_id], true)),
+                    'can_choose' => (bool) ($participant?->is_captain && $participant->team_id === $chooserId),
+                    'eligible_teams' => $eligible,
+                ]];
+            }
+        }
+
         return Inertia::render('games/Play', [
             'game' => [
                 'code' => $game->code,
@@ -88,11 +143,15 @@ class GamePlayController extends Controller
                 ] : null,
                 'state_version' => $game->state_version,
                 'phase_deadline_at' => $game->phase_deadline_at?->toIso8601String(),
-                'teams' => $game->teams()->get(['id', 'name', 'color', 'points'])->map(fn ($team) => [
+                'winner' => $game->winner()->first(['id', 'name', 'color']),
+                'teams' => $game->teams()->withCount('stores')->get(['id', 'name', 'color', 'points', 'status', 'is_immune'])->map(fn ($team) => [
                     'id' => $team->id,
                     'name' => $team->name,
                     'color' => $team->color,
                     'points' => $isStaff || $participant?->team_id === $team->id ? $team->points : null,
+                    'status' => $team->status->value,
+                    'is_immune' => $team->is_immune,
+                    'stores_count' => $team->stores_count,
                 ]),
             ],
             'viewer' => [

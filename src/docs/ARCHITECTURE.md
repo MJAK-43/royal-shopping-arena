@@ -38,6 +38,14 @@ Les mises sont stockées dans `bids` et ne sont jamais sérialisées dans l'éta
 
 Les solutions sont masquées sur le modèle et les contrôleurs construisent des projections explicites. Le WebSocket signale seulement qu'un état a changé ; les données autorisées sont ensuite rechargées par HTTP.
 
+## Distribution et liquidation
+
+`StoreDistributionEngine` matérialise le lot dans `store_distribution_batches` et ses allocations avant toute décision. La contrainte unique sur `store_id` empêche une boutique d’appartenir à deux lots. La validation exige l’ensemble exact du lot, des destinataires actifs et une seule boutique immunisée.
+
+`LiquidationSelectionEngine` applique les deux autorités successives et l’exception des deux dernières équipes. `LiquidationEngine` ouvre trois questions sans réutiliser les contenus consommés par l’inauguration ou un duel précédent. Les réponses restent individuelles et privées ; seul le score agrégé est projeté au navigateur.
+
+La résolution transfère chaque boutique via `TransferStoreOwnership`, chaque point via `AdjustTeamPoints`, puis élimine le perdant. `VictoryEvaluator` centralise les deux conditions de victoire et l’attribution finale des boutiques neutres. Les tables `liquidation_matches`, `liquidation_questions` et `liquidation_answers` conservent la preuve complète du duel.
+
 ## Sécurité
 
 - Validation des commandes par `FormRequest` et contrôle du rôle.
