@@ -28,12 +28,13 @@ Phase 8 — Déploiement de production vérifié le 20 novembre 2026.
 - Animations de phase, boutique, cadeau et couronnement optimisées pour mobile, automatiquement neutralisées avec `prefers-reduced-motion`.
 - Écran final enrichi : couronnement, confettis, classement complet, points, boutiques, distinctions et historique agrégé des liquidations.
 - Application installable avec manifeste PWA et service worker limité au shell et aux actifs statiques.
+- Participation par QR code depuis le lobby : accès direct à la partie préremplie, affichage plein écran, copie du lien et téléchargement du QR.
 
 ## Vérifications
 
 - Migration Phase 6 réversible sur SQLite (montée, rollback et remontée validés).
-- Suite PHP complète de 67 tests et 453 assertions, TypeScript strict, ESLint et build Vite de production validés après les correctifs MariaDB.
-- Release `20261120204407-9018c00` active sur `https://christmas.inovixora.com`.
+- Suite PHP complète de 68 tests et 472 assertions, TypeScript strict, ESLint et build Vite de production validés.
+- Release `20261120210814-5b91524` active sur `https://christmas.inovixora.com`.
 - Pages `/`, `/join`, `/up`, manifeste PWA et service worker vérifiés en HTTP 200.
 - Certificat Let's Encrypt valide jusqu'au 18 février 2027.
 - Reverb, worker de file et planificateur actifs sous systemd, sans erreur récente.
