@@ -62,8 +62,8 @@ return new class extends Migration
             $table->foreignId('liquidation_match_id')->constrained()->cascadeOnDelete();
             $table->foreignId('mini_game_content_id')->constrained()->restrictOnDelete();
             $table->unsignedSmallInteger('position');
-            $table->timestamp('opened_at');
-            $table->timestamp('deadline_at');
+            $table->dateTime('opened_at');
+            $table->dateTime('deadline_at');
             $table->timestamp('resolved_at')->nullable();
             $table->timestamps();
             $table->unique(['liquidation_match_id', 'position']);
