@@ -2,43 +2,42 @@
 
 ## Phase actuelle
 
-Phase 4 — Distribution et liquidation, terminée localement le 20 novembre 2026.
+Phase 5 — Cartes de pouvoir, terminée localement le 20 novembre 2026.
 
 ## Livré
 
-- Fondations, moteur de jeu, enchères et mini-jeux des phases 1 à 3.
-- Classement d’inauguration résolu côté serveur ; les égalités conservent un nonce de départage vérifiable.
-- Lot exact de boutiques : `min(boutiques_par_inauguration, boutiques_neutres_restantes)`.
-- Répartition libre par le capitaine vainqueur vers toute équipe active, avec historique de chaque transfert.
-- Une boutique immunisée par lot et immunité temporaire de son bénéficiaire.
-- Double sélection : le vainqueur désigne la première équipe, puis son capitaine choisit l’adversaire.
-- Immunité ignorée lorsqu’il ne reste que deux équipes actives, afin de garantir une fin de partie.
-- Duel Éclair en trois questions inédites, vote majoritaire et départage par le capitaine.
-- Égalité finale du duel départagée par un nonce sécurisé et auditable.
-- Élimination atomique : tous les points et toutes les boutiques du perdant passent au gagnant.
-- Victoire immédiate quand une équipe possède toutes les boutiques ou reste seule active ; les boutiques neutres lui sont alors attribuées.
-- Arène mobile pour la répartition, les sélections, le duel, la résolution et l’écran de victoire.
-- Commandes critiques transactionnelles, versionnées, idempotentes et journalisées.
+- Phases 1 à 4 : fondations, moteur, enchères, mini-jeux, distribution et liquidation.
+- Catalogue déterministe de 23 types et 25 exemplaires physiques, dont deux Boucliers Royaux et deux Interventions Royales.
+- Prix, activation et stock administrables ; chaque partie reçoit un instantané immuable au lancement.
+- Boutique ordonnée : premier du classement, puis deuxième une manche sur deux lorsqu’au moins trois équipes restent.
+- Deux cartes visibles, Boîte Mystère excluant les cartes affichées, achat facultatif et inventaire configurable.
+- Achats, débits, transferts, utilisations et réactions transactionnels et idempotents.
+- Moteur d’effets extensible séparé des contrôleurs : points, boutiques, statuts, inventaire, sélection et révélation.
+- Fenêtre de réaction de dix secondes pour les pouvoirs hostiles ; protection par cible et contre-cartes non contrables.
+- Intégration aux inaugurations, distributions et liquidations : multiplicateur, avantage, points détournés, Droit du Roi, Ange Gardien, duel Pierre-Feuille-Ciseaux et Seconde Chance.
+- Interface mobile de boutique, inventaire, activation, ciblage, espionnage et contre-pouvoirs.
+- Résolution automatique des fenêtres expirées par le planificateur.
 
 ## Vérifications
 
-- Migration Phase 4 réversible et catalogue rejouable sur SQLite.
+- Migration Phase 5 réversible sur SQLite.
 - Suite PHP complète, TypeScript strict et build Vite de production validés.
 - Aucun changement effectué sur le serveur de production.
 
 ## Hypothèses documentées
 
-- Le vainqueur de l’inauguration ne peut pas se désigner lui-même comme première équipe du duel.
-- Le Duel Éclair utilise trois questions inédites de la banque existante.
-- Si le duel reste à égalité après trois questions, un tirage sécurisé et auditable désigne le gagnant.
+- Avantage Royal ajoute 100 points à la prochaine bonne réponse d’inauguration ou un point au duel courant.
+- Cadeau Empoisonné réduit de 100 points la prochaine bonne réponse de la cible si elle accepte la boutique.
+- Pierre-Feuille-Ciseaux utilise trois choix collectifs ; une égalité finale conserve le départage sécurisé du duel.
+- Les multiplicateurs compatibles se cumulent multiplicativement.
+- Les changements administratifs du catalogue ne modifient jamais une partie déjà lancée.
 
 ## Limites connues
 
-- Les cartes de protection, achats et récompenses relèvent de la Phase 5 et ne modifient pas encore une liquidation.
-- Les animations spécialisées des mini-jeux relèvent de la Phase 7.
-- Redis, Reverb et `schedule:work` restent à provisionner comme services isolés au déploiement.
+- Les événements Cadeau du Destin, Revanche du Dernier et récompenses surprises relèvent de la Phase 6.
+- Les illustrations finales, animations spécialisées et sons relèvent de la Phase 7.
 - La QA visuelle automatisée reste indisponible à cause du runtime navigateur local.
 
 ## Prochaine étape
 
-Phase 5 : récompenses, boutique des pouvoirs, inventaires, achats atomiques et cartes de protection jouées avant la liquidation.
+Phase 6 : événements à cinq et trois équipes, votes secrets, cadeaux, Revanche du Dernier et ordre fixe des événements simultanés.

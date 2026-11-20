@@ -3,22 +3,78 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Games\AdvanceGamePhase;
+use App\Domain\Games\CardActivationEngine;
 use App\Domain\Games\LiquidationEngine;
 use App\Domain\Games\LiquidationSelectionEngine;
 use App\Domain\Games\ParticipantSession;
+use App\Domain\Games\PowerShopEngine;
 use App\Domain\Games\StoreDistributionEngine;
 use App\Domain\Games\SubmitBid;
 use App\Domain\Games\SubmitMiniGameAnswer;
+use App\Enums\UserRole;
+use App\Http\Requests\CardActionRequest;
+use App\Http\Requests\CardReactionRequest;
+use App\Http\Requests\PurchaseCardRequest;
 use App\Http\Requests\SelectLiquidationTeamRequest;
+use App\Http\Requests\SkipShopRequest;
 use App\Http\Requests\SubmitBidRequest;
 use App\Http\Requests\SubmitLiquidationAnswerRequest;
 use App\Http\Requests\SubmitMiniGameAnswerRequest;
 use App\Http\Requests\SubmitStoreDistributionRequest;
+use App\Models\CardActivation;
 use App\Models\GameSession;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 
 class GameActionController extends Controller
 {
+    public function purchaseCard(PurchaseCardRequest $request, GameSession $game, ParticipantSession $sessions, PowerShopEngine $shop): RedirectResponse
+    {
+        $participant = $sessions->resolve($request, $game);
+        abort_unless($participant, 403);
+        $shop->purchase($game, $participant, $request->integer('card_instance_id') ?: null, $request->boolean('mystery'), $request->validated('idempotency_key'));
+
+        return back(303)->with('success', 'La carte rejoint votre inventaire.');
+    }
+
+    public function skipShop(SkipShopRequest $request, GameSession $game, ParticipantSession $sessions, PowerShopEngine $shop): RedirectResponse
+    {
+        $participant = $sessions->resolve($request, $game);
+        abort_unless($participant, 403);
+        $shop->skip($game, $participant, $request->validated('idempotency_key'));
+
+        return back(303)->with('success', 'Votre équipe quitte la boutique.');
+    }
+
+    public function activateCard(CardActionRequest $request, GameSession $game, ParticipantSession $sessions, CardActivationEngine $cards): RedirectResponse
+    {
+        $participant = $sessions->resolve($request, $game);
+        abort_unless($participant, 403);
+        $cards->activate($game, $participant, $request->integer('card_instance_id'), $request->validated('target_team_ids', []), $request->validated('target_store_ids', []), $request->validated('idempotency_key'));
+
+        return back(303)->with('success', 'La carte est activée.');
+    }
+
+    public function reactToCard(CardReactionRequest $request, GameSession $game, CardActivation $activation, ParticipantSession $sessions, CardActivationEngine $cards): RedirectResponse
+    {
+        abort_unless($activation->game_session_id === $game->id, 404);
+        $participant = $sessions->resolve($request, $game);
+        abort_unless($participant, 403);
+        $cards->react($game, $participant, $activation->id, $request->integer('counter_card_instance_id') ?: null, $request->integer('protected_team_id'), $request->validated('reaction_type'), $request->validated('idempotency_key'));
+
+        return back(303)->with('success', 'La réaction est verrouillée.');
+    }
+
+    public function resolveCard(GameSession $game, CardActivation $activation, ParticipantSession $sessions, Request $request, CardActivationEngine $cards): RedirectResponse
+    {
+        $user = $request->user();
+        $canControl = $user && ($game->organizer_id === $user->id || $user->role === UserRole::Admin);
+        abort_unless($activation->game_session_id === $game->id && ($sessions->resolve($request, $game) || $canControl), 403);
+        $cards->resolve($activation);
+
+        return back(303)->with('success', 'Le pouvoir est résolu.');
+    }
+
     public function distribute(SubmitStoreDistributionRequest $request, GameSession $game, ParticipantSession $sessions, StoreDistributionEngine $distribution): RedirectResponse
     {
         $participant = $sessions->resolve($request, $game);

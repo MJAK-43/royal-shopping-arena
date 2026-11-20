@@ -16,7 +16,10 @@ final class StartGame
 {
     private const STORE_CATEGORIES = ['Mode', 'Maison', 'Loisirs', 'Gastronomie', 'Tech', 'Beauté'];
 
-    public function __construct(private readonly GameEventRecorder $events) {}
+    public function __construct(
+        private readonly GameEventRecorder $events,
+        private readonly CardCatalogSnapshot $cards,
+    ) {}
 
     public function handle(GameSession $game, User $actor, int $expectedVersion, string $idempotencyKey): GameSession
     {
@@ -65,6 +68,7 @@ final class StartGame
                     'category' => self::STORE_CATEGORIES[($number - 1) % count(self::STORE_CATEGORIES)],
                 ]);
             }
+            $this->cards->create($game);
 
             $game->update([
                 'status' => GameStatus::InProgress,

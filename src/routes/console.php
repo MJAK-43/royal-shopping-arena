@@ -9,3 +9,4 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('games:advance-expired')->everySecond()->withoutOverlapping();
+Schedule::command('cards:resolve-expired')->everySecond()->withoutOverlapping();

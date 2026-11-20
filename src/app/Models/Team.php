@@ -41,4 +41,9 @@ class Team extends Model
     {
         return $this->hasMany(PointTransaction::class);
     }
+
+    public function cards(): HasMany
+    {
+        return $this->hasMany(CardInstance::class, 'owner_team_id');
+    }
 }

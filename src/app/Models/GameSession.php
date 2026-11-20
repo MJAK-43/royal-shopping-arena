@@ -99,6 +99,16 @@ class GameSession extends Model
         return $this->hasMany(LiquidationMatch::class);
     }
 
+    public function cardStocks(): HasMany
+    {
+        return $this->hasMany(GameCardStock::class);
+    }
+
+    public function cardActivations(): HasMany
+    {
+        return $this->hasMany(CardActivation::class);
+    }
+
     public function winner(): BelongsTo
     {
         return $this->belongsTo(Team::class, 'winner_team_id');

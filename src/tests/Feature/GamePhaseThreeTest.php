@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Domain\Games\LiquidationSelectionEngine;
+use App\Domain\Games\PowerShopEngine;
 use App\Domain\Games\StoreDistributionEngine;
 use App\Enums\GamePhaseType;
 use App\Enums\TeamStatus;
@@ -14,8 +15,10 @@ use App\Models\GameSession;
 use App\Models\MiniGameContent;
 use App\Models\MiniGameSession;
 use App\Models\Participant;
+use App\Models\ShopVisit;
 use App\Models\User;
 use Database\Seeders\MiniGameCatalogSeeder;
+use Database\Seeders\PowerCardCatalogSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -30,6 +33,7 @@ class GamePhaseThreeTest extends TestCase
         parent::setUp();
         Event::fake([GameStateChanged::class]);
         $this->seed(MiniGameCatalogSeeder::class);
+        $this->seed(PowerCardCatalogSeeder::class);
     }
 
     /** @return array{game: GameSession, organizer: User, participants: array<int, array{model: Participant, token: string}>} */
@@ -250,6 +254,13 @@ class GamePhaseThreeTest extends TestCase
                     $batch->allocations->first()->store_id,
                     'phase-three-distribution',
                 );
+                $game->refresh();
+            }
+            if ($game->current_phase === GamePhaseType::PowerShop) {
+                while ($visit = ShopVisit::query()->where('game_session_id', $game->id)->where('status', 'open')->first()) {
+                    $captain = $game->participants()->where('team_id', $visit->team_id)->firstOrFail();
+                    app(PowerShopEngine::class)->skip($game, $captain, "phase-three-shop-{$visit->id}");
+                }
                 $game->refresh();
             }
             if ($game->current_phase === GamePhaseType::FirstLiquidationSelection) {

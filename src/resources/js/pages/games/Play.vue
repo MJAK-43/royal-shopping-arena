@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, router } from '@inertiajs/vue3';
-import { Crown, Gavel, LockKeyhole, Pause, Play, Shield, Sparkles, Store, Swords, Timer, Trophy } from 'lucide-vue-next';
+import { Crown, Gavel, LockKeyhole, PackageOpen, Pause, Play, Shield, Sparkles, Store, Swords, Timer, Trophy, WandSparkles } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { echo } from '@/lib/echo';
 
@@ -58,7 +58,20 @@ type PhaseData = {
         can_choose: boolean;
         eligible_teams: Team[];
     };
+    shop?: {
+        visit_status: string | null;
+        selection_order: number | null;
+        can_shop: boolean;
+        visible_cards: PowerCard[];
+        mystery_available: boolean;
+        mystery_price: number;
+        inventory_count: number;
+        inventory_limit: number;
+    };
 };
+type CardDefinition = { key: string; name: string; description: string; activation_windows?: string[]; target_mode?: string; hostile?: boolean; counter_card?: boolean };
+type PowerCard = { id: number; status?: string; price: number; definition: CardDefinition; can_activate?: boolean };
+type PendingCard = { id: number; source_team: Team; definition: CardDefinition; target_team_ids: number[]; reaction_deadline_at: string; has_reacted: boolean; can_refuse: boolean };
 
 const props = defineProps<{
     game: {
@@ -74,6 +87,13 @@ const props = defineProps<{
     };
     viewer: { is_staff: boolean; participant_id: number | null; team_id: number | null; is_captain: boolean };
     phase_data: PhaseData;
+    cards: {
+        inventory: PowerCard[];
+        targets: Team[];
+        stores: { id: number; name: string; owner_team_id: number }[];
+        pending_activations: PendingCard[];
+        latest_reveal: { revealed_team_id: number; points: number; cards: { id: number; name: string }[] } | null;
+    };
 }>();
 
 const now = ref(Date.now());
@@ -85,6 +105,9 @@ const immuneStoreId = ref<number | null>(props.phase_data.distribution?.immune_s
 const distributionTeams = ref<Record<number, number>>(
     Object.fromEntries((props.phase_data.distribution?.allocations ?? []).map((item) => [item.store_id, item.recipient_team_id ?? props.viewer.team_id ?? 0])),
 );
+const activeCardId = ref<number | null>(null);
+const cardTargetTeams = ref<number[]>([]);
+const cardTargetStores = ref<number[]>([]);
 const currentTeam = computed(() => props.game.teams.find((team) => team.id === props.viewer.team_id));
 const remainingSeconds = computed(() =>
     props.game.phase_deadline_at ? Math.max(0, Math.ceil((new Date(props.game.phase_deadline_at).getTime() - now.value) / 1000)) : null,
@@ -152,6 +175,39 @@ const submitLiquidationAnswer = () => {
         { answer: answer.value, idempotency_key: key() },
         { preserveScroll: true, onFinish: () => (busy.value = false) },
     );
+};
+
+const buyCard = (cardInstanceId: number | null, mystery = false) => {
+    busy.value = true;
+    router.post(route('games.shop.purchase', { game: props.game.code }), { card_instance_id: cardInstanceId, mystery, idempotency_key: key() }, { preserveScroll: true, onFinish: () => (busy.value = false) });
+};
+
+const skipShop = () => {
+    busy.value = true;
+    router.post(route('games.shop.skip', { game: props.game.code }), { idempotency_key: key() }, { preserveScroll: true, onFinish: () => (busy.value = false) });
+};
+
+const activateCard = (card: PowerCard) => {
+    busy.value = true;
+    router.post(
+        route('games.cards.activate', { game: props.game.code }),
+        { card_instance_id: card.id, target_team_ids: cardTargetTeams.value, target_store_ids: cardTargetStores.value, idempotency_key: key() },
+        { preserveScroll: true, onSuccess: () => { activeCardId.value = null; cardTargetTeams.value = []; cardTargetStores.value = []; }, onFinish: () => (busy.value = false) },
+    );
+};
+
+const reactToCard = (activation: PendingCard, protectedTeamId: number, counterCardId: number | null, reactionType: 'cancel' | 'reflect' | 'refuse') => {
+    busy.value = true;
+    router.post(
+        route('games.cards.react', { game: props.game.code, activation: activation.id }),
+        { counter_card_instance_id: counterCardId, protected_team_id: protectedTeamId, reaction_type: reactionType, idempotency_key: key() },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+
+const resolveCard = (activation: PendingCard) => {
+    busy.value = true;
+    router.post(route('games.cards.resolve', { game: props.game.code, activation: activation.id }), {}, { preserveScroll: true, onFinish: () => (busy.value = false) });
 };
 
 const control = (action: 'pause' | 'resume' | 'cancel' | 'advance') => {
@@ -392,6 +448,37 @@ onBeforeUnmount(() => {
                 </div>
             </section>
 
+            <section v-else-if="game.current_phase?.value === 'power_shop' && phase_data.shop" class="mt-5 grid gap-5 lg:grid-cols-[1fr_300px]">
+                <article class="royal-glass p-6 sm:p-8">
+                    <WandSparkles class="h-11 w-11 text-amber-300" />
+                    <h2 class="mt-4 text-3xl font-black">Boutique des Pouvoirs</h2>
+                    <p class="mt-2 text-violet-100/60">Chaque exemplaire est unique. Votre équipe peut acheter une carte ou quitter la boutique.</p>
+                    <div v-if="phase_data.shop.can_shop" class="mt-7 grid gap-4 sm:grid-cols-2">
+                        <button v-for="card in phase_data.shop.visible_cards" :key="card.id" class="rounded-3xl border border-violet-300/20 bg-gradient-to-b from-violet-400/15 to-black/10 p-5 text-left transition hover:border-amber-300/50" :disabled="busy" @click="buyCard(card.id)">
+                            <Sparkles class="h-7 w-7 text-amber-300" />
+                            <h3 class="mt-4 text-xl font-black">{{ card.definition.name }}</h3>
+                            <p class="mt-2 min-h-16 text-sm text-violet-100/55">{{ card.definition.description }}</p>
+                            <p class="mt-4 text-lg font-black text-amber-200">{{ card.price }} pts</p>
+                        </button>
+                        <button v-if="phase_data.shop.mystery_available" class="rounded-3xl border border-amber-300/25 bg-amber-300/10 p-5 text-left" :disabled="busy" @click="buyCard(null, true)">
+                            <PackageOpen class="h-8 w-8 text-amber-300" />
+                            <h3 class="mt-4 text-xl font-black">Boîte Mystère</h3>
+                            <p class="mt-2 min-h-16 text-sm text-violet-100/55">Une carte aléatoire, différente des deux cartes visibles.</p>
+                            <p class="mt-4 text-lg font-black text-amber-200">{{ phase_data.shop.mystery_price }} pts</p>
+                        </button>
+                    </div>
+                    <div v-else class="mt-7 rounded-2xl border border-white/10 bg-white/5 p-5 text-violet-100/60">
+                        {{ phase_data.shop.visit_status === 'waiting' ? 'Une autre équipe choisit avant vous.' : 'Votre équipe ne visite pas la boutique cette manche.' }}
+                    </div>
+                    <button v-if="phase_data.shop.can_shop" class="mt-5 text-sm font-bold text-violet-200/70" :disabled="busy" @click="skipShop">Quitter sans acheter</button>
+                </article>
+                <aside class="royal-glass p-6">
+                    <p class="text-sm font-bold uppercase tracking-wider text-violet-100/45">Inventaire</p>
+                    <p class="mt-3 text-4xl font-black">{{ phase_data.shop.inventory_count }} <span class="text-lg text-violet-100/35">/ {{ phase_data.shop.inventory_limit }}</span></p>
+                    <p class="mt-4 text-sm text-violet-100/50">Les prix et les stocks ont été figés au lancement de la partie.</p>
+                </aside>
+            </section>
+
             <section v-else-if="game.current_phase?.value === 'store_distribution' && phase_data.distribution" class="mt-5 grid gap-5 lg:grid-cols-[1fr_300px]">
                 <article class="royal-glass p-6 sm:p-8">
                     <Store class="h-10 w-10 text-amber-300" />
@@ -507,6 +594,51 @@ onBeforeUnmount(() => {
                 <Crown class="mx-auto h-12 w-12 text-amber-300" />
                 <h2 class="mt-4 text-2xl font-black">Préparation de la phase</h2>
                 <p class="mt-2 text-violet-100/60">Les mécaniques de cette étape seront activées dans la phase de développement correspondante.</p>
+            </section>
+
+            <section v-if="cards.pending_activations.length" class="royal-glass mt-5 border-rose-300/25 p-5 sm:p-6">
+                <div v-for="activation in cards.pending_activations" :key="activation.id" class="border-b border-white/10 py-4 last:border-0">
+                    <div class="flex flex-wrap items-center gap-3">
+                        <Shield class="h-7 w-7 text-rose-300" />
+                        <div class="min-w-0 flex-1">
+                            <p class="font-black">{{ activation.source_team.name }} active {{ activation.definition.name }}</p>
+                            <p class="text-sm text-violet-100/50">{{ activation.definition.description }}</p>
+                        </div>
+                    </div>
+                    <div v-if="!activation.has_reacted && viewer.is_captain" class="mt-4 flex flex-wrap gap-2">
+                        <template v-for="counter in cards.inventory.filter((card) => card.definition.counter_card)" :key="counter.id">
+                            <button v-for="targetId in activation.target_team_ids" :key="`${counter.id}-${targetId}`" class="rounded-xl border border-white/10 px-3 py-2 text-sm font-bold" :disabled="busy" @click="reactToCard(activation, targetId, counter.id, counter.definition.key === 'return_to_sender' ? 'reflect' : 'cancel')">
+                                {{ counter.definition.name }} · {{ game.teams.find((team) => team.id === targetId)?.name }}
+                            </button>
+                        </template>
+                        <button v-if="activation.can_refuse && viewer.team_id" class="rounded-xl border border-amber-300/30 px-3 py-2 text-sm font-bold text-amber-200" :disabled="busy" @click="reactToCard(activation, viewer.team_id, null, 'refuse')">Refuser le cadeau</button>
+                    </div>
+                    <button class="mt-3 text-sm font-bold text-amber-200" :disabled="busy" @click="resolveCard(activation)">Résoudre après la fenêtre de 10 s</button>
+                </div>
+            </section>
+
+            <section v-if="cards.inventory.length" class="royal-glass mt-5 p-5 sm:p-6">
+                <div class="flex items-center gap-3"><WandSparkles class="h-7 w-7 text-amber-300" /><h2 class="text-xl font-black">Inventaire de l’équipe</h2></div>
+                <div class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <article v-for="card in cards.inventory" :key="card.id" class="rounded-2xl border border-white/10 bg-white/5 p-4">
+                        <p class="font-black text-amber-100">{{ card.definition.name }}</p>
+                        <p class="mt-2 text-sm text-violet-100/50">{{ card.definition.description }}</p>
+                        <button v-if="card.can_activate" class="mt-4 rounded-xl bg-violet-500/25 px-3 py-2 text-sm font-bold" @click="activeCardId = activeCardId === card.id ? null : card.id">{{ activeCardId === card.id ? 'Fermer' : 'Activer' }}</button>
+                        <div v-if="activeCardId === card.id" class="mt-4 space-y-3 border-t border-white/10 pt-4">
+                            <div v-if="['team', 'two_teams', 'team_store'].includes(card.definition.target_mode ?? '')" class="space-y-2">
+                                <label v-for="team in cards.targets.filter((item) => item.id !== viewer.team_id)" :key="team.id" class="flex items-center gap-2 text-sm"><input v-model="cardTargetTeams" type="checkbox" :value="team.id" /> {{ team.name }}</label>
+                            </div>
+                            <div v-if="['two_stores', 'team_store'].includes(card.definition.target_mode ?? '')" class="max-h-40 space-y-2 overflow-auto">
+                                <label v-for="storeItem in cards.stores" :key="storeItem.id" class="flex items-center gap-2 text-sm"><input v-model="cardTargetStores" type="checkbox" :value="storeItem.id" /> {{ storeItem.name }}</label>
+                            </div>
+                            <button class="royal-button royal-button--gold w-full" :disabled="busy" @click="activateCard(card)">Confirmer l’activation</button>
+                        </div>
+                    </article>
+                </div>
+                <div v-if="cards.latest_reveal" class="mt-5 rounded-2xl border border-cyan-300/20 bg-cyan-300/10 p-4">
+                    <p class="font-black">Rapport de l’Espion Royal · {{ cards.latest_reveal.points }} points</p>
+                    <p class="mt-2 text-sm text-cyan-100/70">{{ cards.latest_reveal.cards.map((card) => card.name).join(', ') || 'Aucune carte' }}</p>
+                </div>
             </section>
 
             <section v-if="viewer.is_staff" class="royal-glass mt-5 flex flex-wrap items-center gap-3 p-4">

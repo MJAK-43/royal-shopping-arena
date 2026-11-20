@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Domain\Games\AdjustTeamPoints;
 use App\Domain\Games\LiquidationSelectionEngine;
+use App\Domain\Games\PowerShopEngine;
 use App\Domain\Games\StoreDistributionEngine;
 use App\Domain\Games\TransferStoreOwnership;
 use App\Enums\GamePhaseType;
@@ -13,8 +14,10 @@ use App\Enums\TeamStatus;
 use App\Events\GameStateChanged;
 use App\Models\GameSession;
 use App\Models\Participant;
+use App\Models\ShopVisit;
 use App\Models\User;
 use Database\Seeders\MiniGameCatalogSeeder;
+use Database\Seeders\PowerCardCatalogSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
@@ -29,6 +32,7 @@ class GameEngineTest extends TestCase
         parent::setUp();
         Event::fake([GameStateChanged::class]);
         $this->seed(MiniGameCatalogSeeder::class);
+        $this->seed(PowerCardCatalogSeeder::class);
     }
 
     protected function tearDown(): void
@@ -181,6 +185,13 @@ class GameEngineTest extends TestCase
                     $batch->allocations->first()->store_id,
                     'engine-cycle-distribution',
                 );
+                $game->refresh();
+            }
+            if ($game->current_phase === GamePhaseType::PowerShop) {
+                while ($visit = ShopVisit::query()->where('game_session_id', $game->id)->where('status', 'open')->first()) {
+                    $captain = $game->participants()->where('team_id', $visit->team_id)->firstOrFail();
+                    app(PowerShopEngine::class)->skip($game, $captain, "engine-cycle-shop-{$visit->id}");
+                }
                 $game->refresh();
             }
             if ($game->current_phase === GamePhaseType::FirstLiquidationSelection) {

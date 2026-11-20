@@ -8,9 +8,12 @@ use App\Enums\GameStatus;
 use App\Enums\UserRole;
 use App\Models\Answer;
 use App\Models\AuctionResult;
+use App\Models\CardActivation;
+use App\Models\CardInstance;
 use App\Models\GameSession;
 use App\Models\LiquidationMatch;
 use App\Models\MiniGameSession;
+use App\Models\ShopVisit;
 use App\Models\StoreDistributionBatch;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -118,7 +121,11 @@ class GamePlayController extends Controller
                     'second_score' => $match->second_score,
                     'position' => $match->current_position + ($question ? 1 : 0),
                     'question_count' => $match->question_count,
-                    'question' => $question?->content,
+                    'question' => $question ? [
+                        'id' => $question->content->id,
+                        'prompt' => $question->override_prompt ?? $question->content->prompt,
+                        'options' => $question->override_options ?? $question->content->options,
+                    ] : null,
                     'answer_count' => $question?->answers()->count() ?? 0,
                     'participant_count' => $match->first_team_id && $match->second_team_id
                         ? $game->participants()->whereIn('team_id', [$match->first_team_id, $match->second_team_id])->count()
@@ -130,6 +137,52 @@ class GamePlayController extends Controller
                 ]];
             }
         }
+
+        $inventory = $participant ? CardInstance::query()->where('game_session_id', $game->id)->where('owner_team_id', $participant->team_id)
+            ->whereIn('status', ['owned', 'pending'])->with('stock.definition:id,key,name,description,effect_handler,activation_windows,target_mode,hostile,counter_card')
+            ->get()->map(fn ($card) => [
+                'id' => $card->id,
+                'status' => $card->status->value,
+                'price' => $card->stock->price,
+                'definition' => $card->stock->definition,
+                'can_activate' => $participant->is_captain && ! $card->stock->definition->counter_card
+                    && in_array($game->current_phase?->value, $card->stock->definition->activation_windows, true),
+            ]) : collect();
+
+        if ($round && $game->current_phase === GamePhaseType::PowerShop) {
+            $visit = $participant ? ShopVisit::query()->where('game_round_id', $round->id)->where('team_id', $participant->team_id)->first() : null;
+            $visible = $visit?->visible_card_instance_ids
+                ? CardInstance::query()->whereIn('id', $visit->visible_card_instance_ids)->where('status', 'available')->with('stock.definition:id,key,name,description')->get()
+                : collect();
+            $availableCount = CardInstance::query()->where('game_session_id', $game->id)->where('status', 'available')->count();
+            $phaseData = ['shop' => [
+                'visit_status' => $visit?->status->value,
+                'selection_order' => $visit?->selection_order,
+                'can_shop' => (bool) ($participant?->is_captain && $visit?->status->value === 'open'),
+                'visible_cards' => $visible->map(fn ($card) => ['id' => $card->id, 'price' => $card->stock->price, 'definition' => $card->stock->definition]),
+                'mystery_available' => $availableCount > 2,
+                'mystery_price' => $game->settings->mystery_box_price,
+                'inventory_count' => $inventory->count(),
+                'inventory_limit' => $game->settings->card_inventory_limit,
+            ]];
+        }
+
+        $canIntervene = $inventory->contains(fn ($card) => $card['definition']->key === 'royal_intervention');
+        $pendingCards = CardActivation::query()->where('game_session_id', $game->id)->where('status', 'pending_reaction')
+            ->with(['instance.stock.definition:id,key,name,description', 'sourceTeam:id,name,color', 'reactions'])->get()
+            ->filter(fn ($activation) => $isStaff || $canIntervene || $participant?->team_id === $activation->source_team_id || in_array($participant?->team_id, $activation->target_team_ids ?? [], true))
+            ->map(fn ($activation) => [
+                'id' => $activation->id,
+                'source_team' => $activation->sourceTeam,
+                'definition' => $activation->instance->stock->definition,
+                'target_team_ids' => $activation->target_team_ids,
+                'reaction_deadline_at' => $activation->reaction_deadline_at?->toIso8601String(),
+                'has_reacted' => (bool) ($participant && $activation->reactions->contains('responder_team_id', $participant->team_id)),
+                'can_refuse' => (bool) ($participant?->is_captain && $activation->instance->stock->definition->key === 'poisoned_gift' && in_array($participant->team_id, $activation->target_team_ids ?? [], true)),
+            ])->values();
+
+        $latestReveal = $participant ? CardActivation::query()->where('game_session_id', $game->id)->where('source_team_id', $participant->team_id)
+            ->where('status', 'resolved')->whereHas('instance.stock.definition', fn ($query) => $query->where('key', 'royal_spy'))->latest('id')->first() : null;
 
         return Inertia::render('games/Play', [
             'game' => [
@@ -161,6 +214,13 @@ class GamePlayController extends Controller
                 'is_captain' => (bool) $participant?->is_captain,
             ],
             'phase_data' => $phaseData,
+            'cards' => [
+                'inventory' => $inventory,
+                'targets' => $game->teams()->where('status', 'active')->get(['id', 'name', 'color']),
+                'stores' => $game->stores()->whereNotNull('owner_team_id')->get(['id', 'name', 'owner_team_id']),
+                'pending_activations' => $pendingCards,
+                'latest_reveal' => $latestReveal?->effect_payload,
+            ],
         ]);
     }
 }

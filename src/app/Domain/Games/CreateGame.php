@@ -32,6 +32,7 @@ final class CreateGame
                 'destiny_gift_enabled' => $data['destiny_gift_enabled'] ?? false,
                 'last_place_revenge_enabled' => $data['last_place_revenge_enabled'] ?? false,
                 'mystery_box_price' => $data['mystery_box_price'],
+                'card_inventory_limit' => $data['card_inventory_limit'] ?? 3,
             ]);
 
             foreach (range(1, $data['team_count']) as $number) {

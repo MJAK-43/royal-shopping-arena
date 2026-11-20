@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Games\CreateGame;
+use App\Enums\UserRole;
 use App\Http\Requests\CreateGameRequest;
 use App\Models\GameSession;
 use Illuminate\Http\RedirectResponse;
@@ -20,7 +21,7 @@ class GameSessionController extends Controller
             ->latest()
             ->get(['id', 'code', 'name', 'status', 'created_at']);
 
-        return Inertia::render('Dashboard', ['games' => $games]);
+        return Inertia::render('Dashboard', ['games' => $games, 'can_manage_cards' => $request->user()->role === UserRole::Admin]);
     }
 
     public function create(): Response

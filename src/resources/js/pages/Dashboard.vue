@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, router } from '@inertiajs/vue3';
 
-defineProps<{ games: Array<{ id: number; code: string; name: string; status: string; participants_count: number; created_at: string }> }>();
+defineProps<{ games: Array<{ id: number; code: string; name: string; status: string; participants_count: number; created_at: string }>; can_manage_cards: boolean }>();
 </script>
 
 <template>
@@ -10,7 +10,7 @@ defineProps<{ games: Array<{ id: number; code: string; name: string; status: str
         <div class="mx-auto max-w-6xl">
             <header class="mb-10 flex flex-wrap items-center justify-between gap-4">
                 <Link :href="route('home')" class="text-lg font-black tracking-wider text-amber-200">♛ ROYAL SHOPPING ARENA</Link>
-                <div class="flex gap-3"><Link :href="route('games.create')" class="royal-button royal-button--gold">Nouvelle partie</Link><button class="royal-button royal-button--ghost" @click="router.post(route('logout'))">Déconnexion</button></div>
+                <div class="flex flex-wrap gap-3"><Link v-if="can_manage_cards" :href="route('cards.index')" class="royal-button royal-button--ghost">Catalogue des pouvoirs</Link><Link :href="route('games.create')" class="royal-button royal-button--gold">Nouvelle partie</Link><button class="royal-button royal-button--ghost" @click="router.post(route('logout'))">Déconnexion</button></div>
             </header>
             <div class="mb-8"><p class="text-sm font-bold uppercase tracking-[0.2em] text-amber-300">Console organisateur</p><h1 class="mt-2 text-4xl font-black sm:text-5xl">Vos arènes</h1><p class="mt-3 text-violet-100/65">Créez une partie, partagez son code et suivez l’arrivée des équipes.</p></div>
             <div v-if="games.length" class="grid gap-4 md:grid-cols-2">

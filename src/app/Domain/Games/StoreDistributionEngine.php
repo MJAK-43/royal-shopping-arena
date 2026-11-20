@@ -13,6 +13,7 @@ use App\Models\MiniGameSession;
 use App\Models\Participant;
 use App\Models\StoreDistributionBatch;
 use App\Models\Team;
+use App\Models\TeamCardEffect;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -73,6 +74,14 @@ final class StoreDistributionEngine
             sort($expectedIds);
             if ($providedIds !== $expectedIds || ! in_array($immuneStoreId, $expectedIds, true)) {
                 throw ValidationException::withMessages(['allocations' => 'Chaque boutique du lot doit être attribuée une seule fois, avec une boutique immunisée.']);
+            }
+            $obligations = TeamCardEffect::query()->where('game_session_id', $game->id)->where('effect_key', 'kings_right')
+                ->whereNull('consumed_at')->where('expires_after_round', '>=', $game->current_round)->lockForUpdate()->get();
+            foreach ($obligations as $obligation) {
+                if (! $provided->contains((int) $obligation->team_id)) {
+                    throw ValidationException::withMessages(['allocations' => "Le Droit du Roi impose une boutique à l'équipe détentrice."]);
+                }
+                $obligation->update(['consumed_at' => now()]);
             }
             $teams = Team::query()->where('game_session_id', $game->id)->where('status', TeamStatus::Active->value)->whereIn('id', $provided->values())->get()->keyBy('id');
             if ($teams->count() !== $provided->values()->unique()->count()) {

@@ -23,6 +23,7 @@ class CreateGameRequest extends FormRequest
             'destiny_gift_enabled' => ['sometimes', 'boolean'],
             'last_place_revenge_enabled' => ['sometimes', 'boolean'],
             'mystery_box_price' => ['required', 'integer', 'between:0,100000'],
+            'card_inventory_limit' => ['sometimes', 'integer', 'between:1,10'],
         ];
     }
 }

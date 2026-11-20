@@ -48,3 +48,18 @@ Le prompt maître joint reste la source complète pour le catalogue des cartes e
 - Une égalité après trois questions est départagée par un nonce aléatoire conservé avec la liste ordonnée des candidats et l’index choisi.
 - Le perdant est éliminé ; son solde et toutes ses boutiques sont transférés au gagnant dans la même résolution transactionnelle.
 - Une équipe seule active reçoit toutes les boutiques neutres avant que la partie soit marquée terminée.
+
+## Décisions Phase 5
+
+- Le catalogue initial contient 23 types et 25 exemplaires. Seuls Bouclier Royal et Intervention Royale possèdent deux exemplaires chacun.
+- Les définitions administratives sont copiées dans un stock propre à la partie au lancement ; prix et quantités ne changent plus ensuite.
+- Une équipe effectue au plus un achat par visite et conserve au maximum trois cartes par défaut.
+- Une manche impaire ouvre la boutique au premier. Une manche paire l’ouvre successivement aux deux premiers si plus de deux équipes sont actives.
+- La Boîte Mystère exclut les deux exemplaires visibles et disparaît lorsqu’il ne reste que deux cartes disponibles.
+- Un pouvoir hostile prépare ses effets et ouvre dix secondes de réaction. Chaque contre-carte protège une cible précise et ne peut pas être contrée.
+- Avantage Royal vaut 100 points supplémentaires sur la prochaine bonne réponse ou un point de duel immédiat.
+- Cadeau Empoisonné applique un malus de 100 points à la prochaine bonne réponse si la boutique proposée est acceptée.
+- Pierre-Feuille-Ciseaux utilise trois choix d’équipe agrégés par majorité. Une égalité finale suit le départage sécurisé existant.
+- Seconde Chance ajoute un duel complet de trois questions ; ce second résultat est définitif.
+- Ange Gardien laisse le transfert des biens s’exécuter mais maintient le perdant parmi les équipes actives.
+- Les multiplicateurs compatibles se cumulent multiplicativement.

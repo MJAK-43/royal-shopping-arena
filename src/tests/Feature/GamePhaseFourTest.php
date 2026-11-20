@@ -20,6 +20,7 @@ use App\Models\MiniGameType;
 use App\Models\Participant;
 use App\Models\User;
 use Database\Seeders\MiniGameCatalogSeeder;
+use Database\Seeders\PowerCardCatalogSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
@@ -33,6 +34,7 @@ class GamePhaseFourTest extends TestCase
         parent::setUp();
         Event::fake([GameStateChanged::class]);
         $this->seed(MiniGameCatalogSeeder::class);
+        $this->seed(PowerCardCatalogSeeder::class);
     }
 
     /** @return array{game: GameSession, organizer: User, players: array<int, array{model: Participant, token: string}>} */

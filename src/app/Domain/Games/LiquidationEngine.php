@@ -14,6 +14,7 @@ use App\Models\LiquidationMatch;
 use App\Models\LiquidationQuestion;
 use App\Models\MiniGameContent;
 use App\Models\Participant;
+use App\Models\TeamCardEffect;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -106,11 +107,23 @@ final class LiquidationEngine
             return ['complete' => true, 'position' => $match->current_position];
         }
         $question = $match->questions()->whereNull('resolved_at')->with('content')->latest('position')->lockForUpdate()->firstOrFail();
-        $correct = $this->canonical($question->content->correct_answer);
-        foreach ([$match->first_team_id => 'first_score', $match->second_team_id => 'second_score'] as $teamId => $column) {
-            $answers = $question->answers()->where('team_id', $teamId)->with('participant')->get();
-            if ($this->teamAnswer($answers) === $correct) {
-                $match->increment($column);
+        if ($match->duel_mode === 'rps') {
+            $first = $this->teamAnswer($question->answers()->where('team_id', $match->first_team_id)->with('participant')->get());
+            $second = $this->teamAnswer($question->answers()->where('team_id', $match->second_team_id)->with('participant')->get());
+            $winner = $this->rpsWinner($first, $second);
+            if ($winner === 1) {
+                $match->increment('first_score');
+            }
+            if ($winner === 2) {
+                $match->increment('second_score');
+            }
+        } else {
+            $correct = $this->canonical($question->content->correct_answer);
+            foreach ([$match->first_team_id => 'first_score', $match->second_team_id => 'second_score'] as $teamId => $column) {
+                $answers = $question->answers()->where('team_id', $teamId)->with('participant')->get();
+                if ($this->teamAnswer($answers) === $correct) {
+                    $match->increment($column);
+                }
             }
         }
         $question->update(['resolved_at' => now()]);
@@ -163,7 +176,14 @@ final class LiquidationEngine
             $this->points->handle($loser, -$amount, 'liquidation_loss', "liquidation:{$match->id}:points:loss", 'liquidation_match', $match->id);
             $this->points->handle($winner, $amount, 'liquidation_gain', "liquidation:{$match->id}:points:gain", 'liquidation_match', $match->id);
         }
-        $loser->update(['status' => TeamStatus::Eliminated, 'is_immune' => false]);
+        $guardian = TeamCardEffect::query()->where('game_session_id', $game->id)->where('team_id', $loser->id)
+            ->where('effect_key', 'guardian_angel')->whereNull('consumed_at')->lockForUpdate()->first();
+        if ($guardian) {
+            $guardian->update(['consumed_at' => now()]);
+            $loser->update(['status' => TeamStatus::Active, 'is_immune' => false]);
+        } else {
+            $loser->update(['status' => TeamStatus::Eliminated, 'is_immune' => false]);
+        }
         $match->update(['assets_transferred_at' => now()]);
         $this->events->record($game, 'liquidation.assets_transferred', [
             'match_id' => $match->id,
@@ -171,7 +191,9 @@ final class LiquidationEngine
             'loser_team_id' => $loser->id,
             'points' => $amount,
         ]);
-        $this->victory->evaluate($game);
+        if (! $guardian) {
+            $this->victory->evaluate($game);
+        }
 
         return $match->fresh();
     }
@@ -192,6 +214,8 @@ final class LiquidationEngine
             'position' => $match->current_position + 1,
             'opened_at' => now(),
             'deadline_at' => $deadline,
+            'override_prompt' => $match->duel_mode === 'rps' ? 'Pierre, feuille ou ciseaux ?' : null,
+            'override_options' => $match->duel_mode === 'rps' ? ['Pierre', 'Feuille', 'Ciseaux'] : null,
         ]);
         $game->update(['phase_deadline_at' => $deadline]);
         $game->phases()->whereNull('completed_at')->latest('id')->firstOrFail()->update(['deadline_at' => $deadline]);
@@ -235,5 +259,43 @@ final class LiquidationEngine
     private function canonical(array $answer): string
     {
         return 'value:'.mb_strtolower(trim((string) ($answer['value'] ?? '')), 'UTF-8');
+    }
+
+    public function beginRematch(GameSession $game, TeamCardEffect $effect): GameSession
+    {
+        $match = $this->currentMatch($game, true);
+        if ($match->rematch_count > 0 || $match->loser_team_id !== $effect->team_id) {
+            throw ValidationException::withMessages(['card' => "La Seconde Chance n'est pas applicable."]);
+        }
+        $resolutionPhase = $game->phases()->whereNull('completed_at')->latest('id')->firstOrFail();
+        $resolutionPhase->delete();
+        $liquidationPhase = $game->phases()->where('phase', GamePhaseType::Liquidation->value)->latest('id')->firstOrFail();
+        $liquidationPhase->update(['completed_at' => null]);
+        $match->update([
+            'status' => LiquidationStatus::InProgress,
+            'first_score' => 0,
+            'second_score' => 0,
+            'question_count' => $match->question_count + 3,
+            'winner_team_id' => null,
+            'loser_team_id' => null,
+            'tie_break' => null,
+            'resolved_at' => null,
+            'rematch_count' => 1,
+        ]);
+        $effect->update(['consumed_at' => now()]);
+        $game->update(['current_phase' => GamePhaseType::Liquidation, 'state_version' => $game->state_version + 1]);
+        $this->presentNext($game, $match->fresh());
+
+        return $game->fresh();
+    }
+
+    private function rpsWinner(?string $first, ?string $second): int
+    {
+        if (! $first || ! $second || $first === $second) {
+            return 0;
+        }
+        $wins = ['value:pierre' => 'value:ciseaux', 'value:feuille' => 'value:pierre', 'value:ciseaux' => 'value:feuille'];
+
+        return ($wins[$first] ?? null) === $second ? 1 : 2;
     }
 }

@@ -12,7 +12,7 @@ class LiquidationQuestion extends Model
 
     protected function casts(): array
     {
-        return ['opened_at' => 'datetime', 'deadline_at' => 'datetime', 'resolved_at' => 'datetime'];
+        return ['override_options' => 'array', 'opened_at' => 'datetime', 'deadline_at' => 'datetime', 'resolved_at' => 'datetime'];
     }
 
     public function match(): BelongsTo

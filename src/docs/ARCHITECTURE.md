@@ -52,3 +52,13 @@ La résolution transfère chaque boutique via `TransferStoreOwnership`, chaque p
 - Transactions SQL et verrouillage pessimiste sur les mutations critiques.
 - Jeton invité aléatoire 256 bits, cookie HTTP-only/SameSite=Lax/Secure sous HTTPS, empreinte SHA-256 en base.
 - Secrets Reverb absents du dépôt et injectés par l'environnement.
+
+## Cartes de pouvoir
+
+`card_definitions` est le catalogue administratif. Au lancement, `CardCatalogSnapshot` copie prix et quantités dans `game_card_stocks`, puis crée chaque `card_instances` individuellement. L’unicité physique est ainsi garantie jusqu’à l’achat, au transfert et à la destruction.
+
+`PowerShopEngine` matérialise les visites ordonnées et persiste les deux offres visibles. Il verrouille la partie, la visite et le stock avant le débit afin qu’un double clic ou deux achats concurrents ne dupliquent jamais une carte.
+
+`CardActivationEngine` valide la fenêtre, le capitaine, les cibles et l’état de l’exemplaire. Les cartes hostiles créent une activation différée de dix secondes. Les réactions sont uniques par cible et consomment immédiatement leur contre-carte. `cards:resolve-expired` termine les activations abandonnées.
+
+`CardEffectEngine` route vers des gestionnaires spécialisés pour les points, boutiques, statuts, inventaires, sélections et révélations. Les effets durables sont stockés dans `team_card_effects` puis consommés par le moteur concerné. Les contrôleurs ne contiennent aucune règle d’effet.

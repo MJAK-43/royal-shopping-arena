@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\CardDefinitionController;
 use App\Http\Controllers\GameActionController;
 use App\Http\Controllers\GameControlController;
 use App\Http\Controllers\GamePlayController;
@@ -24,10 +25,17 @@ Route::post('games/{game}/distribution', [GameActionController::class, 'distribu
 Route::post('games/{game}/liquidation/first', [GameActionController::class, 'selectFirst'])->middleware('throttle:30,1')->name('games.liquidation.first');
 Route::post('games/{game}/liquidation/opponent', [GameActionController::class, 'selectOpponent'])->middleware('throttle:30,1')->name('games.liquidation.opponent');
 Route::post('games/{game}/liquidation/answer', [GameActionController::class, 'liquidationAnswer'])->middleware('throttle:60,1')->name('games.liquidation.answer');
+Route::post('games/{game}/shop/purchase', [GameActionController::class, 'purchaseCard'])->middleware('throttle:30,1')->name('games.shop.purchase');
+Route::post('games/{game}/shop/skip', [GameActionController::class, 'skipShop'])->middleware('throttle:30,1')->name('games.shop.skip');
+Route::post('games/{game}/cards/activate', [GameActionController::class, 'activateCard'])->middleware('throttle:30,1')->name('games.cards.activate');
+Route::post('games/{game}/cards/{activation}/react', [GameActionController::class, 'reactToCard'])->middleware('throttle:30,1')->name('games.cards.react');
+Route::post('games/{game}/cards/{activation}/resolve', [GameActionController::class, 'resolveCard'])->middleware('throttle:30,1')->name('games.cards.resolve');
 Route::post('games/{game}/ready', [ParticipantPresenceController::class, 'ready'])->middleware('throttle:30,1')->name('games.ready');
 Route::post('games/{game}/presence', [ParticipantPresenceController::class, 'touch'])->middleware('throttle:30,1')->name('games.presence');
 
 Route::middleware('auth')->group(function () {
+    Route::get('admin/cards', [CardDefinitionController::class, 'index'])->name('cards.index');
+    Route::patch('admin/cards/{card}', [CardDefinitionController::class, 'update'])->name('cards.update');
     Route::get('dashboard', [GameSessionController::class, 'index'])->name('dashboard');
     Route::get('games/create', [GameSessionController::class, 'create'])->name('games.create');
     Route::post('games', [GameSessionController::class, 'store'])->name('games.store');

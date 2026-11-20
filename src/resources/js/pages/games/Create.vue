@@ -11,6 +11,7 @@ const form = useForm({
     destiny_gift_enabled: true,
     last_place_revenge_enabled: true,
     mystery_box_price: 600,
+    card_inventory_limit: 3,
 });
 
 const submit = () => form.post(route('games.store'));
@@ -31,6 +32,7 @@ const submit = () => form.post(route('games.store'));
                 <label class="royal-field"><span>Magasins par inauguration</span><input v-model.number="form.stores_per_inauguration" type="number" min="1" max="20" required /><small v-if="form.errors.stores_per_inauguration">{{ form.errors.stores_per_inauguration }}</small></label>
                 <label class="royal-field"><span>Durée standard d’une phase (s)</span><input v-model.number="form.phase_duration_seconds" type="number" min="15" max="600" required /></label>
                 <label class="royal-field"><span>Prix de la Boîte Mystère</span><input v-model.number="form.mystery_box_price" type="number" min="0" max="100000" required /></label>
+                <label class="royal-field"><span>Cartes maximum par équipe</span><input v-model.number="form.card_inventory_limit" type="number" min="1" max="10" required /></label>
                 <div class="sm:col-span-2 grid gap-3 sm:grid-cols-2">
                     <label class="royal-toggle"><input v-model="form.destiny_gift_enabled" type="checkbox" /><span><strong>Cadeau du Destin</strong><small>Votes surprises à 5 et 3 équipes</small></span></label>
                     <label class="royal-toggle"><input v-model="form.last_place_revenge_enabled" type="checkbox" /><span><strong>Revanche du Dernier</strong><small>Carte gratuite une fois par partie</small></span></label>

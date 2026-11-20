@@ -7,7 +7,9 @@ use App\Enums\GameStatus;
 use App\Events\GameStateChanged;
 use App\Models\GameSession;
 use App\Models\LiquidationMatch;
+use App\Models\ShopVisit;
 use App\Models\StoreDistributionBatch;
+use App\Models\TeamCardEffect;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -23,6 +25,7 @@ final class AdvanceGamePhase
         private readonly StoreDistributionEngine $distribution,
         private readonly LiquidationSelectionEngine $selections,
         private readonly LiquidationEngine $liquidations,
+        private readonly PowerShopEngine $shop,
     ) {}
 
     public function handle(GameSession $game, int $expectedVersion, string $idempotencyKey, ?User $actor = null): GameSession
@@ -42,6 +45,10 @@ final class AdvanceGamePhase
 
             $now = now();
             $current = $game->current_phase;
+
+            if ($game->cardActivations()->where('status', 'pending_reaction')->exists()) {
+                throw ValidationException::withMessages(['card' => 'Un pouvoir doit être résolu avant de changer de phase.']);
+            }
 
             if ($current === GamePhaseType::Inauguration) {
                 $resolution = $this->miniGames->resolveCurrentQuestion($game);
@@ -65,6 +72,13 @@ final class AdvanceGamePhase
                 $batch = StoreDistributionBatch::query()->where('game_round_id', $round->id)->firstOrFail();
                 if ($batch->status->value !== 'completed') {
                     throw ValidationException::withMessages(['distribution' => 'La répartition doit être validée avant de continuer.']);
+                }
+            }
+            if ($current === GamePhaseType::PowerShop) {
+                $pendingVisits = ShopVisit::query()->where('game_round_id', $round->id)
+                    ->whereIn('status', ['waiting', 'open'])->exists();
+                if ($pendingVisits) {
+                    throw ValidationException::withMessages(['shop' => 'Les visites de la boutique ne sont pas terminées.']);
                 }
             }
             if ($current === GamePhaseType::FirstLiquidationSelection) {
@@ -92,6 +106,15 @@ final class AdvanceGamePhase
                 }
             }
             if ($current === GamePhaseType::Resolution) {
+                $match = LiquidationMatch::query()->where('game_round_id', $round->id)->firstOrFail();
+                $secondChance = TeamCardEffect::query()->where('game_session_id', $game->id)
+                    ->where('team_id', $match->loser_team_id)->where('effect_key', 'second_chance')->whereNull('consumed_at')->first();
+                if ($secondChance && $match->rematch_count === 0) {
+                    $game = $this->liquidations->beginRematch($game, $secondChance);
+                    $this->events->record($game, 'liquidation.rematch_started', ['match_id' => $match->id], $idempotencyKey, $actor);
+
+                    return $game;
+                }
                 $this->liquidations->transferAssets($game);
                 $game->refresh();
                 if ($game->status === GameStatus::Completed) {
@@ -149,6 +172,9 @@ final class AdvanceGamePhase
                 if ($batch->store_count === 0) {
                     $game->update(['phase_deadline_at' => $now]);
                 }
+            }
+            if ($next === GamePhaseType::PowerShop) {
+                $this->shop->start($game);
             }
             if ($next === GamePhaseType::FirstLiquidationSelection) {
                 $this->selections->start($game);

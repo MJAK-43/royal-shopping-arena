@@ -10,6 +10,7 @@ use App\Models\GameRound;
 use App\Models\GameSession;
 use App\Models\MiniGameContent;
 use App\Models\MiniGameSession;
+use App\Models\TeamCardEffect;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
@@ -90,19 +91,47 @@ final class MiniGameEngine
             $selected = $this->teamAnswer($answers);
             if ($selected !== null && hash_equals($correct, $selected)) {
                 $award = self::CORRECT_POINTS;
+                $multiplier = TeamCardEffect::query()->where('game_session_id', $game->id)->where('team_id', $score->team_id)
+                    ->where('effect_key', 'multiplier_x5')->whereNull('consumed_at')->where('expires_after_round', '>=', $game->current_round)->exists();
+                if ($multiplier) {
+                    $award *= 5;
+                }
+                $royalAdvantage = TeamCardEffect::query()->where('game_session_id', $game->id)->where('team_id', $score->team_id)
+                    ->where('effect_key', 'royal_advantage')->whereNull('consumed_at')->where('expires_after_round', '>=', $game->current_round)->first();
+                if ($royalAdvantage) {
+                    $award += self::CORRECT_POINTS;
+                    $royalAdvantage->update(['consumed_at' => now()]);
+                }
+                $handicap = TeamCardEffect::query()->where('game_session_id', $game->id)->where('team_id', $score->team_id)
+                    ->where('effect_key', 'poisoned_gift_handicap')->whereNull('consumed_at')->first();
+                if ($handicap) {
+                    $award = max(0, $award - (int) ($handicap->payload['points_penalty'] ?? 100));
+                    $handicap->update(['consumed_at' => now()]);
+                }
                 if ($auction->winner_team_id === $score->team_id && $auction->advantage?->key === 'double_score') {
                     $award *= 2;
                 }
                 $score->increment('score', $award);
                 $score->increment('correct_answers');
-                $this->points->handle(
-                    $score->team,
-                    $award,
-                    'mini_game_correct_answer',
-                    "mini-game:{$session->id}:{$usage->id}:{$score->team_id}",
-                    'game_content_usage',
-                    $usage->id,
-                );
+                $diverted = TeamCardEffect::query()->where('game_session_id', $game->id)->where('team_id', $score->team_id)
+                    ->where('effect_key', 'diverted_points')->whereNull('consumed_at')->where('expires_after_round', '>=', $game->current_round)->first();
+                if ($diverted && ($targetId = $diverted->payload['target_team_ids'][0] ?? null)) {
+                    $target = $game->teams()->lockForUpdate()->find($targetId);
+                    $transfer = min($award, (int) ($target?->points ?? 0));
+                    if ($transfer > 0) {
+                        $this->points->handle($target, -$transfer, 'card_diverted_points', "mini-game:{$session->id}:{$usage->id}:{$score->team_id}:diverted-out");
+                        $this->points->handle($score->team, $transfer, 'card_diverted_points', "mini-game:{$session->id}:{$usage->id}:{$score->team_id}:diverted-in");
+                    }
+                } else {
+                    $this->points->handle(
+                        $score->team,
+                        $award,
+                        'mini_game_correct_answer',
+                        "mini-game:{$session->id}:{$usage->id}:{$score->team_id}",
+                        'game_content_usage',
+                        $usage->id,
+                    );
+                }
             }
         }
 
@@ -125,6 +154,8 @@ final class MiniGameEngine
                 }
             }
             $session->update(['status' => MiniGameStatus::Completed, 'completed_at' => now()]);
+            TeamCardEffect::query()->where('game_session_id', $game->id)->whereIn('effect_key', ['multiplier_x5', 'diverted_points'])
+                ->whereNull('consumed_at')->where('expires_after_round', '<=', $game->current_round)->update(['consumed_at' => now()]);
         } else {
             $this->presentNext($game, $session);
         }
