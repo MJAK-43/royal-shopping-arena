@@ -2,7 +2,7 @@
 
 ## Phase actuelle
 
-Phase 7 — Expérience premium, terminée localement le 20 novembre 2026.
+Phase 8 — Déploiement de production vérifié le 20 novembre 2026.
 
 ## Livré
 
@@ -32,8 +32,12 @@ Phase 7 — Expérience premium, terminée localement le 20 novembre 2026.
 ## Vérifications
 
 - Migration Phase 6 réversible sur SQLite (montée, rollback et remontée validés).
-- Suite PHP complète de 67 tests, TypeScript strict, ESLint et build Vite de production validés.
-- Aucun changement effectué sur le serveur de production.
+- Suite PHP complète de 67 tests et 453 assertions, TypeScript strict, ESLint et build Vite de production validés après les correctifs MariaDB.
+- Release `20261120204407-9018c00` active sur `https://christmas.inovixora.com`.
+- Pages `/`, `/join`, `/up`, manifeste PWA et service worker vérifiés en HTTP 200.
+- Certificat Let's Encrypt valide jusqu'au 18 février 2027.
+- Reverb, worker de file et planificateur actifs sous systemd, sans erreur récente.
+- Toutes les migrations de production sont appliquées sur la base MariaDB dédiée.
 
 ## Hypothèses documentées
 
@@ -52,4 +56,4 @@ Phase 7 — Expérience premium, terminée localement le 20 novembre 2026.
 
 ## Prochaine étape
 
-Phase 8 : simulations d’intégration, contrôle de sécurité/performance, audit de production, sauvegarde et déploiement vérifié.
+Créer le premier compte administrateur avec l'adresse choisie par le propriétaire, puis réaliser une partie pilote multi-appareils.

@@ -226,11 +226,21 @@ def main() -> int:
         remote.run(artisan + migration_command, timeout=300)
         remote.run(artisan + " db:seed --force", timeout=300)
         remote.run(artisan + " storage:link --force", timeout=120)
+        remote.run(f"if [ -L {shell(release_path + '/public/storage')} ]; then rm {shell(release_path + '/public/storage')} && cd {shell(release_path + '/public')} && ln -s ../storage/app/public storage; fi")
         remote.run(artisan + " config:cache && " + PHP + " artisan view:cache", timeout=300)
         remote.run(f"chown -R {shell(SYSTEM_USER + ':psacln')} {shell(release_path)} && chmod -R u=rwX,g=rX,o= {shell(release_path)} && chmod -R ug=rwX {shell(release_path + '/storage')} {shell(release_path + '/bootstrap/cache')}")
+        remote.run(f"chgrp psaserv {shell(release_path)} && chgrp -R psaserv {shell(release_path + '/public')} && chmod 750 {shell(release_path)} && find {shell(release_path + '/public')} -type d -exec chmod 750 {{}} + && find {shell(release_path + '/public')} -type f -exec chmod 640 {{}} +")
+        remote.run(f"if [ -L {shell(release_path + '/public/storage')} ]; then chown -h {shell(SYSTEM_USER + ':psaserv')} {shell(release_path + '/public/storage')}; fi")
 
         current = BASE_PATH + "/current"
-        remote.run(f"if [ -d {shell(current)} ] && [ ! -L {shell(current)} ]; then find {shell(current)} -mindepth 1 -delete; rmdir {shell(current)}; fi; ln -sfn {shell(release_path)} {shell(current + '.new')}; mv -Tf {shell(current + '.new')} {shell(current)}")
+        relative_release = "releases/" + release_id
+        remote.run(f"if [ -d {shell(current)} ] && [ ! -L {shell(current)} ]; then find {shell(current)} -mindepth 1 -delete; rmdir {shell(current)}; fi; cd {shell(BASE_PATH)} && ln -sfn {shell(relative_release)} current.new && mv -Tf current.new current && chown -h {shell(SYSTEM_USER + ':psaserv')} current")
+        remote.run(
+            "plesk bin subdomain --update christmas -domain inovixora.com "
+            "-www-root christmas.inovixora.com/current/public -php true "
+            "-php_handler_id plesk-php83-fpm-dedicated -ssl true -ssl-redirect true"
+        )
+        remote.run(f"placeholder={shell(current + '/public/index.html')}; if [ -f \"$placeholder\" ] && grep -Eqi 'Plesk|Web Server.s Default Page' \"$placeholder\"; then rm \"$placeholder\"; fi")
 
         nginx = f'''location /app {{
     proxy_pass http://127.0.0.1:{REVERB_PORT};

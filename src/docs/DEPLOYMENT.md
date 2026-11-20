@@ -12,20 +12,18 @@
 
 Aucun service, domaine, pare-feu ou site existant n'a été modifié pendant l'audit.
 
-## Stratégie proposée
+## Déploiement réalisé
 
-1. Créer le sous-domaine et son abonnement dans Plesk avec une racine dédiée pointant vers `httpdocs/public`.
-2. Sélectionner PHP 8.3 FPM dédié pour ce seul domaine.
-3. Créer une base et un utilisateur MariaDB dédiés.
-4. Déployer une release versionnée hors de `public`, puis lier la racine publique.
-5. Installer Composer dans le contexte de l'abonnement ou livrer `vendor` depuis une CI compatible Linux.
-6. Définir `.env` hors Git, lancer `php artisan migrate --force`, caches Laravel et build Vite.
-   Initialiser aussi les contenus déterministes avec `php artisan db:seed --class=MiniGameCatalogSeeder --force` avant d'ouvrir la première partie.
-7. Créer l'administrateur par `php artisan admin:create` avec saisie masquée.
-8. Activer HTTPS avant les cookies Secure.
-9. Activer Redis avec une base et un préfixe dédiés à l'application.
-10. Lancer `reverb:start`, le worker de file et `schedule:work` comme services propres au domaine sous systemd/Supervisor.
-11. Exposer Reverb uniquement par le proxy WSS du domaine ; garder son port d'écoute lié à `127.0.0.1`.
+1. Sous-domaine Plesk `christmas.inovixora.com` sous l'abonnement `inovixora.com`.
+2. PHP 8.3 FPM dédié, racine web `christmas.inovixora.com/current/public`.
+3. Base et utilisateur MariaDB dédiés ; cache, sessions et files utilisent les tables Laravel dédiées.
+4. Release versionnée `20261120204407-9018c00`, activée par un lien relatif `current` compatible avec le chroot Plesk.
+5. Dépendances Composer de production, build Vite, migrations, seeders et caches Laravel appliqués.
+6. Certificat Let's Encrypt actif et redirection HTTPS Plesk activée.
+7. Services systemd actifs : `royal-arena-reverb`, `royal-arena-queue` et `royal-arena-scheduler`.
+8. Reverb écoute uniquement sur `127.0.0.1:8095` et est exposé par le proxy WSS du sous-domaine.
+9. Redis global est resté inactif afin de ne pas modifier le comportement des autres applications du serveur.
+10. Le premier compte administrateur reste à créer avec `php artisan admin:create` dès que son adresse est confirmée.
 
 Le planificateur doit tourner avec `schedule:work`, et non uniquement avec un cron par minute, car les échéances de phase sont vérifiées à la seconde. `BROADCAST_CONNECTION=reverb` et les variables `REVERB_*`/`VITE_REVERB_*` doivent être uniques et générées au déploiement. Restreindre `allowed_origins` au domaine de production avant ouverture publique.
 
@@ -35,4 +33,4 @@ Le planificateur doit tourner avec `schedule:work`, et non uniquement avec un cr
 - Releases horodatées et lien `current` pour bascule atomique.
 - Retour arrière : maintenance, restauration DB si migration non réversible, repointage vers la release précédente, vidage des caches, contrôle `/up`.
 
-Le déploiement n'est pas autorisé tant que le domaine, la base dédiée, le certificat et la procédure de sauvegarde ne sont pas validés.
+Le script `scripts/deploy_production.py` conserve l'environnement actif, sauvegarde la base avant les migrations suivantes et effectue une bascule atomique. `scripts/verify_production.py` contrôle ensuite la release, les pages publiques, les services, les migrations et le certificat.
