@@ -106,7 +106,10 @@ return new class extends Migration
             $table->json('answer');
             $table->timestamp('submitted_at');
             $table->timestamps();
-            $table->unique(['mini_game_session_id', 'mini_game_content_id', 'participant_id']);
+            $table->unique(
+                ['mini_game_session_id', 'mini_game_content_id', 'participant_id'],
+                'answers_session_content_participant_unique',
+            );
         });
 
         Schema::create('mini_game_team_scores', function (Blueprint $table) {

@@ -27,7 +27,9 @@ return new class extends Migration
 
         Schema::create('store_distribution_allocations', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('store_distribution_batch_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('store_distribution_batch_id')
+                ->constrained(indexName: 'distribution_allocations_batch_foreign')
+                ->cascadeOnDelete();
             $table->foreignId('store_id')->unique()->constrained()->cascadeOnDelete();
             $table->foreignId('recipient_team_id')->nullable()->constrained('teams')->nullOnDelete();
             $table->timestamps();
@@ -65,7 +67,10 @@ return new class extends Migration
             $table->timestamp('resolved_at')->nullable();
             $table->timestamps();
             $table->unique(['liquidation_match_id', 'position']);
-            $table->unique(['game_session_id', 'mini_game_content_id']);
+            $table->unique(
+                ['game_session_id', 'mini_game_content_id'],
+                'liquidation_questions_session_content_unique',
+            );
         });
 
         Schema::create('liquidation_answers', function (Blueprint $table) {
@@ -78,7 +83,10 @@ return new class extends Migration
             $table->json('answer');
             $table->timestamp('submitted_at');
             $table->timestamps();
-            $table->unique(['liquidation_question_id', 'participant_id']);
+            $table->unique(
+                ['liquidation_question_id', 'participant_id'],
+                'liquidation_answers_question_participant_unique',
+            );
         });
     }
 
