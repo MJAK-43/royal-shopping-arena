@@ -1,0 +1,30 @@
+# Règles fonctionnelles de référence
+
+## But
+
+Une équipe gagne dès qu'elle possède tous les magasins. Si elle devient la seule équipe active, les magasins neutres restants lui sont attribués avant la victoire.
+
+## Équipes et joueurs
+
+- Mode individuel : un joueur par équipe.
+- Mode équipe : réponses collectives agrégées, égalité départagée par le capitaine.
+- Les décisions stratégiques appartiennent au capitaine.
+- Le nombre de joueurs ne multiplie pas les points d'une équipe.
+
+## Tour
+
+Enchères secrètes → révélation → inauguration → classement → boutique → distribution → désignation → liquidation → résolution → victoire → surprise éventuelle.
+
+Chaque transition sera contrôlée par la machine à états serveur. Une expiration produit une commande automatique et traçable.
+
+## Invariants
+
+- Les équipes commencent à zéro point ; la première enchère est sautée si aucune mise positive n'est possible.
+- Un contenu de mini-jeu n'est jamais réutilisé dans une partie et deux types identiques ne se suivent pas.
+- Le dernier lot de magasins vaut `min(X, magasins neutres restants)`.
+- Un magasin du lot courant est immunisé, sans rendre la partie interminable.
+- Une carte ou un magasin n'a jamais plusieurs propriétaires.
+- Chaque mutation de points est historisée.
+- Les achats, transferts, cartes et liquidations sont atomiques.
+
+Le prompt maître joint reste la source complète pour le catalogue des cartes et les événements.

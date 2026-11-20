@@ -1,0 +1,24 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class GameSetting extends Model
+{
+    protected $guarded = [];
+
+    protected function casts(): array
+    {
+        return [
+            'destiny_gift_enabled' => 'boolean',
+            'last_place_revenge_enabled' => 'boolean',
+        ];
+    }
+
+    public function gameSession(): BelongsTo
+    {
+        return $this->belongsTo(GameSession::class);
+    }
+}
