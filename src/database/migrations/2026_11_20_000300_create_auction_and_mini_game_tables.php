@@ -31,6 +31,16 @@ return new class extends Migration
             $table->unique(['game_round_id', 'team_id']);
         });
 
+        Schema::create('mini_game_types', function (Blueprint $table) {
+            $table->id();
+            $table->string('slug', 60)->unique();
+            $table->string('name', 100);
+            $table->string('input_type', 30);
+            $table->text('instructions');
+            $table->boolean('active')->default(true);
+            $table->timestamps();
+        });
+
         Schema::create('auction_results', function (Blueprint $table) {
             $table->id();
             $table->foreignId('game_session_id')->constrained()->cascadeOnDelete();
@@ -42,16 +52,6 @@ return new class extends Migration
             $table->unsignedBigInteger('highest_amount')->default(0);
             $table->json('tie_break')->nullable();
             $table->timestamp('resolved_at');
-            $table->timestamps();
-        });
-
-        Schema::create('mini_game_types', function (Blueprint $table) {
-            $table->id();
-            $table->string('slug', 60)->unique();
-            $table->string('name', 100);
-            $table->string('input_type', 30);
-            $table->text('instructions');
-            $table->boolean('active')->default(true);
             $table->timestamps();
         });
 
@@ -127,8 +127,8 @@ return new class extends Migration
         Schema::dropIfExists('game_content_usage');
         Schema::dropIfExists('mini_game_sessions');
         Schema::dropIfExists('mini_game_contents');
-        Schema::dropIfExists('mini_game_types');
         Schema::dropIfExists('auction_results');
+        Schema::dropIfExists('mini_game_types');
         Schema::dropIfExists('bids');
         Schema::dropIfExists('auction_advantages');
     }
