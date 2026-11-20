@@ -218,6 +218,36 @@ class GamePlayController extends Controller
         $latestReveal = $participant ? CardActivation::query()->where('game_session_id', $game->id)->where('source_team_id', $participant->team_id)
             ->where('status', 'resolved')->whereHas('instance.stock.definition', fn ($query) => $query->where('key', 'royal_spy'))->latest('id')->first() : null;
 
+        $teams = $game->teams()->withCount('stores')->get(['id', 'name', 'color', 'points', 'status', 'is_immune']);
+        $finalRanking = $game->status === GameStatus::Completed
+            ? $teams->sort(fn ($left, $right) => [$right->stores_count, $right->points] <=> [$left->stores_count, $left->points])->values()
+            : collect();
+        $winner = $game->winner()->withCount('stores')->first();
+        $finale = $game->status === GameStatus::Completed ? [
+            'rounds' => $game->rounds()->count(),
+            'liquidations' => $game->liquidationMatches()->whereNotNull('resolved_at')
+                ->with(['winner:id,name,color', 'loser:id,name,color'])->orderBy('id')->get()
+                ->map(fn ($match) => [
+                    'round' => $match->gameRound?->number ?? $match->game_round_id,
+                    'winner' => $match->winner,
+                    'loser' => $match->loser,
+                    'score' => [$match->first_score, $match->second_score],
+                ]),
+            'ranking' => $finalRanking->map(fn ($team, $index) => [
+                'position' => $index + 1,
+                'id' => $team->id,
+                'name' => $team->name,
+                'color' => $team->color,
+                'points' => $team->points,
+                'stores_count' => $team->stores_count,
+                'status' => $team->status->value,
+            ]),
+            'distinctions' => [
+                'fortune' => $teams->sortByDesc('points')->first()?->only(['id', 'name', 'color', 'points']),
+                'empire' => $teams->sortByDesc('stores_count')->first()?->only(['id', 'name', 'color', 'stores_count']),
+            ],
+        ] : null;
+
         return Inertia::render('games/Play', [
             'game' => [
                 'code' => $game->code,
@@ -230,17 +260,33 @@ class GamePlayController extends Controller
                 ] : null,
                 'state_version' => $game->state_version,
                 'phase_deadline_at' => $game->phase_deadline_at?->toIso8601String(),
-                'winner' => $game->winner()->first(['id', 'name', 'color']),
-                'teams' => $game->teams()->withCount('stores')->get(['id', 'name', 'color', 'points', 'status', 'is_immune'])->map(fn ($team) => [
+                'winner' => $winner ? [
+                    'id' => $winner->id,
+                    'name' => $winner->name,
+                    'color' => $winner->color,
+                    'points' => $winner->points,
+                    'stores_count' => $winner->stores_count,
+                ] : null,
+                'teams' => $teams->map(fn ($team) => [
                     'id' => $team->id,
                     'name' => $team->name,
                     'color' => $team->color,
-                    'points' => $isStaff || $participant?->team_id === $team->id ? $team->points : null,
+                    'points' => $game->status === GameStatus::Completed || $isStaff || $participant?->team_id === $team->id ? $team->points : null,
                     'status' => $team->status->value,
                     'is_immune' => $team->is_immune,
                     'stores_count' => $team->stores_count,
                 ]),
             ],
+            'mall' => [
+                'stores' => $game->stores()->with('owner:id,name,color')->orderBy('id')->get(['id', 'name', 'category', 'owner_team_id'])
+                    ->map(fn ($store) => [
+                        'id' => $store->id,
+                        'name' => $store->name,
+                        'category' => $store->category,
+                        'owner' => $store->owner,
+                    ]),
+            ],
+            'finale' => $finale,
             'viewer' => [
                 'is_staff' => $isStaff,
                 'participant_id' => $participant?->id,

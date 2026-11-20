@@ -2,7 +2,7 @@
 
 ## Phase actuelle
 
-Phase 6 — Événements spéciaux, terminée localement le 20 novembre 2026.
+Phase 7 — Expérience premium, terminée localement le 20 novembre 2026.
 
 ## Livré
 
@@ -23,11 +23,16 @@ Phase 6 — Événements spéciaux, terminée localement le 20 novembre 2026.
 - Revanche du Dernier planifiée secrètement à partir de la deuxième inauguration et attribution gratuite d’une carte disponible au dernier du classement.
 - Ordre de résolution figé dans la machine à états : classement, récompenses, boutique, distribution, liquidation, victoire puis surprise.
 - Interface mobile dédiée au vote, à l’attente du bénéficiaire, à l’ouverture et à la révélation de la récompense.
+- Carte interactive de la Galerie Royale avec propriétaire, couleur et progression de conquête de chaque boutique.
+- Couche sonore légère générée côté navigateur, préférence persistante, retour haptique et contrôle accessible.
+- Animations de phase, boutique, cadeau et couronnement optimisées pour mobile, automatiquement neutralisées avec `prefers-reduced-motion`.
+- Écran final enrichi : couronnement, confettis, classement complet, points, boutiques, distinctions et historique agrégé des liquidations.
+- Application installable avec manifeste PWA et service worker limité au shell et aux actifs statiques.
 
 ## Vérifications
 
 - Migration Phase 6 réversible sur SQLite (montée, rollback et remontée validés).
-- Suite PHP complète de 65 tests, TypeScript strict et build Vite de production validés.
+- Suite PHP complète de 67 tests, TypeScript strict, ESLint et build Vite de production validés.
 - Aucun changement effectué sur le serveur de production.
 
 ## Hypothèses documentées
@@ -43,9 +48,8 @@ Phase 6 — Événements spéciaux, terminée localement le 20 novembre 2026.
 
 ## Limites connues
 
-- Les illustrations finales, animations spécialisées et sons relèvent de la Phase 7.
 - La QA visuelle automatisée reste indisponible à cause du runtime navigateur local.
 
 ## Prochaine étape
 
-Phase 7 : direction artistique finale, animations premium, sons, accessibilité visuelle et QA navigateur multi-écran.
+Phase 8 : simulations d’intégration, contrôle de sécurité/performance, audit de production, sauvegarde et déploiement vérifié.

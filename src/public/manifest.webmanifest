@@ -1,0 +1,13 @@
+{
+    "name": "Royal Shopping Arena",
+    "short_name": "Royal Arena",
+    "description": "Jeu multijoueur stratégique en équipe.",
+    "start_url": "/",
+    "display": "standalone",
+    "background_color": "#10031d",
+    "theme_color": "#160723",
+    "icons": [
+        { "src": "/favicon.ico", "sizes": "48x48", "type": "image/x-icon" },
+        { "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    ]
+}

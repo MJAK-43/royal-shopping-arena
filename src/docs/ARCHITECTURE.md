@@ -61,6 +61,14 @@ Les choix confidentiels résident dans `surprise_votes`, avec une contrainte uni
 
 Le tirage de récompense est effectué sous verrou dans la même transaction que son application. Les points réutilisent `AdjustTeamPoints`, les boutiques `TransferStoreOwnership` et les cartes les exemplaires physiques du stock de partie. `VictoryEvaluator` est exécuté après une boutique offerte. La Revanche du Dernier est résolue dans la phase Récompenses, avant toute ouverture de boutique, tandis que le Cadeau du Destin reste cantonné à la phase Surprise.
 
+## Expérience premium
+
+`useGameExperience` centralise les signaux sonores Web Audio, la préférence locale et les vibrations sans introduire de fichier audio lourd ni de service tiers. Les signaux ne sont initialisés qu’après une interaction utilisateur afin de respecter les politiques d’autoplay.
+
+La Galerie Royale et le bilan final sont des projections explicites de `GamePlayController`. Les points adverses restent privés pendant la partie et deviennent publics uniquement après la victoire. Les animations sont exclusivement CSS, accélérées matériellement et désactivées par la préférence système de réduction des mouvements.
+
+Le service worker met en cache le shell public et les actifs versionnés. Les requêtes métier, réponses Inertia et commandes mutantes restent toujours traitées par le serveur et ne sont jamais placées en cache.
+
 ## Cartes de pouvoir
 
 `card_definitions` est le catalogue administratif. Au lancement, `CardCatalogSnapshot` copie prix et quantités dans `game_card_stocks`, puis crée chaque `card_instances` individuellement. L’unicité physique est ainsi garantie jusqu’à l’achat, au transfert et à la destruction.

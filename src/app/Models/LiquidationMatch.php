@@ -27,6 +27,11 @@ class LiquidationMatch extends Model
         return $this->hasMany(LiquidationQuestion::class);
     }
 
+    public function gameRound(): BelongsTo
+    {
+        return $this->belongsTo(GameRound::class);
+    }
+
     public function selector(): BelongsTo
     {
         return $this->belongsTo(Team::class, 'selector_team_id');
