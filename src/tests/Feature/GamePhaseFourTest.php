@@ -23,6 +23,7 @@ use Database\Seeders\MiniGameCatalogSeeder;
 use Database\Seeders\PowerCardCatalogSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class GamePhaseFourTest extends TestCase
@@ -48,6 +49,7 @@ class GamePhaseFourTest extends TestCase
             'store_count' => 7,
             'stores_per_inauguration' => 2,
             'phase_duration_seconds' => 60,
+            'question_duration_seconds' => 19,
             'destiny_gift_enabled' => true,
             'last_place_revenge_enabled' => true,
             'mystery_box_price' => 600,
@@ -138,6 +140,25 @@ class GamePhaseFourTest extends TestCase
         $this->assertSame(1, $game->teams()->where('is_immune', true)->count());
         $this->assertTrue($players[2]['model']->team->fresh()->is_immune);
         $this->assertDatabaseCount('store_ownership_history', 2);
+
+        $game->update(['current_phase' => GamePhaseType::FirstLiquidationSelection]);
+        $match = app(LiquidationSelectionEngine::class)->start($game->fresh());
+        $this->assertSame($players[2]['model']->team_id, $match->selector_team_id);
+        $this->withCookie('rsa_reconnect', $players[2]['token'])->get(route('games.play', $game))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('phase_data.liquidation.selector.id', $players[2]['model']->team_id)
+                ->where('phase_guide.action_required', true));
+
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->post(route('games.liquidation.first', $game), [
+            'team_id' => $players[1]['model']->team_id,
+            'idempotency_key' => 'wrong-first-selector',
+        ])->assertSessionHasErrors('team_id');
+
+        $this->withCookie('rsa_reconnect', $players[2]['token'])->post(route('games.liquidation.first', $game), [
+            'team_id' => $players[1]['model']->team_id,
+            'idempotency_key' => 'immune-recipient-selects',
+        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+        $this->assertSame($players[1]['model']->team_id, $match->fresh()->first_team_id);
     }
 
     public function test_immunity_is_ignored_when_only_two_active_teams_remain(): void
@@ -182,6 +203,10 @@ class GamePhaseFourTest extends TestCase
         ])->assertRedirect();
         $game->update(['current_phase' => GamePhaseType::Liquidation, 'phase_deadline_at' => now()->addMinute()]);
         app(LiquidationEngine::class)->start($game->fresh('settings'));
+        $this->assertTrue(
+            LiquidationMatch::query()->firstOrFail()->questions()->firstOrFail()->deadline_at
+                ->between(now()->addSeconds(17), now()->addSeconds(20)),
+        );
         $this->withCookie('rsa_reconnect', $players[1]['token'])->get(route('games.play', $game))->assertOk();
 
         for ($position = 1; $position <= 3; $position++) {

@@ -13,6 +13,7 @@ use App\Models\CardInstance;
 use App\Models\GameSession;
 use App\Models\LiquidationMatch;
 use App\Models\MiniGameSession;
+use App\Models\Participant;
 use App\Models\ShopVisit;
 use App\Models\StoreDistributionBatch;
 use App\Models\SurpriseEvent;
@@ -223,6 +224,7 @@ class GamePlayController extends Controller
             ? $teams->sort(fn ($left, $right) => [$right->stores_count, $right->points] <=> [$left->stores_count, $left->points])->values()
             : collect();
         $winner = $game->winner()->withCount('stores')->first();
+        $phaseGuide = $this->phaseGuide($game, $participant, $isStaff, $phaseData);
         $finale = $game->status === GameStatus::Completed ? [
             'rounds' => $game->rounds()->count(),
             'liquidations' => $game->liquidationMatches()->whereNotNull('resolved_at')
@@ -294,6 +296,7 @@ class GamePlayController extends Controller
                 'is_captain' => (bool) $participant?->is_captain,
             ],
             'phase_data' => $phaseData,
+            'phase_guide' => $phaseGuide,
             'cards' => [
                 'inventory' => $inventory,
                 'targets' => $game->teams()->where('status', 'active')->get(['id', 'name', 'color']),
@@ -302,5 +305,101 @@ class GamePlayController extends Controller
                 'latest_reveal' => $latestReveal?->effect_payload,
             ],
         ]);
+    }
+
+    /** @return array{title: string, description: string, action_required: bool}|null */
+    private function phaseGuide(GameSession $game, ?Participant $participant, bool $isStaff, array $phaseData): ?array
+    {
+        if ($game->status === GameStatus::Completed || ! $game->current_phase) {
+            return null;
+        }
+
+        if ($game->status === GameStatus::Paused) {
+            return [
+                'title' => 'Partie en pause',
+                'description' => "Aucune action n'est attendue avant la reprise par l'organisateur.",
+                'action_required' => false,
+            ];
+        }
+
+        $guide = match ($game->current_phase) {
+            GamePhaseType::Auction => [
+                'title' => ($phaseData['can_bid'] ?? false) ? 'À votre capitaine de miser' : 'Les capitaines actifs doivent miser',
+                'description' => "Chaque capitaine engage secrètement des points. Seule l'équipe gagnante paie sa mise et reçoit l'avantage annoncé.",
+                'action_required' => (bool) ($phaseData['can_bid'] ?? false),
+            ],
+            GamePhaseType::AdvantageReveal => [
+                'title' => "Tout le monde observe l'avantage",
+                'description' => "L'organisateur présente le résultat de l'enchère et les règles de la prochaine épreuve avant de la lancer.",
+                'action_required' => $isStaff,
+            ],
+            GamePhaseType::Inauguration => [
+                'title' => ($participant && ! ($phaseData['mini_game']['has_answered'] ?? true)) ? 'À vous de répondre' : 'Tous les joueurs actifs répondent',
+                'description' => ($phaseData['mini_game']['type']['instructions'] ?? 'Répondez avant la fin du chrono. La réponse majoritaire devient celle de votre équipe.'),
+                'action_required' => (bool) ($participant && ! ($phaseData['mini_game']['has_answered'] ?? true)),
+            ],
+            GamePhaseType::Ranking => [
+                'title' => "L'organisateur présente le classement",
+                'description' => "Les scores sont figés. Le classement détermine les récompenses et l'ordre d'accès à la boutique des pouvoirs.",
+                'action_required' => $isStaff,
+            ],
+            GamePhaseType::Rewards => [
+                'title' => "L'organisateur attribue les récompenses",
+                'description' => 'Tout le monde vérifie les gains avant le passage à la boutique des pouvoirs.',
+                'action_required' => $isStaff,
+            ],
+            GamePhaseType::PowerShop => [
+                'title' => ($phaseData['shop']['can_shop'] ?? false) ? 'À votre capitaine de choisir' : 'Une équipe visite la boutique des pouvoirs',
+                'description' => "L'équipe appelée peut acheter une seule carte ou quitter la boutique sans achat. Les autres équipes patientent.",
+                'action_required' => (bool) ($phaseData['shop']['can_shop'] ?? false),
+            ],
+            GamePhaseType::StoreDistribution => [
+                'title' => ($phaseData['distribution']['can_distribute'] ?? false)
+                    ? 'À votre capitaine de répartir les magasins'
+                    : (($phaseData['distribution']['winner']['name'] ?? "L'équipe gagnante").' doit répartir les magasins'),
+                'description' => "Le vainqueur attribue tout le lot et désigne un magasin immunisé. Son bénéficiaire choisira ensuite l'équipe envoyée en liquidation.",
+                'action_required' => (bool) ($phaseData['distribution']['can_distribute'] ?? false),
+            ],
+            GamePhaseType::FirstLiquidationSelection => [
+                'title' => ($phaseData['liquidation']['can_choose'] ?? false)
+                    ? 'À votre capitaine de désigner une équipe'
+                    : (($phaseData['liquidation']['selector']['name'] ?? "L'équipe immunisée").' doit désigner une équipe'),
+                'description' => "Le bénéficiaire du magasin immunisé choisit l'équipe qui part en liquidation. Cette équipe choisira ensuite son adversaire.",
+                'action_required' => (bool) ($phaseData['liquidation']['can_choose'] ?? false),
+            ],
+            GamePhaseType::OpponentSelection => [
+                'title' => ($phaseData['liquidation']['can_choose'] ?? false)
+                    ? 'À votre capitaine de choisir son adversaire'
+                    : (($phaseData['liquidation']['first_team']['name'] ?? "L'équipe désignée").' doit choisir son adversaire'),
+                'description' => "L'équipe envoyée en liquidation choisit une autre équipe active et non immunisée à affronter.",
+                'action_required' => (bool) ($phaseData['liquidation']['can_choose'] ?? false),
+            ],
+            GamePhaseType::Liquidation => [
+                'title' => ($phaseData['liquidation']['is_duelist'] ?? false) ? 'Votre équipe dispute la liquidation' : 'Les deux équipes désignées répondent',
+                'description' => 'Les joueurs des deux équipes répondent avant la fin du chrono. La majorité de chaque équipe produit sa réponse collective.',
+                'action_required' => (bool) (($phaseData['liquidation']['is_duelist'] ?? false) && ! ($phaseData['liquidation']['has_answered'] ?? true)),
+            ],
+            GamePhaseType::Resolution => [
+                'title' => "L'organisateur annonce le résultat",
+                'description' => 'Le perdant est éliminé et ses points ainsi que ses magasins sont transférés au vainqueur.',
+                'action_required' => $isStaff,
+            ],
+            GamePhaseType::SurpriseEvent => [
+                'title' => ($phaseData['surprise']['can_open'] ?? false)
+                    ? 'À votre capitaine d’ouvrir le cadeau'
+                    : (($phaseData['surprise']['can_vote'] ?? false) ? 'À votre capitaine de voter' : 'Événement surprise en cours'),
+                'description' => ($phaseData['surprise']['status'] ?? null) === 'voting'
+                    ? 'Chaque capitaine vote secrètement pour une équipe, y compris la sienne. Le bénéficiaire ouvrira ensuite le cadeau.'
+                    : "Seul le capitaine de l'équipe bénéficiaire peut révéler le cadeau.",
+                'action_required' => (bool) (($phaseData['surprise']['can_vote'] ?? false) || ($phaseData['surprise']['can_open'] ?? false)),
+            ],
+            GamePhaseType::VictoryCheck => [
+                'title' => "L'organisateur vérifie la victoire",
+                'description' => 'La partie se termine si une équipe contrôle tous les magasins ou reste seule active.',
+                'action_required' => $isStaff,
+            ],
+        };
+
+        return $guide;
     }
 }

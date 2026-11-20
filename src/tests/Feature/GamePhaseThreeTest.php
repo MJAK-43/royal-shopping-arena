@@ -47,6 +47,7 @@ class GamePhaseThreeTest extends TestCase
             'store_count' => 9,
             'stores_per_inauguration' => 2,
             'phase_duration_seconds' => 60,
+            'question_duration_seconds' => 23,
             'destiny_gift_enabled' => true,
             'last_place_revenge_enabled' => true,
             'mystery_box_price' => 600,
@@ -114,6 +115,7 @@ class GamePhaseThreeTest extends TestCase
         $this->assertSame(10, $miniGame->question_count);
         $this->assertSame(1, $miniGame->current_position);
         $this->assertSame(0, $game->teams()->sum('points'));
+        $this->assertTrue($game->phase_deadline_at->between(now()->addSeconds(21), now()->addSeconds(24)));
     }
 
     public function test_bid_is_captain_only_bounded_by_balance_and_hidden_from_other_teams(): void

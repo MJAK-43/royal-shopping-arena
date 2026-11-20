@@ -192,7 +192,7 @@ final class MiniGameEngine
         ]);
         $session->update(['current_position' => $position]);
 
-        $deadline = now()->addSeconds($game->settings->phase_duration_seconds);
+        $deadline = now()->addSeconds($game->settings->question_duration_seconds);
         $game->update(['phase_deadline_at' => $deadline]);
         $game->phases()->whereNull('completed_at')->latest('id')->firstOrFail()->update(['deadline_at' => $deadline]);
     }

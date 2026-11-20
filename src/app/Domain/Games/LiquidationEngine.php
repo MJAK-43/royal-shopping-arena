@@ -207,7 +207,7 @@ final class LiquidationEngine
             throw ValidationException::withMessages(['liquidation' => 'La banque de questions inédites est épuisée.']);
         }
         $content = $available->values()->get(random_int(0, $available->count() - 1));
-        $deadline = now()->addSeconds($game->settings->phase_duration_seconds);
+        $deadline = now()->addSeconds($game->settings->question_duration_seconds);
         $question = $match->questions()->create([
             'game_session_id' => $game->id,
             'mini_game_content_id' => $content->id,

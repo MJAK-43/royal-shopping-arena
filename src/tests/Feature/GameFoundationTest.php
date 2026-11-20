@@ -22,6 +22,7 @@ class GameFoundationTest extends TestCase
             'store_count' => 25,
             'stores_per_inauguration' => 3,
             'phase_duration_seconds' => 60,
+            'question_duration_seconds' => 45,
             'destiny_gift_enabled' => true,
             'last_place_revenge_enabled' => true,
             'mystery_box_price' => 600,
@@ -53,6 +54,7 @@ class GameFoundationTest extends TestCase
         $this->assertSame(4, $game->teams()->count());
         $this->assertSame(25, $game->settings->store_count);
         $this->assertSame(20, $game->settings->max_participants);
+        $this->assertSame(45, $game->settings->question_duration_seconds);
     }
 
     public function test_game_codes_are_unique(): void

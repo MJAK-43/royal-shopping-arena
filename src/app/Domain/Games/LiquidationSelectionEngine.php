@@ -12,6 +12,7 @@ use App\Models\GameSession;
 use App\Models\LiquidationMatch;
 use App\Models\MiniGameSession;
 use App\Models\Participant;
+use App\Models\StoreDistributionBatch;
 use App\Models\Team;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -27,15 +28,24 @@ final class LiquidationSelectionEngine
         if ($existing = LiquidationMatch::query()->where('game_round_id', $round->id)->first()) {
             return $existing;
         }
-        $winnerId = MiniGameSession::query()->where('game_round_id', $round->id)->value('winner_team_id');
-        if (! $winnerId) {
-            throw ValidationException::withMessages(['liquidation' => "Le vainqueur de l'inauguration est introuvable."]);
+        $batch = StoreDistributionBatch::query()
+            ->where('game_round_id', $round->id)
+            ->whereNotNull('immune_store_id')
+            ->first();
+        $selectorId = $batch?->allocations()
+            ->where('store_id', $batch->immune_store_id)
+            ->value('recipient_team_id');
+
+        // Compatibilite avec les parties plus anciennes qui n'ont pas encore de lot distribue.
+        $selectorId ??= MiniGameSession::query()->where('game_round_id', $round->id)->value('winner_team_id');
+        if (! $selectorId) {
+            throw ValidationException::withMessages(['liquidation' => "L'equipe chargee d'ouvrir la liquidation est introuvable."]);
         }
 
         return LiquidationMatch::query()->create([
             'game_session_id' => $game->id,
             'game_round_id' => $round->id,
-            'selector_team_id' => $winnerId,
+            'selector_team_id' => $selectorId,
             'status' => LiquidationStatus::SelectingFirst,
         ]);
     }

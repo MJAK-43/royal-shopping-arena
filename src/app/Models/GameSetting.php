@@ -15,6 +15,8 @@ class GameSetting extends Model
             'destiny_gift_enabled' => 'boolean',
             'last_place_revenge_enabled' => 'boolean',
             'last_place_revenge_round' => 'integer',
+            'phase_duration_seconds' => 'integer',
+            'question_duration_seconds' => 'integer',
         ];
     }
 

@@ -3,6 +3,15 @@ import { Head, Link, usePage } from '@inertiajs/vue3';
 import type { SharedData } from '@/types';
 
 const page = usePage<SharedData>();
+
+const phases = [
+    { number: '01', title: 'Enchère secrète', text: 'Les capitaines misent des points. Seul le gagnant paie et reçoit un avantage.' },
+    { number: '02', title: 'Inauguration', text: 'Tous les joueurs répondent aux défis avant la fin du chrono. La majorité décide pour l’équipe.' },
+    { number: '03', title: 'Magasins et pouvoirs', text: 'Le vainqueur visite la boutique des pouvoirs puis répartit les magasins gagnés.' },
+    { number: '04', title: 'Immunité', text: 'Un magasin devient immunisé. Son bénéficiaire est protégé et désigne l’équipe envoyée en liquidation.' },
+    { number: '05', title: 'Liquidation', text: 'L’équipe désignée choisit son adversaire. Les deux équipes s’affrontent dans un duel chronométré.' },
+    { number: '06', title: 'Conquête', text: 'Le vainqueur récupère les points et magasins du perdant. La dernière équipe active remporte la couronne.' },
+];
 </script>
 
 <template>
@@ -45,6 +54,47 @@ const page = usePage<SharedData>();
                     <div class="rounded-xl bg-violet-500/15 p-3"><strong class="block text-xl">12</strong><span class="text-violet-200/60">défis</span></div>
                     <div class="rounded-xl bg-amber-400/15 p-3"><strong class="block text-xl">25</strong><span class="text-violet-200/60">pouvoirs</span></div>
                     <div class="rounded-xl bg-sky-400/15 p-3"><strong class="block text-xl">1</strong><span class="text-violet-200/60">couronne</span></div>
+                </div>
+            </div>
+        </section>
+
+        <section id="regles" class="relative z-10 border-t border-white/10 bg-slate-950/35 px-5 py-20 lg:px-8 lg:py-28">
+            <div class="mx-auto max-w-7xl">
+                <div class="max-w-3xl">
+                    <p class="text-sm font-black uppercase tracking-[0.22em] text-amber-300">Règles du jeu</p>
+                    <h2 class="mt-3 text-4xl font-black sm:text-6xl">Comment conquérir la Galerie Royale ?</h2>
+                    <p class="mt-5 text-lg leading-relaxed text-violet-100/65">
+                        Rejoignez une équipe depuis votre téléphone. Les joueurs répondent aux défis ; le capitaine prend les décisions stratégiques.
+                        Le but est de contrôler tous les magasins ou de rester la dernière équipe active.
+                    </p>
+                </div>
+
+                <div class="mt-12 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                    <article v-for="phase in phases" :key="phase.number" class="royal-glass p-6">
+                        <span class="text-sm font-black tracking-[0.2em] text-amber-300">{{ phase.number }}</span>
+                        <h3 class="mt-4 text-2xl font-black">{{ phase.title }}</h3>
+                        <p class="mt-3 leading-relaxed text-violet-100/60">{{ phase.text }}</p>
+                    </article>
+                </div>
+
+                <div class="mt-10 grid gap-5 lg:grid-cols-3">
+                    <div class="rounded-3xl border border-sky-300/20 bg-sky-400/10 p-6">
+                        <p class="text-sm font-black uppercase tracking-wider text-sky-200">Qui agit ?</p>
+                        <p class="mt-3 text-violet-100/70">À chaque étape, l’écran indique clairement l’équipe ou le capitaine attendu et rappelle la règle avant l’action.</p>
+                    </div>
+                    <div class="rounded-3xl border border-amber-300/20 bg-amber-300/10 p-6">
+                        <p class="text-sm font-black uppercase tracking-wider text-amber-200">Réponses chronométrées</p>
+                        <p class="mt-3 text-violet-100/70">Chaque question possède un chrono défini par l’organisateur. Une réponse verrouillée ne peut plus être modifiée.</p>
+                    </div>
+                    <div class="rounded-3xl border border-rose-300/20 bg-rose-400/10 p-6">
+                        <p class="text-sm font-black uppercase tracking-wider text-rose-200">Duel de liquidation</p>
+                        <p class="mt-3 text-violet-100/70">Le bénéficiaire du magasin immunisé envoie une équipe en liquidation ; cette équipe choisit elle-même l’adversaire qu’elle affrontera.</p>
+                    </div>
+                </div>
+
+                <div class="mt-12 flex flex-col items-center justify-between gap-6 rounded-3xl border border-white/10 bg-white/5 p-7 text-center sm:flex-row sm:text-left">
+                    <div><h3 class="text-2xl font-black">Prêt à entrer dans l’arène ?</h3><p class="mt-1 text-violet-100/55">Scannez le QR code de la partie ou saisissez son code à six chiffres.</p></div>
+                    <Link :href="route('join.create')" class="royal-button royal-button--gold shrink-0">Rejoindre une partie</Link>
                 </div>
             </div>
         </section>

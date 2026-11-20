@@ -5,6 +5,7 @@ import {
     Gavel,
     LockKeyhole,
     Map,
+    Megaphone,
     PackageOpen,
     Pause,
     Play,
@@ -148,6 +149,7 @@ const props = defineProps<{
     };
     viewer: { is_staff: boolean; participant_id: number | null; team_id: number | null; is_captain: boolean };
     phase_data: PhaseData;
+    phase_guide: { title: string; description: string; action_required: boolean } | null;
     cards: {
         inventory: PowerCard[];
         targets: Team[];
@@ -188,6 +190,8 @@ const currentTeam = computed(() => props.game.teams.find((team) => team.id === p
 const remainingSeconds = computed(() =>
     props.game.phase_deadline_at ? Math.max(0, Math.ceil((new Date(props.game.phase_deadline_at).getTime() - now.value) / 1000)) : null,
 );
+const isQuestionPhase = computed(() => ['inauguration', 'liquidation'].includes(props.game.current_phase?.value ?? ''));
+const questionExpired = computed(() => isQuestionPhase.value && remainingSeconds.value === 0);
 const progress = computed(() => {
     const mini = props.phase_data.mini_game;
     return mini ? Math.round((mini.position / mini.question_count) * 100) : 0;
@@ -209,7 +213,7 @@ const submitBid = () => {
 };
 
 const submitAnswer = () => {
-    if (answer.value === '') return;
+    if (answer.value === '' || questionExpired.value) return;
     busy.value = true;
     router.post(
         route('games.answer', { game: props.game.code }),
@@ -244,7 +248,7 @@ const selectLiquidationTeam = (kind: 'first' | 'opponent') => {
 };
 
 const submitLiquidationAnswer = () => {
-    if (answer.value === '') return;
+    if (answer.value === '' || questionExpired.value) return;
     busy.value = true;
     router.post(
         route('games.liquidation.answer', { game: props.game.code }),
@@ -431,6 +435,35 @@ onBeforeUnmount(() => {
                         <p class="text-sm font-bold" :style="{ color: currentTeam.color }">{{ currentTeam.name }}</p>
                         <p class="text-2xl font-black">{{ currentTeam.points ?? '—' }} <span class="text-xs text-violet-100/50">pts</span></p>
                     </div>
+                </div>
+            </section>
+
+            <section
+                v-if="phase_guide && game.status !== 'completed'"
+                class="mt-5 flex flex-col gap-4 rounded-3xl border p-5 sm:flex-row sm:items-center sm:p-6"
+                :class="phase_guide.action_required ? 'border-amber-300/45 bg-amber-300/10' : 'border-violet-300/20 bg-violet-400/10'"
+                role="status"
+            >
+                <span
+                    class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl"
+                    :class="phase_guide.action_required ? 'bg-amber-300 text-slate-950' : 'bg-violet-300/15 text-violet-200'"
+                >
+                    <Megaphone class="h-6 w-6" />
+                </span>
+                <div class="min-w-0 flex-1">
+                    <p class="text-xs font-black uppercase tracking-[0.2em]" :class="phase_guide.action_required ? 'text-amber-200' : 'text-violet-200/65'">
+                        {{ phase_guide.action_required ? 'Action attendue maintenant' : 'Qui doit agir ?' }}
+                    </p>
+                    <h2 class="mt-1 text-xl font-black sm:text-2xl">{{ phase_guide.title }}</h2>
+                    <p class="mt-1 text-sm leading-relaxed text-violet-100/65">{{ phase_guide.description }}</p>
+                </div>
+                <div
+                    v-if="isQuestionPhase && remainingSeconds !== null"
+                    class="min-w-28 rounded-2xl border px-5 py-3 text-center"
+                    :class="remainingSeconds <= 10 ? 'border-rose-300/50 bg-rose-400/15 text-rose-200' : 'border-amber-300/25 bg-black/15 text-amber-200'"
+                >
+                    <p class="text-xs font-black uppercase tracking-wider">Question</p>
+                    <p class="mt-1 text-4xl font-black tabular-nums">{{ remainingSeconds }}<span class="text-base">s</span></p>
                 </div>
             </section>
 
@@ -645,7 +678,7 @@ onBeforeUnmount(() => {
                             />
                             <button
                                 class="royal-button royal-button--gold mt-5 w-full sm:w-auto"
-                                :disabled="busy || answer === ''"
+                                :disabled="busy || answer === '' || questionExpired"
                                 @click="submitAnswer"
                             >
                                 Verrouiller ma réponse
@@ -877,7 +910,8 @@ onBeforeUnmount(() => {
                         <Shield class="h-8 w-8 text-amber-300" />
                         <h3 class="mt-3 font-black">Règle d’immunité</h3>
                         <p class="mt-2 text-sm text-violet-100/55">
-                            L’équipe bénéficiaire ne peut pas être envoyée en liquidation cette manche, sauf s’il ne reste que deux équipes.
+                            L’équipe bénéficiaire ne peut pas être envoyée en liquidation cette manche, sauf s’il ne reste que deux équipes. Son
+                            capitaine désignera l’équipe qui part en liquidation.
                         </p>
                     </aside>
                 </section>
@@ -893,10 +927,19 @@ onBeforeUnmount(() => {
                         {{ game.current_phase?.value === 'first_liquidation_selection' ? 'Désigner la première équipe' : 'Choisir son adversaire' }}
                     </h2>
                     <p class="mt-2 text-violet-100/60" v-if="game.current_phase?.value === 'first_liquidation_selection'">
-                        Le capitaine de {{ phase_data.liquidation.selector.name }} ouvre la liquidation.
+                        {{ phase_data.liquidation.selector.name }} a reçu le magasin immunisé. Son capitaine doit désigner l’équipe qui part en
+                        liquidation.
                     </p>
                     <p class="mt-2 text-violet-100/60" v-else>
-                        Le capitaine de {{ phase_data.liquidation.first_team?.name }} choisit l’équipe qu’il affrontera.
+                        {{ phase_data.liquidation.first_team?.name }} a été envoyée en liquidation. Son capitaine choisit maintenant l’équipe qu’elle
+                        affrontera.
+                    </p>
+                    <p
+                        v-if="!phase_data.liquidation.can_choose"
+                        class="mt-5 rounded-2xl border border-violet-300/15 bg-violet-300/10 p-4 font-bold text-violet-100/70"
+                    >
+                        En attente du capitaine de
+                        {{ game.current_phase?.value === 'first_liquidation_selection' ? phase_data.liquidation.selector.name : phase_data.liquidation.first_team?.name }}.
                     </p>
                     <div class="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         <button
@@ -963,7 +1006,7 @@ onBeforeUnmount(() => {
                                 placeholder="Votre réponse"
                                 @keyup.enter="submitLiquidationAnswer"
                             />
-                            <button class="royal-button royal-button--gold mt-5" :disabled="busy || answer === ''" @click="submitLiquidationAnswer">
+                            <button class="royal-button royal-button--gold mt-5" :disabled="busy || answer === '' || questionExpired" @click="submitLiquidationAnswer">
                                 Verrouiller ma réponse
                             </button>
                         </div>

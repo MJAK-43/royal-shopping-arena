@@ -29,6 +29,7 @@ final class CreateGame
                 'store_count' => $data['store_count'],
                 'stores_per_inauguration' => $data['stores_per_inauguration'],
                 'phase_duration_seconds' => $data['phase_duration_seconds'],
+                'question_duration_seconds' => $data['question_duration_seconds'] ?? 30,
                 'destiny_gift_enabled' => $data['destiny_gift_enabled'] ?? false,
                 'last_place_revenge_enabled' => $data['last_place_revenge_enabled'] ?? false,
                 'mystery_box_price' => $data['mystery_box_price'],
