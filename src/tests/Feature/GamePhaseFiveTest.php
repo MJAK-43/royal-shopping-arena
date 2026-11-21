@@ -156,6 +156,27 @@ class GamePhaseFiveTest extends TestCase
         $this->assertSame(600, $game->settings->mystery_box_price);
     }
 
+    public function test_organizer_can_close_shop_when_player_does_not_choose_a_card(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'players' => $players] = $this->createGame();
+        $session = $this->ranking($game, [400, 300, 200, 100]);
+        $session->update(['winner_team_id' => $players[0]['model']->team_id]);
+        $game->update(['current_phase' => GamePhaseType::PowerShop, 'phase_deadline_at' => now()->addMinute()]);
+        app(PowerShopEngine::class)->start($game);
+        $visit = ShopVisit::query()->where('team_id', $players[0]['model']->team_id)->firstOrFail();
+
+        $this->actingAs($organizer)->post(route('games.advance', $game), [
+            'expected_version' => $game->fresh()->state_version,
+            'idempotency_key' => 'organizer-closes-unanswered-shop',
+        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+
+        $this->assertSame('skipped', $visit->fresh()->status->value);
+        $this->assertNotNull($visit->fresh()->completed_at);
+        $this->assertSame(GamePhaseType::StoreDistribution, $game->fresh()->current_phase);
+        $this->assertDatabaseCount('card_instances', 25);
+        $this->assertDatabaseHas('game_event_logs', ['event_type' => 'shop.pending_visits_closed']);
+    }
+
     public function test_hostile_card_can_be_cancelled_for_one_target_by_royal_shield(): void
     {
         Carbon::setTestNow('2026-11-20 18:00:00');

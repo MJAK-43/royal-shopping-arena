@@ -132,6 +132,30 @@ final class PowerShopEngine
         return $visit;
     }
 
+    /** @return array<int, int> */
+    public function closePendingVisits(GameSession $game, int $roundId): array
+    {
+        $visits = ShopVisit::query()
+            ->where('game_session_id', $game->id)
+            ->where('game_round_id', $roundId)
+            ->whereIn('status', [ShopVisitStatus::Waiting->value, ShopVisitStatus::Open->value])
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($visits as $visit) {
+            $visit->update([
+                'status' => ShopVisitStatus::Skipped,
+                'completed_at' => now(),
+            ]);
+        }
+
+        if ($visits->isNotEmpty()) {
+            $game->update(['phase_deadline_at' => now()]);
+        }
+
+        return $visits->modelKeys();
+    }
+
     private function authorizedVisit(GameSession $game, Participant $actor): ShopVisit
     {
         if ($game->status !== GameStatus::InProgress || $game->current_phase !== GamePhaseType::PowerShop || ! $actor->is_captain) {

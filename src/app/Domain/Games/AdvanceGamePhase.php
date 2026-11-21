@@ -7,7 +7,6 @@ use App\Enums\GameStatus;
 use App\Events\GameStateChanged;
 use App\Models\GameSession;
 use App\Models\LiquidationMatch;
-use App\Models\ShopVisit;
 use App\Models\StoreDistributionBatch;
 use App\Models\TeamCardEffect;
 use App\Models\User;
@@ -93,10 +92,11 @@ final class AdvanceGamePhase
                 }
             }
             if ($current === GamePhaseType::PowerShop) {
-                $pendingVisits = ShopVisit::query()->where('game_round_id', $round->id)
-                    ->whereIn('status', ['waiting', 'open'])->exists();
-                if ($pendingVisits) {
-                    throw ValidationException::withMessages(['shop' => 'Les visites de la boutique ne sont pas terminées.']);
+                $closedVisitIds = $this->shop->closePendingVisits($game, $round->id);
+                if ($closedVisitIds !== []) {
+                    $this->events->record($game, 'shop.pending_visits_closed', [
+                        'visit_ids' => $closedVisitIds,
+                    ], actor: $actor);
                 }
             }
             if ($current === GamePhaseType::FirstLiquidationSelection) {
