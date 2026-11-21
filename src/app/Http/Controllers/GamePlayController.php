@@ -37,6 +37,13 @@ class GamePlayController extends Controller
 
         $participant?->update(['last_seen_at' => now()]);
         $game->load('settings');
+        $teamPlayerNames = $game->participants()
+            ->orderByDesc('is_captain')
+            ->orderBy('id')
+            ->get(['team_id', 'nickname'])
+            ->groupBy('team_id')
+            ->map(fn ($participants) => $participants->first()->nickname)
+            ->all();
         $round = $game->rounds()->where('number', $game->current_round)->first();
         $phaseData = [];
 
@@ -224,7 +231,7 @@ class GamePlayController extends Controller
             ? $teams->sort(fn ($left, $right) => [$right->stores_count, $right->points] <=> [$left->stores_count, $left->points])->values()
             : collect();
         $winner = $game->winner()->withCount('stores')->first();
-        $phaseGuide = $this->phaseGuide($game, $participant, $isStaff, $phaseData);
+        $phaseGuide = $this->phaseGuide($game, $participant, $isStaff, $phaseData, $teamPlayerNames);
         $finale = $game->status === GameStatus::Completed ? [
             'rounds' => $game->rounds()->count(),
             'liquidations' => $game->liquidationMatches()->whereNotNull('resolved_at')
@@ -239,6 +246,7 @@ class GamePlayController extends Controller
                 'position' => $index + 1,
                 'id' => $team->id,
                 'name' => $team->name,
+                'display_name' => $teamPlayerNames[$team->id] ?? $team->name,
                 'color' => $team->color,
                 'points' => $team->points,
                 'stores_count' => $team->stores_count,
@@ -265,6 +273,7 @@ class GamePlayController extends Controller
                 'winner' => $winner ? [
                     'id' => $winner->id,
                     'name' => $winner->name,
+                    'display_name' => $teamPlayerNames[$winner->id] ?? $winner->name,
                     'color' => $winner->color,
                     'points' => $winner->points,
                     'stores_count' => $winner->stores_count,
@@ -272,6 +281,7 @@ class GamePlayController extends Controller
                 'teams' => $teams->map(fn ($team) => [
                     'id' => $team->id,
                     'name' => $team->name,
+                    'display_name' => $teamPlayerNames[$team->id] ?? $team->name,
                     'color' => $team->color,
                     'points' => $game->status === GameStatus::Completed || $isStaff || $participant?->team_id === $team->id ? $team->points : null,
                     'status' => $team->status->value,
@@ -292,6 +302,7 @@ class GamePlayController extends Controller
             'viewer' => [
                 'is_staff' => $isStaff,
                 'participant_id' => $participant?->id,
+                'nickname' => $participant?->nickname,
                 'team_id' => $participant?->team_id,
                 'is_captain' => (bool) $participant?->is_captain,
             ],
@@ -308,7 +319,7 @@ class GamePlayController extends Controller
     }
 
     /** @return array{title: string, description: string, action_required: bool}|null */
-    private function phaseGuide(GameSession $game, ?Participant $participant, bool $isStaff, array $phaseData): ?array
+    private function phaseGuide(GameSession $game, ?Participant $participant, bool $isStaff, array $phaseData, array $teamPlayerNames): ?array
     {
         if ($game->status === GameStatus::Completed || ! $game->current_phase) {
             return null;
@@ -356,21 +367,21 @@ class GamePlayController extends Controller
             GamePhaseType::StoreDistribution => [
                 'title' => ($phaseData['distribution']['can_distribute'] ?? false)
                     ? 'À votre capitaine de répartir les magasins'
-                    : (($phaseData['distribution']['winner']['name'] ?? "L'équipe gagnante").' doit répartir les magasins'),
+                    : ($this->teamDisplayName($phaseData['distribution']['winner'] ?? null, $teamPlayerNames, "L'équipe gagnante").' doit répartir les magasins'),
                 'description' => "Le vainqueur attribue tout le lot et désigne un magasin immunisé. Son bénéficiaire choisira ensuite l'équipe envoyée en liquidation.",
                 'action_required' => (bool) ($phaseData['distribution']['can_distribute'] ?? false),
             ],
             GamePhaseType::FirstLiquidationSelection => [
                 'title' => ($phaseData['liquidation']['can_choose'] ?? false)
                     ? 'À votre capitaine de désigner une équipe'
-                    : (($phaseData['liquidation']['selector']['name'] ?? "L'équipe immunisée").' doit désigner une équipe'),
+                    : ($this->teamDisplayName($phaseData['liquidation']['selector'] ?? null, $teamPlayerNames, "L'équipe immunisée").' doit désigner une équipe'),
                 'description' => "Le bénéficiaire du magasin immunisé choisit l'équipe qui part en liquidation. Cette équipe choisira ensuite son adversaire.",
                 'action_required' => (bool) ($phaseData['liquidation']['can_choose'] ?? false),
             ],
             GamePhaseType::OpponentSelection => [
                 'title' => ($phaseData['liquidation']['can_choose'] ?? false)
                     ? 'À votre capitaine de choisir son adversaire'
-                    : (($phaseData['liquidation']['first_team']['name'] ?? "L'équipe désignée").' doit choisir son adversaire'),
+                    : ($this->teamDisplayName($phaseData['liquidation']['first_team'] ?? null, $teamPlayerNames, "L'équipe désignée").' doit choisir son adversaire'),
                 'description' => "L'équipe envoyée en liquidation choisit une autre équipe active et non immunisée à affronter.",
                 'action_required' => (bool) ($phaseData['liquidation']['can_choose'] ?? false),
             ],
@@ -401,5 +412,15 @@ class GamePlayController extends Controller
         };
 
         return $guide;
+    }
+
+    /** @param array<int, string> $teamPlayerNames */
+    private function teamDisplayName(mixed $team, array $teamPlayerNames, string $fallback): string
+    {
+        $teamId = data_get($team, 'id');
+
+        return ($teamId && isset($teamPlayerNames[$teamId]))
+            ? $teamPlayerNames[$teamId]
+            : (data_get($team, 'name') ?: $fallback);
     }
 }

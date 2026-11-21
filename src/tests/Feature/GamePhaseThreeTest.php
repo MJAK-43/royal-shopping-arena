@@ -8,6 +8,7 @@ use App\Domain\Games\StoreDistributionEngine;
 use App\Enums\GamePhaseType;
 use App\Enums\TeamStatus;
 use App\Events\GameStateChanged;
+use App\Models\Answer;
 use App\Models\AuctionAdvantage;
 use App\Models\AuctionResult;
 use App\Models\GameContentUsage;
@@ -144,7 +145,10 @@ class GamePhaseThreeTest extends TestCase
         ])->assertRedirect();
 
         $this->withCookie('rsa_reconnect', $captain['token'])->get(route('games.play', $game))
-            ->assertInertia(fn (Assert $page) => $page->where('phase_data.own_bid', 300));
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('phase_data.own_bid', 300)
+                ->where('viewer.nickname', 'T0J1')
+                ->where('game.teams.0.display_name', 'T0J1'));
         $this->withCookie('rsa_reconnect', $otherCaptain['token'])->get(route('games.play', $game))
             ->assertInertia(fn (Assert $page) => $page->where('phase_data.own_bid', null)->where('phase_data.bid_count', 1));
     }
@@ -178,6 +182,28 @@ class GamePhaseThreeTest extends TestCase
         $balances = $game->teams()->whereHas('participants')->pluck('points')->sort()->values()->all();
         $this->assertSame([700, 1000], $balances);
         $this->assertDatabaseCount('point_transactions', 1);
+    }
+
+    public function test_numeric_answer_from_the_browser_is_accepted_and_stored_as_text(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame();
+        $this->start($game, $organizer);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        $this->artisan('games:advance-expired')->assertSuccessful();
+
+        $usage = MiniGameSession::query()->firstOrFail()->usages()->firstOrFail();
+        $usage->update([
+            'mini_game_content_id' => MiniGameContent::query()->where('content_key', 'price-watch')->value('id'),
+        ]);
+        $usage->load('content');
+        $correct = $usage->content->correct_answer['value'];
+
+        $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.answer', $game), [
+            'answer' => (int) $correct,
+            'idempotency_key' => 'numeric-browser-answer',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertSame($correct, Answer::query()->firstOrFail()->answer['value']);
     }
 
     public function test_team_majority_and_captain_tie_break_award_fixed_team_points_once(): void

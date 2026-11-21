@@ -23,7 +23,16 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useGameExperience } from '@/composables/useGameExperience';
 import { echo } from '@/lib/echo';
 
-type Team = { id: number; name: string; color: string; points: number | null; status?: string; is_immune?: boolean; stores_count?: number };
+type Team = {
+    id: number;
+    name: string;
+    display_name?: string;
+    color: string;
+    points: number | null;
+    status?: string;
+    is_immune?: boolean;
+    stores_count?: number;
+};
 type MallStore = { id: number; name: string; category: string; owner: { id: number; name: string; color: string } | null };
 type MiniGame = {
     id: number;
@@ -147,7 +156,7 @@ const props = defineProps<{
         teams: Team[];
         winner: Team | null;
     };
-    viewer: { is_staff: boolean; participant_id: number | null; team_id: number | null; is_captain: boolean };
+    viewer: { is_staff: boolean; participant_id: number | null; nickname: string | null; team_id: number | null; is_captain: boolean };
     phase_data: PhaseData;
     phase_guide: { title: string; description: string; action_required: boolean } | null;
     cards: {
@@ -175,6 +184,7 @@ const showMall = ref(false);
 const { soundEnabled, toggleSound, cue, unlock } = useGameExperience();
 const bidAmount = ref<number | null>(props.phase_data.own_bid ?? null);
 const answer = ref('');
+const actionError = ref('');
 const selectedTeamId = ref<number | null>(null);
 const immuneStoreId = ref<number | null>(props.phase_data.distribution?.immune_store_id ?? null);
 const distributionTeams = ref<Record<number, number>>(
@@ -187,6 +197,8 @@ const cardTargetTeams = ref<number[]>([]);
 const cardTargetStores = ref<number[]>([]);
 const surpriseTargetId = ref<number | null>(props.phase_data.surprise?.own_vote_team_id ?? null);
 const currentTeam = computed(() => props.game.teams.find((team) => team.id === props.viewer.team_id));
+const teamLabel = (team: { id: number; name: string; display_name?: string } | null | undefined) =>
+    team ? (props.game.teams.find((candidate) => candidate.id === team.id)?.display_name ?? team.display_name ?? team.name) : '—';
 const remainingSeconds = computed(() =>
     props.game.phase_deadline_at ? Math.max(0, Math.ceil((new Date(props.game.phase_deadline_at).getTime() - now.value) / 1000)) : null,
 );
@@ -214,11 +226,16 @@ const submitBid = () => {
 
 const submitAnswer = () => {
     if (answer.value === '' || questionExpired.value) return;
+    actionError.value = '';
     busy.value = true;
     router.post(
         route('games.answer', { game: props.game.code }),
         { answer: answer.value, idempotency_key: key() },
-        { preserveScroll: true, onFinish: () => (busy.value = false) },
+        {
+            preserveScroll: true,
+            onError: (errors) => (actionError.value = errors.answer ?? "La réponse n'a pas pu être validée. Réessayez."),
+            onFinish: () => (busy.value = false),
+        },
     );
 };
 
@@ -249,11 +266,16 @@ const selectLiquidationTeam = (kind: 'first' | 'opponent') => {
 
 const submitLiquidationAnswer = () => {
     if (answer.value === '' || questionExpired.value) return;
+    actionError.value = '';
     busy.value = true;
     router.post(
         route('games.liquidation.answer', { game: props.game.code }),
         { answer: answer.value, idempotency_key: key() },
-        { preserveScroll: true, onFinish: () => (busy.value = false) },
+        {
+            preserveScroll: true,
+            onError: (errors) => (actionError.value = errors.answer ?? "La réponse n'a pas pu être validée. Réessayez."),
+            onFinish: () => (busy.value = false),
+        },
     );
 };
 
@@ -353,7 +375,10 @@ const control = (action: 'pause' | 'resume' | 'cancel' | 'advance') => {
 
 watch(
     () => props.phase_data.mini_game?.position,
-    () => (answer.value = ''),
+    () => {
+        answer.value = '';
+        actionError.value = '';
+    },
 );
 
 watch(
@@ -373,7 +398,10 @@ watch(
 
 watch(
     () => props.phase_data.liquidation?.position,
-    () => (answer.value = ''),
+    () => {
+        answer.value = '';
+        actionError.value = '';
+    },
 );
 
 onMounted(() => {
@@ -432,7 +460,8 @@ onBeforeUnmount(() => {
                         <h1 class="royal-title mt-2 text-4xl font-black sm:text-6xl">{{ game.current_phase?.label ?? 'Partie terminée' }}</h1>
                     </div>
                     <div v-if="currentTeam" class="rounded-2xl border border-white/10 bg-black/15 px-4 py-3 text-right">
-                        <p class="text-sm font-bold" :style="{ color: currentTeam.color }">{{ currentTeam.name }}</p>
+                        <p class="text-lg font-black" :style="{ color: currentTeam.color }">{{ viewer.nickname ?? teamLabel(currentTeam) }}</p>
+                        <p class="text-xs text-violet-100/45">{{ currentTeam.name }}</p>
                         <p class="text-2xl font-black">{{ currentTeam.points ?? '—' }} <span class="text-xs text-violet-100/50">pts</span></p>
                     </div>
                 </div>
@@ -497,7 +526,7 @@ onBeforeUnmount(() => {
                         <strong class="mt-5 block truncate">{{ storeItem.name }}</strong>
                         <small class="block truncate text-violet-100/45">{{ storeItem.category }}</small>
                         <span class="mt-3 block truncate text-xs font-bold" :style="{ color: storeItem.owner?.color ?? '#a78bfa' }">{{
-                            storeItem.owner?.name ?? 'Boutique neutre'
+                            storeItem.owner ? teamLabel(storeItem.owner) : 'Boutique neutre'
                         }}</span>
                     </article>
                 </div>
@@ -519,7 +548,7 @@ onBeforeUnmount(() => {
                     </div>
                     <Crown class="royal-crown mx-auto h-20 w-20 text-amber-300" />
                     <p class="mt-5 text-sm font-black uppercase tracking-[0.25em] text-amber-200">Victoire royale</p>
-                    <h2 class="royal-title mt-3 text-5xl font-black sm:text-7xl">{{ game.winner?.name }}</h2>
+                    <h2 class="royal-title mt-3 text-5xl font-black sm:text-7xl">{{ teamLabel(game.winner) }}</h2>
                     <p class="mx-auto mt-4 max-w-xl text-violet-100/60">
                         {{ game.winner?.stores_count }} boutiques · {{ game.winner?.points }} points · {{ finale?.rounds }} manches
                     </p>
@@ -531,7 +560,7 @@ onBeforeUnmount(() => {
                                     <b class="w-6 text-center text-amber-200">{{ team.position }}</b
                                     ><span class="h-2.5 w-2.5 rounded-full" :style="{ backgroundColor: team.color }" /><strong
                                         class="flex-1 truncate"
-                                        >{{ team.name }}</strong
+                                        >{{ teamLabel(team) }}</strong
                                     ><span class="text-sm text-violet-100/55">{{ team.stores_count }} boutiques · {{ team.points }} pts</span>
                                 </div>
                             </div>
@@ -540,13 +569,13 @@ onBeforeUnmount(() => {
                             <div class="rounded-2xl border border-amber-300/15 bg-amber-300/10 p-4">
                                 <small class="text-amber-100/60">Plus grande fortune</small
                                 ><strong class="mt-1 block"
-                                    >{{ finale.distinctions.fortune?.name }} · {{ finale.distinctions.fortune?.points }} pts</strong
+                                    >{{ teamLabel(finale.distinctions.fortune) }} · {{ finale.distinctions.fortune?.points }} pts</strong
                                 >
                             </div>
                             <div class="rounded-2xl border border-sky-300/15 bg-sky-300/10 p-4">
                                 <small class="text-sky-100/60">Plus grand empire</small
                                 ><strong class="mt-1 block"
-                                    >{{ finale.distinctions.empire?.name }} · {{ finale.distinctions.empire?.stores_count }} boutiques</strong
+                                    >{{ teamLabel(finale.distinctions.empire) }} · {{ finale.distinctions.empire?.stores_count }} boutiques</strong
                                 >
                             </div>
                             <div class="rounded-2xl border border-white/10 bg-white/5 p-4">
@@ -616,7 +645,7 @@ onBeforeUnmount(() => {
                     <template v-if="phase_data.auction_result?.winner">
                         <p class="mt-5 text-sm font-black uppercase tracking-[0.2em] text-amber-300">Enchère remportée par</p>
                         <h2 class="mt-2 text-4xl font-black" :style="{ color: phase_data.auction_result.winner.color }">
-                            {{ phase_data.auction_result.winner.name }}
+                            {{ teamLabel(phase_data.auction_result.winner) }}
                         </h2>
                         <p class="mt-2 text-violet-100/60">Mise gagnante : {{ phase_data.auction_result.amount }} points</p>
                         <div class="mx-auto mt-7 max-w-xl rounded-2xl border border-amber-300/20 bg-amber-300/10 p-6">
@@ -683,6 +712,9 @@ onBeforeUnmount(() => {
                             >
                                 Verrouiller ma réponse
                             </button>
+                            <p v-if="actionError" class="mt-3 rounded-xl border border-rose-300/30 bg-rose-300/10 p-3 text-sm font-bold text-rose-200">
+                                {{ actionError }}
+                            </p>
                         </div>
                         <div
                             v-else-if="phase_data.mini_game.has_answered"
@@ -714,7 +746,7 @@ onBeforeUnmount(() => {
                         >
                             <span class="grid h-10 w-10 place-items-center rounded-full bg-black/20 text-lg font-black">{{ index + 1 }}</span>
                             <span class="h-3 w-3 rounded-full" :style="{ backgroundColor: entry.team.color }" />
-                            <strong class="flex-1">{{ entry.team.name }}</strong>
+                            <strong class="flex-1">{{ teamLabel(entry.team) }}</strong>
                             <span class="text-right"
                                 ><b class="text-xl text-amber-200">{{ entry.score }}</b
                                 ><small class="ml-1 text-violet-100/40">pts</small></span
@@ -727,7 +759,7 @@ onBeforeUnmount(() => {
                     <Sparkles class="mx-auto h-12 w-12 text-amber-300" />
                     <template v-if="phase_data.revenge">
                         <p class="mt-4 text-sm font-black uppercase tracking-[0.22em] text-rose-200">Revanche du Dernier</p>
-                        <h2 class="mt-3 text-3xl font-black">{{ phase_data.revenge.recipient.name }} reçoit une carte gratuite</h2>
+                        <h2 class="mt-3 text-3xl font-black">{{ teamLabel(phase_data.revenge.recipient) }} reçoit une carte gratuite</h2>
                         <p class="mt-3 text-violet-100/60">{{ phase_data.revenge.reward_payload.card_name ?? 'Le stock disponible est épuisé.' }}</p>
                     </template>
                     <template v-else>
@@ -756,7 +788,7 @@ onBeforeUnmount(() => {
                                 :class="surpriseTargetId === team.id ? 'border-amber-300 bg-amber-300/10' : 'border-white/10 bg-white/5'"
                                 @click="surpriseTargetId = team.id"
                             >
-                                <span class="mr-2 inline-block h-3 w-3 rounded-full" :style="{ backgroundColor: team.color }" />{{ team.name }}
+                                <span class="mr-2 inline-block h-3 w-3 rounded-full" :style="{ backgroundColor: team.color }" />{{ teamLabel(team) }}
                             </button>
                             <button
                                 class="royal-button royal-button--gold sm:col-span-2"
@@ -773,7 +805,7 @@ onBeforeUnmount(() => {
                     </template>
                     <template v-else-if="phase_data.surprise.status === 'ready_to_open'">
                         <p class="mt-4 text-sm font-black uppercase tracking-[0.22em] text-amber-200">Le vote a parlé</p>
-                        <h2 class="mt-3 text-3xl font-black">{{ phase_data.surprise.recipient?.name }} reçoit le cadeau</h2>
+                        <h2 class="mt-3 text-3xl font-black">{{ teamLabel(phase_data.surprise.recipient) }} reçoit le cadeau</h2>
                         <button
                             v-if="phase_data.surprise.can_open"
                             class="royal-button royal-button--gold mt-7"
@@ -786,7 +818,7 @@ onBeforeUnmount(() => {
                     </template>
                     <template v-else>
                         <p class="mt-4 text-sm font-black uppercase tracking-[0.22em] text-amber-200">Destin révélé</p>
-                        <h2 class="mt-3 text-3xl font-black">{{ phase_data.surprise.recipient?.name }}</h2>
+                        <h2 class="mt-3 text-3xl font-black">{{ teamLabel(phase_data.surprise.recipient) }}</h2>
                         <p class="mt-4 text-xl font-bold">{{ rewardLabel(phase_data.surprise.reward_type, phase_data.surprise.reward_payload) }}</p>
                     </template>
                 </section>
@@ -852,7 +884,7 @@ onBeforeUnmount(() => {
                         <Store class="h-10 w-10 text-amber-300" />
                         <h2 class="mt-4 text-3xl font-black">Répartition des boutiques</h2>
                         <p class="mt-2 text-violet-100/60">
-                            {{ phase_data.distribution.winner.name }} répartit librement le lot. Une seule boutique confère l’immunité à son
+                            {{ teamLabel(phase_data.distribution.winner) }} répartit librement le lot. Une seule boutique confère l’immunité à son
                             bénéficiaire.
                         </p>
                         <div class="mt-7 space-y-4">
@@ -876,7 +908,7 @@ onBeforeUnmount(() => {
                                                 :key="team.id"
                                                 :value="team.id"
                                             >
-                                                {{ team.name }}
+                                                {{ teamLabel(team) }}
                                             </option>
                                         </select>
                                         <label
@@ -888,7 +920,7 @@ onBeforeUnmount(() => {
                                     </template>
                                     <div v-else-if="allocation.recipient" class="flex items-center gap-2 font-bold">
                                         <span class="h-3 w-3 rounded-full" :style="{ backgroundColor: allocation.recipient.color }" />
-                                        {{ allocation.recipient.name }}
+                                        {{ teamLabel(allocation.recipient) }}
                                         <Shield
                                             v-if="phase_data.distribution.immune_store_id === allocation.store_id"
                                             class="h-4 w-4 text-amber-300"
@@ -927,11 +959,11 @@ onBeforeUnmount(() => {
                         {{ game.current_phase?.value === 'first_liquidation_selection' ? 'Désigner la première équipe' : 'Choisir son adversaire' }}
                     </h2>
                     <p class="mt-2 text-violet-100/60" v-if="game.current_phase?.value === 'first_liquidation_selection'">
-                        {{ phase_data.liquidation.selector.name }} a reçu le magasin immunisé. Son capitaine doit désigner l’équipe qui part en
+                        {{ teamLabel(phase_data.liquidation.selector) }} a reçu le magasin immunisé. Son capitaine doit désigner l’équipe qui part en
                         liquidation.
                     </p>
                     <p class="mt-2 text-violet-100/60" v-else>
-                        {{ phase_data.liquidation.first_team?.name }} a été envoyée en liquidation. Son capitaine choisit maintenant l’équipe qu’elle
+                        {{ teamLabel(phase_data.liquidation.first_team) }} a été envoyée en liquidation. Son capitaine choisit maintenant l’équipe qu’elle
                         affrontera.
                     </p>
                     <p
@@ -939,7 +971,7 @@ onBeforeUnmount(() => {
                         class="mt-5 rounded-2xl border border-violet-300/15 bg-violet-300/10 p-4 font-bold text-violet-100/70"
                     >
                         En attente du capitaine de
-                        {{ game.current_phase?.value === 'first_liquidation_selection' ? phase_data.liquidation.selector.name : phase_data.liquidation.first_team?.name }}.
+                        {{ game.current_phase?.value === 'first_liquidation_selection' ? teamLabel(phase_data.liquidation.selector) : teamLabel(phase_data.liquidation.first_team) }}.
                     </p>
                     <div class="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         <button
@@ -953,7 +985,7 @@ onBeforeUnmount(() => {
                             @click="selectedTeamId = team.id"
                         >
                             <span class="mb-3 block h-3 w-3 rounded-full" :style="{ backgroundColor: team.color }" />
-                            <strong>{{ team.name }}</strong>
+                            <strong>{{ teamLabel(team) }}</strong>
                             <small class="mt-1 block text-violet-100/45">{{ team.stores_count ?? 0 }} boutique(s)</small>
                         </button>
                     </div>
@@ -975,11 +1007,11 @@ onBeforeUnmount(() => {
                         <div class="flex flex-wrap items-center justify-between gap-4">
                             <div class="flex items-center gap-3 text-lg font-black">
                                 <span :style="{ color: phase_data.liquidation.first_team?.color }">{{
-                                    phase_data.liquidation.first_team?.name
+                                    teamLabel(phase_data.liquidation.first_team)
                                 }}</span>
                                 <span class="text-rose-300">VS</span>
                                 <span :style="{ color: phase_data.liquidation.second_team?.color }">{{
-                                    phase_data.liquidation.second_team?.name
+                                    teamLabel(phase_data.liquidation.second_team)
                                 }}</span>
                             </div>
                             <span class="rounded-full bg-white/5 px-3 py-2 font-bold"
@@ -1009,6 +1041,9 @@ onBeforeUnmount(() => {
                             <button class="royal-button royal-button--gold mt-5" :disabled="busy || answer === '' || questionExpired" @click="submitLiquidationAnswer">
                                 Verrouiller ma réponse
                             </button>
+                            <p v-if="actionError" class="mt-3 rounded-xl border border-rose-300/30 bg-rose-300/10 p-3 text-sm font-bold text-rose-200">
+                                {{ actionError }}
+                            </p>
                         </div>
                         <div
                             v-else-if="phase_data.liquidation.has_answered"
@@ -1031,9 +1066,9 @@ onBeforeUnmount(() => {
 
                 <section v-else-if="game.current_phase?.value === 'resolution' && phase_data.liquidation" class="royal-glass mt-5 p-8 text-center">
                     <Trophy class="mx-auto h-12 w-12 text-amber-300" />
-                    <h2 class="mt-4 text-3xl font-black">{{ phase_data.liquidation.winner?.name }} remporte le duel</h2>
+                    <h2 class="mt-4 text-3xl font-black">{{ teamLabel(phase_data.liquidation.winner) }} remporte le duel</h2>
                     <p class="mt-3 text-violet-100/60">
-                        {{ phase_data.liquidation.loser?.name }} est éliminée. Ses points et ses boutiques sont transférés au vainqueur.
+                        {{ teamLabel(phase_data.liquidation.loser) }} est éliminée. Ses points et ses boutiques sont transférés au vainqueur.
                     </p>
                 </section>
 
@@ -1051,7 +1086,7 @@ onBeforeUnmount(() => {
                     <div class="flex flex-wrap items-center gap-3">
                         <Shield class="h-7 w-7 text-rose-300" />
                         <div class="min-w-0 flex-1">
-                            <p class="font-black">{{ activation.source_team.name }} active {{ activation.definition.name }}</p>
+                            <p class="font-black">{{ teamLabel(activation.source_team) }} active {{ activation.definition.name }}</p>
                             <p class="text-sm text-violet-100/50">{{ activation.definition.description }}</p>
                         </div>
                     </div>
@@ -1071,7 +1106,7 @@ onBeforeUnmount(() => {
                                     )
                                 "
                             >
-                                {{ counter.definition.name }} · {{ game.teams.find((team) => team.id === targetId)?.name }}
+                                {{ counter.definition.name }} · {{ teamLabel(game.teams.find((team) => team.id === targetId)) }}
                             </button>
                         </template>
                         <button
@@ -1111,7 +1146,7 @@ onBeforeUnmount(() => {
                                     v-for="team in cards.targets.filter((item) => item.id !== viewer.team_id)"
                                     :key="team.id"
                                     class="flex items-center gap-2 text-sm"
-                                    ><input v-model="cardTargetTeams" type="checkbox" :value="team.id" /> {{ team.name }}</label
+                                    ><input v-model="cardTargetTeams" type="checkbox" :value="team.id" /> {{ teamLabel(team) }}</label
                                 >
                             </div>
                             <div
