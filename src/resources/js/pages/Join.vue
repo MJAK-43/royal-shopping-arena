@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import { Crown, LogIn, QrCode, RotateCcw, Search, UsersRound } from 'lucide-vue-next';
 import { ref, watch } from 'vue';
 
 type Team = { id: number; name: string; color: string; emblem: string };
@@ -22,10 +23,12 @@ const join = () => form.post(route('join.store'));
     <Head title="Rejoindre une partie" />
     <main class="royal-shell grid min-h-screen place-items-center px-5 py-10 text-white">
         <div class="w-full max-w-xl">
-            <Link :href="route('home')" class="mb-7 block text-center font-black tracking-wider text-amber-200">♛ ROYAL SHOPPING ARENA</Link>
+            <Link :href="route('home')" class="mb-7 flex items-center justify-center gap-2 text-center font-black tracking-wider text-amber-200">
+                <Crown class="h-5 w-5" /> ROYAL SHOPPING ARENA
+            </Link>
             <section class="royal-glass p-6 sm:p-9">
                 <div class="text-center">
-                    <p class="text-sm font-bold uppercase tracking-[0.2em] text-amber-300">Entrée des joueurs</p>
+                    <p class="flex items-center justify-center gap-2 text-sm font-bold uppercase tracking-[0.2em] text-amber-300"><QrCode class="h-5 w-5" /> Entrée des joueurs</p>
                     <h1 class="mt-2 text-4xl font-black">Rejoignez l’arène</h1>
                     <p class="mt-2 text-violet-100/60">Scannez le QR code de l’organisateur ou saisissez le code à six chiffres.</p>
                 </div>
@@ -42,7 +45,7 @@ const join = () => form.post(route('join.store'));
                             required
                     /></label>
                     <p v-if="code && !game" class="mt-3 text-sm text-rose-300">Aucune partie ouverte ne correspond à ce code.</p>
-                    <button type="submit" class="royal-button royal-button--gold mt-6 w-full">Continuer</button>
+                    <button type="submit" class="royal-button royal-button--gold mt-6 w-full gap-2"><Search class="h-5 w-5" /> Continuer</button>
                 </form>
                 <form v-else class="mt-8 space-y-6" @submit.prevent="join">
                     <div class="rounded-2xl border border-amber-300/20 bg-amber-300/10 p-4 text-center">
@@ -73,18 +76,17 @@ const join = () => form.post(route('join.store'));
                                 "
                                 @click="form.team_id = team.id"
                             >
-                                <span class="mb-3 block h-3 w-3 rounded-full" :style="{ backgroundColor: team.color }" /><strong>{{
-                                    team.name
-                                }}</strong>
+                                <span class="mb-3 flex items-center justify-between"><span class="block h-3 w-3 rounded-full" :style="{ backgroundColor: team.color }" /><UsersRound class="h-5 w-5 text-violet-100/40" /></span>
+                                <strong>{{ team.name }}</strong>
                             </button>
                         </div>
                         <small v-if="form.errors.team_id" class="mt-2 block text-rose-300">{{ form.errors.team_id }}</small>
                     </fieldset>
-                    <button type="submit" class="royal-button royal-button--gold w-full" :disabled="form.processing || !form.team_id">
-                        {{ form.processing ? 'Connexion…' : 'Entrer dans le lobby' }}
+                    <button type="submit" class="royal-button royal-button--gold w-full gap-2" :disabled="form.processing || !form.team_id">
+                        <LogIn class="h-5 w-5" /> {{ form.processing ? 'Connexion…' : 'Entrer dans le lobby' }}
                     </button>
-                    <button type="button" class="w-full text-sm text-violet-200/60 hover:text-white" @click="router.get(route('join.create'))">
-                        Changer de code
+                    <button type="button" class="flex w-full items-center justify-center gap-2 text-sm text-violet-200/60 hover:text-white" @click="router.get(route('join.create'))">
+                        <RotateCcw class="h-4 w-4" /> Changer de code
                     </button>
                 </form>
             </section>

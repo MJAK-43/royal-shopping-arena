@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Crown, Settings2, Sparkles } from 'lucide-vue-next';
 
 const form = useForm({
     name: 'Soirée Royale',
@@ -22,8 +23,8 @@ const submit = () => form.post(route('games.store'));
     <Head title="Créer une partie" />
     <main class="royal-shell min-h-screen px-5 py-6 text-white lg:px-8">
         <div class="mx-auto max-w-4xl">
-            <header class="mb-8 flex items-center justify-between"><Link :href="route('dashboard')" class="text-sm font-semibold text-violet-200 hover:text-white">‹ Retour aux parties</Link><span class="font-black tracking-wider text-amber-200">♛ ROYAL SHOPPING ARENA</span></header>
-            <div class="mb-8"><p class="text-sm font-bold uppercase tracking-[0.2em] text-amber-300">Nouvelle arène</p><h1 class="mt-2 text-4xl font-black sm:text-5xl">Préparez le royaume</h1><p class="mt-3 text-violet-100/65">Les paramètres seront figés au lancement de la partie.</p></div>
+            <header class="mb-8 flex items-center justify-between"><Link :href="route('dashboard')" class="text-sm font-semibold text-violet-200 hover:text-white">‹ Retour aux parties</Link><span class="flex items-center gap-2 font-black tracking-wider text-amber-200"><Crown class="h-5 w-5" /> ROYAL SHOPPING ARENA</span></header>
+            <div class="mb-8"><p class="flex items-center gap-2 text-sm font-bold uppercase tracking-[0.2em] text-amber-300"><Settings2 class="h-5 w-5" /> Nouvelle arène</p><h1 class="mt-2 text-4xl font-black sm:text-5xl">Préparez le royaume</h1><p class="mt-3 text-violet-100/65">Les paramètres seront figés au lancement de la partie.</p></div>
 
             <form class="royal-glass grid gap-6 p-6 sm:grid-cols-2 sm:p-8" @submit.prevent="submit">
                 <label class="royal-field sm:col-span-2"><span>Nom de la partie</span><input v-model="form.name" type="text" required maxlength="100" /><small v-if="form.errors.name">{{ form.errors.name }}</small></label>
@@ -39,7 +40,7 @@ const submit = () => form.post(route('games.store'));
                     <label class="royal-toggle"><input v-model="form.destiny_gift_enabled" type="checkbox" /><span><strong>Cadeau du Destin</strong><small>Votes surprises à 5 et 3 équipes</small></span></label>
                     <label class="royal-toggle"><input v-model="form.last_place_revenge_enabled" type="checkbox" /><span><strong>Revanche du Dernier</strong><small>Carte gratuite une fois par partie</small></span></label>
                 </div>
-                <div class="sm:col-span-2 flex justify-end"><button type="submit" class="royal-button royal-button--gold w-full sm:w-auto" :disabled="form.processing">{{ form.processing ? 'Ouverture…' : 'Ouvrir le lobby' }}</button></div>
+                <div class="sm:col-span-2 flex justify-end"><button type="submit" class="royal-button royal-button--gold w-full gap-2 sm:w-auto" :disabled="form.processing"><Sparkles class="h-5 w-5" /> {{ form.processing ? 'Ouverture…' : 'Ouvrir le lobby' }}</button></div>
             </form>
         </div>
     </main>

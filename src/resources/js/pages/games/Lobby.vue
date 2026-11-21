@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, router } from '@inertiajs/vue3';
+import { CheckCircle2, Crown, Download, Link as LinkIcon, Maximize2, Pause, Play, QrCode, SkipForward, XCircle } from 'lucide-vue-next';
 import QRCode from 'qrcode';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { echo } from '@/lib/echo';
@@ -107,9 +108,9 @@ onBeforeUnmount(() => {
     <main class="royal-shell min-h-screen px-5 py-6 text-white lg:px-8">
         <div class="mx-auto max-w-7xl">
             <header class="mb-8 flex flex-wrap items-center justify-between gap-4">
-                <Link :href="viewer.is_staff ? route('dashboard') : route('home')" class="font-black tracking-wider text-amber-200"
-                    >♛ ROYAL SHOPPING ARENA</Link
-                >
+                <Link :href="viewer.is_staff ? route('dashboard') : route('home')" class="flex items-center gap-2 font-black tracking-wider text-amber-200">
+                    <Crown class="h-5 w-5" /> ROYAL SHOPPING ARENA
+                </Link>
                 <span class="rounded-full border border-emerald-300/20 bg-emerald-400/10 px-4 py-2 text-sm font-semibold text-emerald-300"
                     ><span class="mr-2 inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-300" />{{
                         game.status === 'lobby'
@@ -131,7 +132,7 @@ onBeforeUnmount(() => {
                     </button>
                     <p class="mt-2 text-sm text-violet-100/55">{{ copied ? 'Code copié !' : 'Touchez le code pour le copier' }}</p>
                     <div class="mt-6 rounded-3xl border border-amber-300/20 bg-white/[0.06] p-4">
-                        <p class="font-black text-amber-200">Scannez pour rejoindre</p>
+                        <p class="flex items-center justify-center gap-2 font-black text-amber-200"><QrCode class="h-5 w-5" /> Scannez pour rejoindre</p>
                         <p class="mt-1 text-xs text-violet-100/55">Le code de la partie sera rempli automatiquement.</p>
                         <button
                             v-if="qrCode"
@@ -143,15 +144,15 @@ onBeforeUnmount(() => {
                             <img :src="qrCode" alt="QR code pour rejoindre la partie" class="w-48 rounded-xl" />
                         </button>
                         <div class="mt-4 grid grid-cols-2 gap-2 text-xs font-bold">
-                            <button type="button" class="rounded-xl bg-white/10 px-3 py-2.5 hover:bg-white/15" @click="qrOpen = true">
-                                Plein écran
+                            <button type="button" class="flex items-center justify-center gap-1.5 rounded-xl bg-white/10 px-3 py-2.5 hover:bg-white/15" @click="qrOpen = true">
+                                <Maximize2 class="h-4 w-4" /> Plein écran
                             </button>
-                            <button type="button" class="rounded-xl bg-white/10 px-3 py-2.5 hover:bg-white/15" @click="copyJoinLink">
-                                {{ copiedJoinLink ? 'Lien copié !' : 'Copier le lien' }}
+                            <button type="button" class="flex items-center justify-center gap-1.5 rounded-xl bg-white/10 px-3 py-2.5 hover:bg-white/15" @click="copyJoinLink">
+                                <LinkIcon class="h-4 w-4" /> {{ copiedJoinLink ? 'Lien copié !' : 'Copier le lien' }}
                             </button>
                         </div>
-                        <button type="button" class="mt-2 text-xs font-semibold text-violet-200/60 hover:text-white" @click="downloadQrCode">
-                            Télécharger le QR code
+                        <button type="button" class="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-violet-200/60 hover:text-white" @click="downloadQrCode">
+                            <Download class="h-4 w-4" /> Télécharger le QR code
                         </button>
                     </div>
                     <h1 class="mt-6 text-2xl font-black">{{ game.name }}</h1>
@@ -168,7 +169,7 @@ onBeforeUnmount(() => {
                         :class="me?.is_ready ? 'bg-emerald-400 text-emerald-950' : 'royal-button--gold'"
                         @click="toggleReady"
                     >
-                        {{ me?.is_ready ? '✓ Vous êtes prêt' : 'Je suis prêt' }}
+                        <CheckCircle2 class="h-5 w-5" /> {{ me?.is_ready ? 'Vous êtes prêt' : 'Je suis prêt' }}
                     </button>
                     <div v-if="game.current_phase" class="mt-6 rounded-xl border border-amber-300/20 bg-amber-300/10 p-4 text-left">
                         <p class="text-xs font-bold uppercase tracking-[0.18em] text-amber-300">Manche {{ game.current_round }}</p>
@@ -182,7 +183,7 @@ onBeforeUnmount(() => {
                             :disabled="busy || !viewer.can_start"
                             @click="control('start')"
                         >
-                            Lancer la partie
+                            <Play class="h-5 w-5" /> Lancer la partie
                         </button>
                         <button
                             v-if="game.status === 'in_progress'"
@@ -190,7 +191,7 @@ onBeforeUnmount(() => {
                             :disabled="busy"
                             @click="control('advance')"
                         >
-                            Phase suivante
+                            <SkipForward class="h-5 w-5" /> Phase suivante
                         </button>
                         <button
                             v-if="game.status === 'in_progress'"
@@ -198,7 +199,7 @@ onBeforeUnmount(() => {
                             :disabled="busy"
                             @click="control('pause')"
                         >
-                            Mettre en pause
+                            <Pause class="h-5 w-5" /> Mettre en pause
                         </button>
                         <button
                             v-if="game.status === 'paused'"
@@ -206,15 +207,15 @@ onBeforeUnmount(() => {
                             :disabled="busy"
                             @click="control('resume')"
                         >
-                            Reprendre
+                            <Play class="h-5 w-5" /> Reprendre
                         </button>
                         <button
                             v-if="!['cancelled', 'completed'].includes(game.status)"
-                            class="mt-2 text-sm font-semibold text-rose-300 disabled:opacity-40"
+                            class="mt-2 inline-flex items-center justify-center gap-2 text-sm font-semibold text-rose-300 disabled:opacity-40"
                             :disabled="busy"
                             @click="control('cancel')"
                         >
-                            Annuler la partie
+                            <XCircle class="h-4 w-4" /> Annuler la partie
                         </button>
                         <p v-if="game.status === 'lobby' && !viewer.can_start" class="text-xs text-violet-100/50">
                             Deux équipes doivent être représentées et tous les joueurs prêts.
