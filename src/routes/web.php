@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AdminGameController;
 use App\Http\Controllers\CardDefinitionController;
 use App\Http\Controllers\GameActionController;
 use App\Http\Controllers\GameControlController;
@@ -37,6 +38,7 @@ Route::post('games/{game}/ready', [ParticipantPresenceController::class, 'ready'
 Route::post('games/{game}/presence', [ParticipantPresenceController::class, 'touch'])->middleware('throttle:30,1')->name('games.presence');
 
 Route::middleware('auth')->group(function () {
+    Route::get('admin/games', [AdminGameController::class, 'index'])->name('admin.games.index');
     Route::get('admin/cards', [CardDefinitionController::class, 'index'])->name('cards.index');
     Route::patch('admin/cards/{card}', [CardDefinitionController::class, 'update'])->name('cards.update');
     Route::get('dashboard', [GameSessionController::class, 'index'])->name('dashboard');
