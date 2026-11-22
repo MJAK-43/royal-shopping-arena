@@ -23,16 +23,17 @@ type MiniGame = {
 const props = defineProps<{ mini_game: MiniGame; questions: Question[] }>();
 
 const currentIndex = ref(0);
-const answer = ref('');
+const answer = ref<string | number>('');
 const revealed = ref(false);
 const score = ref(0);
 const completed = ref(false);
 const currentQuestion = computed(() => props.questions[currentIndex.value] ?? null);
-const normalized = (value: string) => value.trim().toLocaleLowerCase('fr-FR');
+const normalized = (value: string | number) => String(value).trim().toLocaleLowerCase('fr-FR');
+const hasAnswer = computed(() => normalized(answer.value).length > 0);
 const isCorrect = computed(() => (currentQuestion.value ? normalized(answer.value) === normalized(currentQuestion.value.correct_answer) : false));
 
 const validate = () => {
-    if (!answer.value.trim() || revealed.value) return;
+    if (!hasAnswer.value || revealed.value) return;
     revealed.value = true;
     if (isCorrect.value) score.value += 1;
 };
@@ -149,7 +150,7 @@ const restart = () => {
                     </div>
 
                     <div class="mt-7 flex justify-end">
-                        <button v-if="!revealed" type="button" class="royal-button royal-button--gold" :disabled="!answer.trim()" @click="validate">
+                        <button v-if="!revealed" type="button" class="royal-button royal-button--gold" :disabled="!hasAnswer" @click="validate">
                             Valider la réponse
                         </button>
                         <button v-else type="button" class="royal-button royal-button--gold" @click="next">
