@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AdminGameController;
+use App\Http\Controllers\AdminMiniGameController;
 use App\Http\Controllers\CardDefinitionController;
 use App\Http\Controllers\GameActionController;
 use App\Http\Controllers\GameControlController;
@@ -39,6 +40,8 @@ Route::post('games/{game}/presence', [ParticipantPresenceController::class, 'tou
 
 Route::middleware('auth')->group(function () {
     Route::get('admin/games', [AdminGameController::class, 'index'])->name('admin.games.index');
+    Route::get('admin/mini-games', [AdminMiniGameController::class, 'index'])->name('admin.mini-games.index');
+    Route::get('admin/mini-games/{miniGame:slug}/test', [AdminMiniGameController::class, 'show'])->name('admin.mini-games.show');
     Route::get('admin/cards', [CardDefinitionController::class, 'index'])->name('cards.index');
     Route::patch('admin/cards/{card}', [CardDefinitionController::class, 'update'])->name('cards.update');
     Route::get('dashboard', [GameSessionController::class, 'index'])->name('dashboard');

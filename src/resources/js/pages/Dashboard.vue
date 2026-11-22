@@ -15,6 +15,8 @@ defineProps<{
                 <Link :href="route('home')" class="text-lg font-black tracking-wider text-amber-200">♛ ROYAL SHOPPING ARENA</Link>
                 <div class="flex flex-wrap gap-3">
                     <Link v-if="can_manage_cards" :href="route('admin.games.index')" class="royal-button royal-button--ghost">Tous les jeux</Link
+                    ><Link v-if="can_manage_cards" :href="route('admin.mini-games.index')" class="royal-button royal-button--ghost"
+                        >Jeux du système</Link
                     ><Link v-if="can_manage_cards" :href="route('cards.index')" class="royal-button royal-button--ghost">Catalogue des pouvoirs</Link
                     ><Link :href="route('games.create')" class="royal-button royal-button--gold">Nouvelle partie</Link
                     ><button class="royal-button royal-button--ghost" @click="router.post(route('logout'))">Déconnexion</button>

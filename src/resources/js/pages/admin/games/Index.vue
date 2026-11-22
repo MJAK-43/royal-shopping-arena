@@ -56,6 +56,7 @@ const formatDate = (date: string | null) =>
                 </Link>
                 <nav class="flex flex-wrap gap-3" aria-label="Administration">
                     <Link :href="route('dashboard')" class="royal-button royal-button--ghost">Tableau de bord</Link>
+                    <Link :href="route('admin.mini-games.index')" class="royal-button royal-button--ghost">Jeux du système</Link>
                     <Link :href="route('cards.index')" class="royal-button royal-button--ghost">Pouvoirs</Link>
                     <Link :href="route('games.create')" class="royal-button royal-button--gold">Nouvelle partie</Link>
                 </nav>

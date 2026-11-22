@@ -1,0 +1,60 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Enums\UserRole;
+use App\Models\MiniGameType;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class AdminMiniGameController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        $this->authorizeAdmin($request);
+
+        $miniGames = MiniGameType::query()
+            ->withCount([
+                'contents',
+                'contents as active_contents_count' => fn ($query) => $query->where('active', true),
+            ])
+            ->orderBy('name')
+            ->get(['id', 'slug', 'name', 'input_type', 'instructions', 'active']);
+
+        return Inertia::render('admin/mini-games/Index', [
+            'mini_games' => $miniGames,
+            'totals' => [
+                'games' => $miniGames->count(),
+                'questions' => $miniGames->sum('active_contents_count'),
+            ],
+        ]);
+    }
+
+    public function show(Request $request, MiniGameType $miniGame): Response
+    {
+        $this->authorizeAdmin($request);
+
+        $questions = $miniGame->contents()
+            ->where('active', true)
+            ->orderBy('id')
+            ->get()
+            ->map(fn ($content) => [
+                'id' => $content->id,
+                'prompt' => $content->prompt,
+                'options' => $content->options,
+                'correct_answer' => (string) ($content->correct_answer['value'] ?? ''),
+                'difficulty' => $content->difficulty,
+            ]);
+
+        return Inertia::render('admin/mini-games/Test', [
+            'mini_game' => $miniGame->only(['id', 'slug', 'name', 'input_type', 'instructions', 'active']),
+            'questions' => $questions,
+        ]);
+    }
+
+    private function authorizeAdmin(Request $request): void
+    {
+        abort_unless($request->user()?->role === UserRole::Admin, 403);
+    }
+}
