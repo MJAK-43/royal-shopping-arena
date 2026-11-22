@@ -1,10 +1,22 @@
 import { ref } from 'vue';
 
 type Cue = 'phase' | 'success' | 'warning' | 'mystery' | 'victory';
+type AudioWindow = Window & typeof globalThis & { webkitAudioContext?: typeof AudioContext };
 
-const storedSound = typeof window === 'undefined' ? true : window.localStorage.getItem('rsa-sound') !== 'off';
+const readSoundPreference = () => {
+    if (typeof window === 'undefined') return true;
+
+    try {
+        return window.localStorage.getItem('rsa-sound') !== 'off';
+    } catch {
+        return true;
+    }
+};
+
+const storedSound = readSoundPreference();
 const soundEnabled = ref(storedSound);
 let audioContext: AudioContext | null = null;
+let unlockListenersInstalled = false;
 
 const frequencies: Record<Cue, number[]> = {
     phase: [392, 523],
@@ -14,41 +26,94 @@ const frequencies: Record<Cue, number[]> = {
     victory: [392, 523, 659, 784],
 };
 
-const playTone = (frequency: number, offset: number, duration: number) => {
-    if (!audioContext) return;
-    const oscillator = audioContext.createOscillator();
-    const gain = audioContext.createGain();
+const getAudioContext = () => {
+    if (typeof window === 'undefined') return null;
+
+    const AudioContextConstructor = window.AudioContext ?? (window as AudioWindow).webkitAudioContext;
+    if (!AudioContextConstructor) return null;
+
+    if (!audioContext || audioContext.state === 'closed') {
+        audioContext = new AudioContextConstructor();
+    }
+
+    return audioContext;
+};
+
+const unlockAudio = async () => {
+    if (!soundEnabled.value) return false;
+
+    const context = getAudioContext();
+    if (!context) return false;
+
+    try {
+        if (context.state !== 'running') {
+            // Starting a silent buffer inside the user gesture also unlocks audio on iOS Safari.
+            const source = context.createBufferSource();
+            source.buffer = context.createBuffer(1, 1, 22050);
+            source.connect(context.destination);
+            source.start(0);
+            await context.resume();
+        }
+
+        return context.state === 'running';
+    } catch {
+        return false;
+    }
+};
+
+const installUnlockListeners = () => {
+    if (typeof window === 'undefined' || unlockListenersInstalled) return;
+
+    const resume = () => void unlockAudio();
+    window.addEventListener('pointerdown', resume, { passive: true });
+    window.addEventListener('keydown', resume);
+    unlockListenersInstalled = true;
+};
+
+const playTone = (context: AudioContext, frequency: number, offset: number, duration: number) => {
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
     oscillator.type = 'sine';
     oscillator.frequency.value = frequency;
-    gain.gain.setValueAtTime(0.0001, audioContext.currentTime + offset);
-    gain.gain.exponentialRampToValueAtTime(0.07, audioContext.currentTime + offset + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, audioContext.currentTime + offset + duration);
-    oscillator.connect(gain).connect(audioContext.destination);
-    oscillator.start(audioContext.currentTime + offset);
-    oscillator.stop(audioContext.currentTime + offset + duration + 0.02);
+    gain.gain.setValueAtTime(0.0001, context.currentTime + offset);
+    gain.gain.exponentialRampToValueAtTime(0.1, context.currentTime + offset + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + offset + duration);
+    oscillator.connect(gain).connect(context.destination);
+    oscillator.start(context.currentTime + offset);
+    oscillator.stop(context.currentTime + offset + duration + 0.02);
 };
 
 export function useGameExperience() {
-    const unlock = async () => {
-        if (!soundEnabled.value || typeof window === 'undefined') return;
-        audioContext ??= new AudioContext();
-        if (audioContext.state === 'suspended') await audioContext.resume();
-    };
+    installUnlockListeners();
+
+    const unlock = unlockAudio;
 
     const cue = async (name: Cue) => {
         if (!soundEnabled.value) return;
-        await unlock();
-        frequencies[name].forEach((frequency, index) => playTone(frequency, index * 0.09, name === 'victory' ? 0.36 : 0.2));
-        if ('vibrate' in navigator && ['warning', 'mystery', 'victory'].includes(name)) {
+        if (!(await unlock())) return;
+
+        const context = getAudioContext();
+        if (!context) return;
+
+        frequencies[name].forEach((frequency, index) => playTone(context, frequency, index * 0.09, name === 'victory' ? 0.36 : 0.2));
+        if (typeof navigator !== 'undefined' && 'vibrate' in navigator && ['warning', 'mystery', 'victory'].includes(name)) {
             navigator.vibrate(name === 'victory' ? [40, 60, 80] : 35);
         }
     };
 
     const toggleSound = async () => {
         soundEnabled.value = !soundEnabled.value;
-        window.localStorage.setItem('rsa-sound', soundEnabled.value ? 'on' : 'off');
+
+        try {
+            window.localStorage.setItem('rsa-sound', soundEnabled.value ? 'on' : 'off');
+        } catch {
+            // Audio remains usable when storage is unavailable (private browsing, blocked cookies).
+        }
+
         if (soundEnabled.value) {
             await cue('success');
+        } else if (audioContext?.state === 'running') {
+            await audioContext.suspend();
         }
     };
 
