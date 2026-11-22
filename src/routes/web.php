@@ -32,6 +32,7 @@ Route::post('games/{game}/cards/{activation}/react', [GameActionController::clas
 Route::post('games/{game}/cards/{activation}/resolve', [GameActionController::class, 'resolveCard'])->middleware('throttle:30,1')->name('games.cards.resolve');
 Route::post('games/{game}/surprise/vote', [GameActionController::class, 'surpriseVote'])->middleware('throttle:30,1')->name('games.surprise.vote');
 Route::post('games/{game}/surprise/open', [GameActionController::class, 'openDestinyGift'])->middleware('throttle:30,1')->name('games.surprise.open');
+Route::post('games/{game}/team', [ParticipantPresenceController::class, 'changeTeam'])->middleware('throttle:20,1')->name('games.team');
 Route::post('games/{game}/ready', [ParticipantPresenceController::class, 'ready'])->middleware('throttle:30,1')->name('games.ready');
 Route::post('games/{game}/presence', [ParticipantPresenceController::class, 'touch'])->middleware('throttle:30,1')->name('games.presence');
 

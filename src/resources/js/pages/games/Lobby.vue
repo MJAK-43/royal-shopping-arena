@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Head, Link, router } from '@inertiajs/vue3';
-import { CheckCircle2, Crown, Download, Link as LinkIcon, Maximize2, Pause, Play, QrCode, SkipForward, XCircle } from 'lucide-vue-next';
+import { ArrowLeftRight, CheckCircle2, Crown, Download, Link as LinkIcon, Maximize2, Pause, Play, QrCode, SkipForward, XCircle } from 'lucide-vue-next';
 import QRCode from 'qrcode';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { echo } from '@/lib/echo';
 
 type Participant = { id: number; nickname: string; is_captain: boolean; is_ready: boolean; last_seen_at: string | null };
@@ -28,11 +28,14 @@ const copied = ref(false);
 const copiedJoinLink = ref(false);
 const qrOpen = ref(false);
 const busy = ref(false);
+const teamError = ref('');
 const now = ref(Date.now());
 const joinUrl = computed(() => route('join.create', { code: props.game.code }));
 const me = computed(() =>
     props.game.teams.flatMap((team) => team.participants).find((participant) => participant.id === props.viewer.participant_id),
 );
+const currentTeam = computed(() => props.game.teams.find((team) => team.participants.some((participant) => participant.id === props.viewer.participant_id)));
+const selectedTeamId = ref<number | null>(currentTeam.value?.id ?? null);
 const remainingSeconds = computed(() =>
     props.game.phase_deadline_at ? Math.max(0, Math.ceil((new Date(props.game.phase_deadline_at).getTime() - now.value) / 1000)) : null,
 );
@@ -42,6 +45,20 @@ let clockTimer: ReturnType<typeof setInterval>;
 
 const refresh = () => router.reload({ only: ['game', 'viewer'] });
 const toggleReady = () => router.post(route('games.ready', { game: props.game.code }), {}, { preserveScroll: true });
+const changeTeam = () => {
+    if (!selectedTeamId.value || selectedTeamId.value === currentTeam.value?.id) return;
+    teamError.value = '';
+    busy.value = true;
+    router.post(
+        route('games.team', { game: props.game.code }),
+        { team_id: selectedTeamId.value },
+        {
+            preserveScroll: true,
+            onError: (errors) => (teamError.value = errors.team_id ?? "L'équipe n'a pas pu être modifiée."),
+            onFinish: () => (busy.value = false),
+        },
+    );
+};
 const control = (action: 'start' | 'pause' | 'resume' | 'cancel' | 'advance') => {
     busy.value = true;
     router.post(
@@ -75,6 +92,14 @@ const closeQrOnEscape = (event: KeyboardEvent) => {
     if (event.key === 'Escape') qrOpen.value = false;
 };
 const isOnline = (participant: Participant) => participant.last_seen_at && Date.now() - new Date(participant.last_seen_at).getTime() < 45000;
+
+watch(
+    () => currentTeam.value?.id,
+    (teamId) => {
+        selectedTeamId.value = teamId ?? null;
+        teamError.value = '';
+    },
+);
 
 onMounted(async () => {
     qrCode.value = await QRCode.toDataURL(joinUrl.value, {
@@ -162,6 +187,30 @@ onBeforeUnmount(() => {
                             class="h-full rounded-full bg-gradient-to-r from-violet-400 to-amber-300 transition-all"
                             :style="{ width: `${Math.min(100, (game.participant_count / game.max_participants) * 100)}%` }"
                         />
+                    </div>
+                    <div v-if="!viewer.is_staff && game.status === 'lobby'" class="mt-6 rounded-2xl border border-white/10 bg-black/15 p-4 text-left">
+                        <label for="team-choice" class="flex items-center gap-2 text-sm font-black text-amber-200">
+                            <ArrowLeftRight class="h-4 w-4" /> Changer d'équipe
+                        </label>
+                        <p class="mt-1 text-sm text-violet-100/55">Vous pouvez corriger votre choix avant le lancement.</p>
+                        <select
+                            id="team-choice"
+                            v-model.number="selectedTeamId"
+                            class="mt-3 w-full rounded-xl border border-white/10 bg-slate-950 px-4 py-3 font-bold text-white outline-none focus:border-amber-300"
+                        >
+                            <option v-for="team in game.teams" :key="team.id" :value="team.id">
+                                {{ team.name }}{{ team.id === currentTeam?.id ? ' · équipe actuelle' : '' }}
+                            </option>
+                        </select>
+                        <button
+                            type="button"
+                            class="royal-button royal-button--gold mt-3 w-full"
+                            :disabled="busy || !selectedTeamId || selectedTeamId === currentTeam?.id"
+                            @click="changeTeam"
+                        >
+                            <ArrowLeftRight class="h-4 w-4" /> Confirmer le changement
+                        </button>
+                        <p v-if="teamError" class="mt-3 text-sm font-bold text-rose-300">{{ teamError }}</p>
                     </div>
                     <button
                         v-if="!viewer.is_staff && game.status === 'lobby'"

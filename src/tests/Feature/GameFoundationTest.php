@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Enums\GameStatus;
+use App\Events\GameStateChanged;
 use App\Models\GameSession;
 use App\Models\Participant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
 class GameFoundationTest extends TestCase
@@ -112,6 +114,77 @@ class GameFoundationTest extends TestCase
         $this->withCookie('rsa_reconnect', $token)->get(route('join.create'))->assertRedirect(route('games.lobby', $game));
         $this->withCookie('rsa_reconnect', $token)->post(route('games.ready', $game))->assertRedirect();
         $this->assertTrue($participant->fresh()->is_ready);
+    }
+
+    public function test_player_can_change_team_in_lobby_and_captain_roles_are_reassigned(): void
+    {
+        Event::fake([GameStateChanged::class]);
+        $game = $this->createGame(overrides: ['team_count' => 3]);
+        [$firstTeam, $secondTeam, $emptyTeam] = $game->teams()->orderBy('id')->get()->all();
+
+        $captainToken = bin2hex(random_bytes(32));
+        $captain = $game->participants()->create([
+            'team_id' => $firstTeam->id,
+            'nickname' => 'Capitaine',
+            'session_token_hash' => hash('sha256', $captainToken),
+            'is_captain' => true,
+            'is_ready' => true,
+        ]);
+        $memberToken = bin2hex(random_bytes(32));
+        $member = $game->participants()->create([
+            'team_id' => $firstTeam->id,
+            'nickname' => 'Membre',
+            'session_token_hash' => hash('sha256', $memberToken),
+            'is_ready' => true,
+        ]);
+        $game->participants()->create([
+            'team_id' => $secondTeam->id,
+            'nickname' => 'Autre capitaine',
+            'session_token_hash' => hash('sha256', bin2hex(random_bytes(32))),
+            'is_captain' => true,
+        ]);
+
+        $this->withCookie('rsa_reconnect', $captainToken)->post(route('games.team', $game), [
+            'team_id' => $secondTeam->id,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertSame($secondTeam->id, $captain->fresh()->team_id);
+        $this->assertFalse($captain->fresh()->is_captain);
+        $this->assertFalse($captain->fresh()->is_ready);
+        $this->assertTrue($member->fresh()->is_captain);
+
+        $this->withCookie('rsa_reconnect', $memberToken)->post(route('games.team', $game), [
+            'team_id' => $emptyTeam->id,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertSame($emptyTeam->id, $member->fresh()->team_id);
+        $this->assertTrue($member->fresh()->is_captain);
+        $this->assertFalse($member->fresh()->is_ready);
+        Event::assertDispatchedTimes(GameStateChanged::class, 2);
+    }
+
+    public function test_player_cannot_change_to_a_foreign_team_or_after_game_start(): void
+    {
+        $game = $this->createGame();
+        $otherGame = $this->createGame();
+        $token = bin2hex(random_bytes(32));
+        $participant = $game->participants()->create([
+            'team_id' => $game->teams()->firstOrFail()->id,
+            'nickname' => 'Prudent',
+            'session_token_hash' => hash('sha256', $token),
+            'is_captain' => true,
+        ]);
+
+        $this->withCookie('rsa_reconnect', $token)->post(route('games.team', $game), [
+            'team_id' => $otherGame->teams()->firstOrFail()->id,
+        ])->assertSessionHasErrors('team_id');
+
+        $game->update(['status' => GameStatus::InProgress]);
+        $this->withCookie('rsa_reconnect', $token)->post(route('games.team', $game), [
+            'team_id' => $game->teams()->whereKeyNot($participant->team_id)->firstOrFail()->id,
+        ])->assertSessionHasErrors('team_id');
+
+        $this->assertSame($participant->team_id, $participant->fresh()->team_id);
     }
 
     public function test_player_cannot_join_a_team_from_another_game(): void
