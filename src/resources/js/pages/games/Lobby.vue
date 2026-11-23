@@ -4,8 +4,9 @@ import { ArrowLeftRight, CheckCircle2, Crown, Download, Link as LinkIcon, Maximi
 import QRCode from 'qrcode';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { echo } from '@/lib/echo';
+import PlayerAvatar from '@/components/PlayerAvatar.vue';
 
-type Participant = { id: number; nickname: string; is_captain: boolean; is_ready: boolean; last_seen_at: string | null };
+type Participant = { id: number; nickname: string; avatar: string; is_captain: boolean; is_ready: boolean; last_seen_at: string | null };
 type Team = { id: number; name: string; color: string; emblem: string; participants: Participant[] };
 const props = defineProps<{
     game: {
@@ -305,10 +306,9 @@ onBeforeUnmount(() => {
                                     class="flex items-center justify-between rounded-xl border border-white/5 bg-white/[0.04] p-3"
                                 >
                                     <div class="flex items-center gap-3">
-                                        <span class="relative grid h-9 w-9 place-items-center rounded-full bg-white/10 font-bold"
-                                            >{{ participant.nickname.slice(0, 1).toUpperCase()
-                                            }}<i
-                                                class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#170825]"
+                                        <span class="relative"
+                                            ><PlayerAvatar :avatar="participant.avatar" size="sm" /><i
+                                                class="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#170825]"
                                                 :class="isOnline(participant) ? 'bg-emerald-400' : 'bg-slate-500'" /></span
                                         ><span
                                             ><strong class="block">{{ participant.nickname }}</strong

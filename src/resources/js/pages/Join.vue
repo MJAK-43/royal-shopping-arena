@@ -2,11 +2,13 @@
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { Crown, LogIn, QrCode, RotateCcw, Search, UsersRound } from 'lucide-vue-next';
 import { ref, watch } from 'vue';
+import PlayerAvatar from '@/components/PlayerAvatar.vue';
 
 type Team = { id: number; name: string; color: string; emblem: string };
 const props = defineProps<{ code: string; game: null | { name: string; code: string; teams: Team[] } }>();
 const searchCode = ref(props.code);
-const form = useForm({ code: props.code, nickname: '', team_id: null as number | null });
+const avatarChoices = ['crown-fox', 'royal-lion', 'star-panda', 'magic-cat', 'cosmic-wolf', 'gold-owl', 'neon-bunny', 'brave-bear', 'ruby-dragon', 'moon-koala', 'spark-tiger', 'velvet-deer'];
+const form = useForm({ code: props.code, nickname: '', avatar: 'crown-fox', team_id: null as number | null });
 
 watch(
     () => props.code,
@@ -63,6 +65,15 @@ const join = () => form.post(route('join.store'));
                             required
                         /><small v-if="form.errors.nickname">{{ form.errors.nickname }}</small></label
                     >
+                    <fieldset>
+                        <legend class="mb-3 text-sm font-bold text-violet-100">Choisissez votre avatar</legend>
+                        <div class="grid grid-cols-6 gap-2 sm:gap-3">
+                            <button v-for="avatar in avatarChoices" :key="avatar" type="button" class="rounded-2xl p-1.5 transition hover:-translate-y-1 hover:bg-white/10" :class="form.avatar === avatar ? 'bg-amber-300/15' : 'bg-white/[0.03]'" @click="form.avatar = avatar">
+                                <PlayerAvatar :avatar="avatar" size="sm" :selected="form.avatar === avatar" />
+                            </button>
+                        </div>
+                        <small v-if="form.errors.avatar" class="mt-2 block text-rose-300">{{ form.errors.avatar }}</small>
+                    </fieldset>
                     <fieldset>
                         <legend class="mb-3 text-sm font-bold text-violet-100">Choisissez votre équipe</legend>
                         <div class="grid grid-cols-2 gap-3">

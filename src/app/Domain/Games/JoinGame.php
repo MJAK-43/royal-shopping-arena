@@ -43,6 +43,7 @@ final class JoinGame
             $participant = $lockedGame->participants()->create([
                 'team_id' => $team->id,
                 'nickname' => $data['nickname'],
+                'avatar' => $data['avatar'],
                 'session_token_hash' => hash('sha256', $plainToken),
                 'is_captain' => ! $team->participants()->exists(),
                 'last_seen_at' => now(),

@@ -12,22 +12,76 @@ class MiniGameCatalogSeeder extends Seeder
     public function run(): void
     {
         $types = [
-            ['slug' => 'general_knowledge', 'name' => 'Culture générale', 'input_type' => 'choice', 'instructions' => 'Choisissez la bonne réponse.'],
-            ['slug' => 'visual_memory', 'name' => 'Mémoire visuelle', 'input_type' => 'choice', 'instructions' => 'Mémorisez les éléments puis répondez.'],
-            ['slug' => 'fair_price', 'name' => 'Le Juste Prix', 'input_type' => 'number', 'instructions' => 'Estimez le prix au plus juste.'],
-            ['slug' => 'reflex', 'name' => 'Réflexes', 'input_type' => 'choice', 'instructions' => 'Répondez rapidement au signal correct.'],
-            ['slug' => 'observation', 'name' => 'Observation', 'input_type' => 'choice', 'instructions' => 'Repérez le détail exact.'],
-            ['slug' => 'logic', 'name' => 'Logique', 'input_type' => 'choice', 'instructions' => 'Déduisez la solution.'],
-            ['slug' => 'ranking', 'name' => 'Classement', 'input_type' => 'choice', 'instructions' => 'Choisissez le bon ordre.'],
-            ['slug' => 'mystery_word', 'name' => 'Mot mystère', 'input_type' => 'text', 'instructions' => 'Retrouvez le mot à partir des indices.'],
-            ['slug' => 'sequence', 'name' => 'Suite logique', 'input_type' => 'text', 'instructions' => 'Complétez la suite.'],
-            ['slug' => 'secret_codes', 'name' => 'Codes secrets', 'input_type' => 'text', 'instructions' => 'Décodez le message.'],
-            ['slug' => 'estimation', 'name' => 'Estimation', 'input_type' => 'number', 'instructions' => 'Donnez la valeur exacte ou la plus proche.'],
-            ['slug' => 'deduction', 'name' => 'Déduction', 'input_type' => 'choice', 'instructions' => 'Croisez les indices pour conclure.'],
+            ['general_knowledge', 'Culture générale', 'choice', 'choice-grid', 'both', 'Choisissez la bonne réponse avant la fin du chrono.', '/images/games/mall.webp'],
+            ['visual_memory', 'Mémoire Flash', 'choice', 'memory-flash', 'both', 'Observez la scène, mémorisez les éléments puis retrouvez celui demandé.', '/images/games/camera.webp'],
+            ['fair_price', 'Le Juste Prix', 'number', 'price-slider', 'inauguration', 'Estimez le prix du produit avec le curseur. La valeur exacte rapporte les points.', '/images/games/sneaker.webp'],
+            ['reflex', 'Réflexes Royaux', 'choice', 'speed-tap', 'both', 'Attendez le signal puis touchez la cible correcte le plus vite possible.', '/images/games/headphones.webp'],
+            ['observation', 'Œil de Lynx', 'choice', 'photo-observation', 'both', 'Inspectez la photo et repérez le détail demandé.', '/images/games/mall.webp'],
+            ['logic', 'Logique Express', 'choice', 'logic-board', 'both', 'Résolvez le casse-tête en croisant les indices.', '/images/games/chair.webp'],
+            ['ranking', 'Ordre Royal', 'choice', 'order-board', 'inauguration', 'Reconstituez le bon ordre du premier au dernier.', '/images/games/watch.webp'],
+            ['mystery_word', 'Mot Mystère', 'text', 'word-reveal', 'inauguration', 'Retrouvez le mot caché grâce aux indices révélés.', '/images/games/camera.webp'],
+            ['sequence', 'Suite Éclair', 'text', 'sequence-board', 'both', 'Trouvez l’élément qui complète la suite visuelle ou numérique.', '/images/games/watch.webp'],
+            ['secret_codes', 'Coffre Secret', 'text', 'code-pad', 'both', 'Décodez les indices puis saisissez le code sur le pavé sécurisé.', '/images/games/camera.webp'],
+            ['estimation', 'Estimation Extrême', 'number', 'range-slider', 'inauguration', 'Placez le curseur au plus proche de la valeur réelle.', '/images/games/chair.webp'],
+            ['deduction', 'Enquête Royale', 'choice', 'clue-board', 'both', 'Croisez les cartes-indices pour identifier l’unique conclusion possible.', '/images/games/mall.webp'],
+            ['memory_pairs', 'Paires Mystères', 'choice', 'memory-pairs', 'special', 'Retournez les cartes et reformez toutes les paires avec le moins de coups possible.', '/images/games/camera.webp'],
+            ['image_puzzle', 'Puzzle Photo', 'choice', 'image-puzzle', 'special', 'Recomposez une photographie réelle en replaçant ses fragments.', '/images/games/mall.webp'],
+            ['color_rush', 'Ruée des Couleurs', 'choice', 'color-rush', 'special', 'Touchez la couleur demandée sans vous laisser tromper par le texte.', '/images/games/headphones.webp'],
+            ['click_race', 'Course au Clic', 'choice', 'target-rush', 'special', 'Capturez les cibles qui apparaissent avant vos adversaires.', '/images/games/sneaker.webp'],
+            ['store_capture', 'Conquête des Boutiques', 'choice', 'map-capture', 'special', 'Contrôlez une carte du centre commercial et sécurisez les zones stratégiques.', '/images/games/mall.webp'],
+            ['cooperative_signal', 'Signal Coopératif', 'choice', 'team-signal', 'special', 'Chaque joueur détient une information différente : coordonnez-vous pour trouver le signal.', '/images/games/mall.webp'],
+            ['interactive_auction', 'Enchère Interactive', 'number', 'live-auction', 'special', 'Gérez un budget limité et remportez les lots les plus rentables.', '/images/games/watch.webp'],
+            ['negotiation_market', 'Marché des Alliances', 'choice', 'negotiation', 'special', 'Échangez des ressources temporaires et négociez avant la fermeture du marché.', '/images/games/mall.webp'],
+            ['draw_mime', 'Dessine ou Mime', 'text', 'host-performance', 'special', 'Faites deviner le mot sans le prononcer ; l’organisateur valide la performance.', '/images/games/chair.webp'],
+            ['wheel_fortune', 'Roue du Destin', 'choice', 'fortune-wheel', 'special', 'Faites tourner la roue et relevez le défi surprise indiqué.', '/images/games/mall.webp'],
         ];
 
-        foreach ($types as $type) {
-            MiniGameType::query()->updateOrCreate(['slug' => $type['slug']], $type + ['active' => true]);
+        foreach ($types as [$slug, $name, $inputType, $mechanic, $scope, $instructions, $cover]) {
+            MiniGameType::query()->updateOrCreate(['slug' => $slug], [
+                'name' => $name, 'input_type' => $inputType, 'mechanic' => $mechanic,
+                'gameplay_scope' => $scope, 'instructions' => $instructions,
+                'cover_image' => $cover, 'active' => true,
+            ]);
+        }
+
+        $products = ['baskets', 'appareil photo', 'fauteuil', 'écouteurs', 'sac', 'enceinte', 'console'];
+        $prices = [95, 249, 180, 59, 135, 89, 499];
+        $words = ['montre', 'sac', 'carte', 'couronne', 'vitrine', 'vendeur', 'remise'];
+        for ($i = 0; $i < 7; $i++) {
+            $n = $i + 4;
+            $this->content('visual_memory', "memory-{$n}", "Mémorisez : {$n} · ".($n + 3)." · {$n} · ".($n + 8).'. Quel nombre est répété ?', [(string) $n, (string) ($n + 3), (string) ($n + 8), (string) ($n + 1)], (string) $n);
+            $this->content('fair_price', "price-{$n}", "Estimez le prix affiché de ce produit ({$products[$i]}) : {$prices[$i]} €.", null, (string) $prices[$i]);
+            $target = (string) (20 + $i * 2);
+            $this->content('reflex', "reflex-{$n}", 'Touchez immédiatement le seul nombre pair.', [(string) (11 + $i * 2), (string) (15 + $i * 2), $target, (string) (19 + $i * 2)], $target);
+            $this->content('observation', "observe-{$n}", 'Quel code est différent ?', ["A{$n}B", "A{$n}B", "A{$n}D", "A{$n}B"], "A{$n}D");
+            $base = $i + 2;
+            $logicAnswer = (string) ($base * 8);
+            $this->content('logic', "logic-{$n}", "Quel nombre complète la suite : {$base}, ".($base * 2).', '.($base * 4).', … ?', [$logicAnswer, (string) ($base * 6), (string) ($base * 7), (string) ($base * 9)], $logicAnswer);
+            $this->content('ranking', "rank-{$n}", 'Quel ordre numérique est croissant ?', ["{$n}, ".($n + 5).', '.($n + 12), ($n + 12).", {$n}, ".($n + 5), ($n + 5).", {$n}, ".($n + 12), "{$n}, ".($n + 12).', '.($n + 5)], "{$n}, ".($n + 5).', '.($n + 12));
+            $this->content('mystery_word', "word-{$n}", 'Retrouvez ce mot du commerce : '.mb_strtoupper(mb_substr($words[$i], 0, 1)).str_repeat(' •', mb_strlen($words[$i]) - 1), null, $words[$i]);
+            $step = $i + 2;
+            $sequenceAnswer = (string) ($step * 3);
+            $this->content('sequence', "sequence-{$n}", "Complétez : 0, {$step}, ".($step * 2).', …', null, $sequenceAnswer);
+            $codeAnswer = (string) (($i + 7) * 4);
+            $this->content('secret_codes', "code-{$n}", 'Le code est '.($i + 7).' multiplié par 4.', null, $codeAnswer);
+            $estimateAnswer = (string) (($i + 2) * 60);
+            $this->content('estimation', "estimate-{$n}", 'Combien de minutes dans '.($i + 2).' heure(s) ?', null, $estimateAnswer);
+            $this->content('deduction', "deduce-{$n}", 'Le produit A coûte '.(20 + $i * 5).' € et coûte moins que le produit B. Lequel est le plus cher ?', ['B', 'A', 'Même prix', 'Impossible'], 'B');
+        }
+
+        foreach ([
+            'memory_pairs' => ['Trouvez la carte jumelle de la couronne.', ['♕', '★', '◆', '●'], '♕'],
+            'image_puzzle' => ['Quel fragment complète la photographie ?', ['Fragment A', 'Fragment B', 'Fragment C', 'Fragment D'], 'Fragment B'],
+            'color_rush' => ['Touchez BLEU, quelle que soit la couleur du mot.', ['BLEU', 'ROUGE', 'VERT', 'OR'], 'BLEU'],
+            'click_race' => ['Capturez la cible royale.', ['♕', '●', '■', '▲'], '♕'],
+            'store_capture' => ['Quelle zone sécurise deux boutiques adjacentes ?', ['Centre', 'Nord', 'Sud', 'Entrée'], 'Centre'],
+            'cooperative_signal' => ['Combinez les indices de votre équipe : OR + 2.', ['OR2', '2OR', 'OR', '22'], 'OR2'],
+            'interactive_auction' => ['Quel montant engagez-vous sur le lot premium ?', null, '300'],
+            'negotiation_market' => ['Quel accord protège les deux équipes ?', ['Échange équilibré', 'Tout garder', 'Abandon', 'Refus'], 'Échange équilibré'],
+            'draw_mime' => ['Faites deviner : centre commercial.', null, 'centre commercial'],
+            'wheel_fortune' => ['La roue indique Défi Or : choisissez la couronne.', ['♕', '●', '■', '▲'], '♕'],
+        ] as $slug => [$prompt, $options, $correct]) {
+            $this->content($slug, "{$slug}-demo", $prompt, $options, $correct);
         }
 
         foreach ([
@@ -114,7 +168,9 @@ class MiniGameCatalogSeeder extends Seeder
             'prompt' => $prompt,
             'options' => $options,
             'correct_answer' => ['value' => $correct],
-            'metadata' => null,
+            'metadata' => in_array($typeSlug, ['visual_memory', 'fair_price', 'observation', 'image_puzzle', 'store_capture'], true)
+                ? ['image' => $type->cover_image]
+                : null,
             'difficulty' => 1,
             'active' => true,
         ]);

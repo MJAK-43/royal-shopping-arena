@@ -22,6 +22,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useGameExperience } from '@/composables/useGameExperience';
 import { echo } from '@/lib/echo';
+import MiniGameInteraction from '@/components/MiniGameInteraction.vue';
 
 type Team = {
     id: number;
@@ -36,15 +37,18 @@ type Team = {
 type MallStore = { id: number; name: string; category: string; owner: { id: number; name: string; color: string } | null };
 type MiniGame = {
     id: number;
-    type: { slug: string; name: string; input_type: 'choice' | 'number' | 'text'; instructions: string };
+    status: 'briefing' | 'active' | 'completed';
+    type: { slug: string; name: string; input_type: 'choice' | 'number' | 'text'; mechanic: string; instructions: string; cover_image: string | null };
     position: number;
     question_count: number;
-    question: { id: number; prompt: string; options: string[] | null } | null;
+    question: { id: number; prompt: string; options: string[] | null; metadata?: { image?: string; min?: number; max?: number } | null } | null;
     answer_count: number;
     participant_count: number;
     has_answered: boolean;
+    ready_count: number;
+    is_ready: boolean;
 };
-type Ranking = { id: number; team_id: number; score: number; correct_answers: number; team: Team };
+type Ranking = { id: number; team_id: number; score: number; correct_answers: number; response_time_ms: number; team: Team };
 type PhaseData = {
     bid_count?: number;
     eligible_team_count?: number;
@@ -62,6 +66,7 @@ type PhaseData = {
     distribution?: {
         id: number;
         status: string;
+        type: { slug: string; name: string; input_type: 'choice' | 'number' | 'text'; mechanic: string; instructions: string; cover_image: string | null } | null;
         winner: Team;
         immune_store_id: number | null;
         can_distribute: boolean;
@@ -83,6 +88,8 @@ type PhaseData = {
         loser: Team | null;
         first_score: number;
         second_score: number;
+        first_response_time_ms: number;
+        second_response_time_ms: number;
         position: number;
         question_count: number;
         question: { id: number; prompt: string; options: string[] | null } | null;
@@ -236,6 +243,20 @@ const submitAnswer = () => {
             onError: (errors) => (actionError.value = errors.answer ?? "La réponse n'a pas pu être validée. Réessayez."),
             onFinish: () => (busy.value = false),
         },
+    );
+};
+
+const toggleMiniGameReady = () => {
+    busy.value = true;
+    router.post(route('games.mini-game.ready', { game: props.game.code }), {}, { preserveScroll: true, onFinish: () => (busy.value = false) });
+};
+
+const launchMiniGame = () => {
+    busy.value = true;
+    router.post(
+        route('games.mini-game.launch', { game: props.game.code }),
+        { expected_version: props.game.state_version, idempotency_key: key() },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
     );
 };
 
@@ -667,6 +688,14 @@ onBeforeUnmount(() => {
                     class="mt-5 grid gap-5 lg:grid-cols-[1fr_300px]"
                 >
                     <article class="royal-glass p-6 sm:p-8">
+                        <div v-if="phase_data.liquidation.type" class="mb-6 overflow-hidden rounded-2xl border border-rose-300/20 bg-rose-300/[0.07]">
+                            <img v-if="phase_data.liquidation.type.cover_image" :src="phase_data.liquidation.type.cover_image" :alt="phase_data.liquidation.type.name" class="h-28 w-full object-cover opacity-60" />
+                            <div class="p-4">
+                                <p class="text-xs font-black uppercase tracking-widest text-rose-300">Épreuve de liquidation</p>
+                                <h3 class="mt-1 text-xl font-black">{{ phase_data.liquidation.type.name }}</h3>
+                                <p class="mt-1 text-sm text-violet-100/60">{{ phase_data.liquidation.type.instructions }}</p>
+                            </div>
+                        </div>
                         <div class="flex items-start justify-between gap-4">
                             <div>
                                 <p class="text-sm font-bold text-amber-300">{{ phase_data.mini_game.type.name }}</p>
@@ -676,34 +705,40 @@ onBeforeUnmount(() => {
                                 >{{ phase_data.mini_game.position }}/{{ phase_data.mini_game.question_count }}</span
                             >
                         </div>
-                        <div class="mt-5 h-2 overflow-hidden rounded-full bg-white/10">
-                            <div class="h-full rounded-full bg-gradient-to-r from-violet-400 to-amber-300" :style="{ width: `${progress}%` }" />
-                        </div>
-                        <h2 class="mt-8 text-2xl font-black leading-tight sm:text-4xl">{{ phase_data.mini_game.question?.prompt }}</h2>
-
-                        <div v-if="!viewer.is_staff && !phase_data.mini_game.has_answered" class="mt-7">
-                            <div v-if="phase_data.mini_game.question?.options" class="grid gap-3 sm:grid-cols-2">
-                                <button
-                                    v-for="(option, optionIndex) in phase_data.mini_game.question.options"
-                                    :key="optionIndex"
-                                    class="rounded-2xl border p-4 text-left font-bold transition"
-                                    :class="
-                                        answer === option
-                                            ? 'border-amber-300 bg-amber-300/15 text-amber-100'
-                                            : 'border-white/10 bg-white/5 hover:border-violet-300/40'
-                                    "
-                                    @click="answer = option"
-                                >
-                                    {{ option }}
+                        <div v-if="phase_data.mini_game.status === 'briefing'" class="relative mt-7 overflow-hidden rounded-3xl border border-amber-300/20 bg-gradient-to-br from-violet-500/20 to-amber-300/10 p-6 sm:p-8">
+                            <img v-if="phase_data.mini_game.type.cover_image" :src="phase_data.mini_game.type.cover_image" :alt="phase_data.mini_game.type.name" class="absolute inset-0 h-full w-full object-cover opacity-15" />
+                            <div class="relative">
+                                <p class="text-sm font-black uppercase tracking-[0.2em] text-amber-300">Briefing de l'épreuve</p>
+                                <h2 class="mt-2 text-3xl font-black sm:text-5xl">{{ phase_data.mini_game.type.name }}</h2>
+                                <p class="mt-4 max-w-2xl text-lg leading-relaxed text-violet-50/80">{{ phase_data.mini_game.type.instructions }}</p>
+                                <div class="mt-6 grid gap-3 sm:grid-cols-3">
+                                    <div class="rounded-2xl bg-black/20 p-4"><strong class="text-amber-200">Objectif</strong><p class="mt-1 text-sm text-violet-100/65">Cumuler le plus de bonnes réponses.</p></div>
+                                    <div class="rounded-2xl bg-black/20 p-4"><strong class="text-cyan-200">Temps</strong><p class="mt-1 text-sm text-violet-100/65">Chaque défi possède son propre chrono.</p></div>
+                                    <div class="rounded-2xl bg-black/20 p-4"><strong class="text-fuchsia-200">Départage</strong><p class="mt-1 text-sm text-violet-100/65">Score, puis rapidité médiane de l'équipe.</p></div>
+                                </div>
+                                <button v-if="!viewer.is_staff" class="royal-button mt-6 w-full sm:w-auto" :class="phase_data.mini_game.is_ready ? 'bg-emerald-400 text-emerald-950' : 'royal-button--gold'" :disabled="busy" @click="toggleMiniGameReady">
+                                    {{ phase_data.mini_game.is_ready ? '✓ Je suis prêt' : 'Je suis prêt' }}
+                                </button>
+                                <button v-if="viewer.is_staff" class="royal-button royal-button--gold mt-6 w-full sm:w-auto" :disabled="busy" @click="launchMiniGame">
+                                    <Play class="h-5 w-5" /> Lancer maintenant
                                 </button>
                             </div>
-                            <input
-                                v-else
+                        </div>
+                        <div v-if="phase_data.mini_game.status === 'active'" class="mt-5 h-2 overflow-hidden rounded-full bg-white/10">
+                            <div class="h-full rounded-full bg-gradient-to-r from-violet-400 to-amber-300" :style="{ width: `${progress}%` }" />
+                        </div>
+                        <h2 v-if="phase_data.mini_game.status === 'active'" class="mt-8 text-2xl font-black leading-tight sm:text-4xl">{{ phase_data.mini_game.question?.prompt }}</h2>
+
+                        <div v-if="phase_data.mini_game.status === 'active' && !viewer.is_staff && !phase_data.mini_game.has_answered" class="mt-7">
+                            <MiniGameInteraction
+                                v-if="phase_data.mini_game.question"
                                 v-model="answer"
-                                :type="phase_data.mini_game.type.input_type === 'number' ? 'number' : 'text'"
-                                class="w-full rounded-2xl border border-white/10 bg-black/20 px-5 py-4 text-xl font-bold outline-none focus:border-amber-300"
-                                placeholder="Votre réponse"
-                                @keyup.enter="submitAnswer"
+                                :mechanic="phase_data.mini_game.type.mechanic"
+                                :input-type="phase_data.mini_game.type.input_type"
+                                :question="phase_data.mini_game.question"
+                                :cover-image="phase_data.mini_game.type.cover_image"
+                                :disabled="busy || questionExpired"
+                                @submit="submitAnswer"
                             />
                             <button
                                 class="royal-button royal-button--gold mt-5 w-full sm:w-auto"
@@ -717,20 +752,20 @@ onBeforeUnmount(() => {
                             </p>
                         </div>
                         <div
-                            v-else-if="phase_data.mini_game.has_answered"
+                            v-else-if="phase_data.mini_game.status === 'active' && phase_data.mini_game.has_answered"
                             class="mt-7 flex items-center gap-3 rounded-2xl border border-emerald-300/20 bg-emerald-300/10 p-5 text-emerald-200"
                         >
                             <LockKeyhole class="h-6 w-6" /><strong>Réponse enregistrée. En attente des autres joueurs.</strong>
                         </div>
                     </article>
                     <aside class="royal-glass p-6">
-                        <p class="text-sm font-bold uppercase tracking-[0.18em] text-violet-200/60">Réponses reçues</p>
+                        <p class="text-sm font-bold uppercase tracking-[0.18em] text-violet-200/60">{{ phase_data.mini_game.status === 'briefing' ? 'Joueurs prêts' : 'Réponses reçues' }}</p>
                         <p class="mt-3 text-4xl font-black">
-                            {{ phase_data.mini_game.answer_count }}
+                            {{ phase_data.mini_game.status === 'briefing' ? phase_data.mini_game.ready_count : phase_data.mini_game.answer_count }}
                             <span class="text-lg text-violet-100/40">/ {{ phase_data.mini_game.participant_count }}</span>
                         </p>
                         <p class="mt-4 text-sm text-violet-100/50">
-                            La majorité décide pour l’équipe. En cas d’égalité, la réponse du capitaine tranche.
+                            {{ phase_data.mini_game.status === 'briefing' ? "L'organisateur peut lancer l'épreuve même si tout le monde n'est pas prêt." : "La majorité décide pour l'équipe. En cas d'égalité, la réponse du capitaine tranche." }}
                         </p>
                     </aside>
                 </section>
@@ -749,7 +784,7 @@ onBeforeUnmount(() => {
                             <strong class="flex-1">{{ teamLabel(entry.team) }}</strong>
                             <span class="text-right"
                                 ><b class="text-xl text-amber-200">{{ entry.score }}</b
-                                ><small class="ml-1 text-violet-100/40">pts</small></span
+                                ><small class="ml-1 text-violet-100/40">pts · {{ (entry.response_time_ms / 1000).toFixed(1) }} s</small></span
                             >
                         </div>
                     </div>
@@ -1020,23 +1055,15 @@ onBeforeUnmount(() => {
                         </div>
                         <h2 class="mt-8 text-2xl font-black leading-tight sm:text-4xl">{{ phase_data.liquidation.question?.prompt }}</h2>
                         <div v-if="phase_data.liquidation.is_duelist && !phase_data.liquidation.has_answered" class="mt-7">
-                            <div v-if="phase_data.liquidation.question?.options" class="grid gap-3 sm:grid-cols-2">
-                                <button
-                                    v-for="option in phase_data.liquidation.question.options"
-                                    :key="option"
-                                    class="rounded-2xl border p-4 text-left font-bold"
-                                    :class="answer === option ? 'border-rose-300 bg-rose-300/10' : 'border-white/10 bg-white/5'"
-                                    @click="answer = option"
-                                >
-                                    {{ option }}
-                                </button>
-                            </div>
-                            <input
-                                v-else
+                            <MiniGameInteraction
+                                v-if="phase_data.liquidation.question"
                                 v-model="answer"
-                                class="w-full rounded-2xl border border-white/10 bg-black/20 px-5 py-4 text-xl font-bold"
-                                placeholder="Votre réponse"
-                                @keyup.enter="submitLiquidationAnswer"
+                                :mechanic="phase_data.liquidation.type?.mechanic ?? 'choice-grid'"
+                                :input-type="phase_data.liquidation.type?.input_type ?? (phase_data.liquidation.question.options ? 'choice' : 'text')"
+                                :question="phase_data.liquidation.question"
+                                :cover-image="phase_data.liquidation.type?.cover_image"
+                                :disabled="busy || questionExpired"
+                                @submit="submitLiquidationAnswer"
                             />
                             <button class="royal-button royal-button--gold mt-5" :disabled="busy || answer === '' || questionExpired" @click="submitLiquidationAnswer">
                                 Verrouiller ma réponse
@@ -1061,6 +1088,7 @@ onBeforeUnmount(() => {
                         <p class="mt-5 text-sm text-violet-100/50">
                             {{ phase_data.liquidation.answer_count }} / {{ phase_data.liquidation.participant_count }} réponses
                         </p>
+                        <p class="mt-2 text-xs text-violet-100/40">Départage temps : {{ (phase_data.liquidation.first_response_time_ms / 1000).toFixed(1) }} s · {{ (phase_data.liquidation.second_response_time_ms / 1000).toFixed(1) }} s</p>
                     </aside>
                 </section>
 

@@ -75,6 +75,7 @@ class GameFoundationTest extends TestCase
         $response = $this->post(route('join.store'), [
             'code' => $game->code,
             'nickname' => 'Nova',
+            'avatar' => 'ruby-dragon',
             'team_id' => $team->id,
         ]);
 
@@ -82,6 +83,7 @@ class GameFoundationTest extends TestCase
         $response->assertCookie('rsa_reconnect');
         $participant = Participant::query()->firstOrFail();
         $this->assertTrue($participant->is_captain);
+        $this->assertSame('ruby-dragon', $participant->avatar);
         $this->assertSame(64, strlen($participant->session_token_hash));
         $this->assertNotSame($participant->session_token_hash, $response->getCookie('rsa_reconnect')?->getValue());
     }

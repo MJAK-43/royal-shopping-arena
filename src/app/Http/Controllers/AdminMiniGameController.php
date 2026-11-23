@@ -20,7 +20,7 @@ class AdminMiniGameController extends Controller
                 'contents as active_contents_count' => fn ($query) => $query->where('active', true),
             ])
             ->orderBy('name')
-            ->get(['id', 'slug', 'name', 'input_type', 'instructions', 'active']);
+            ->get(['id', 'slug', 'name', 'input_type', 'mechanic', 'gameplay_scope', 'instructions', 'cover_image', 'active']);
 
         return Inertia::render('admin/mini-games/Index', [
             'mini_games' => $miniGames,
@@ -45,10 +45,11 @@ class AdminMiniGameController extends Controller
                 'options' => $content->options,
                 'correct_answer' => (string) ($content->correct_answer['value'] ?? ''),
                 'difficulty' => $content->difficulty,
+                'metadata' => $content->metadata,
             ]);
 
         return Inertia::render('admin/mini-games/Test', [
-            'mini_game' => $miniGame->only(['id', 'slug', 'name', 'input_type', 'instructions', 'active']),
+            'mini_game' => $miniGame->only(['id', 'slug', 'name', 'input_type', 'mechanic', 'gameplay_scope', 'instructions', 'cover_image', 'active']),
             'questions' => $questions,
         ]);
     }

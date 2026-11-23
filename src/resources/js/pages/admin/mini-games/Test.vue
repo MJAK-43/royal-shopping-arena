@@ -2,6 +2,7 @@
 import { Head, Link } from '@inertiajs/vue3';
 import { CheckCircle2, ChevronRight, Crown, RotateCcw, Sparkles, XCircle } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
+import MiniGameInteraction from '@/components/MiniGameInteraction.vue';
 
 type Question = {
     id: number;
@@ -9,6 +10,7 @@ type Question = {
     options: string[] | null;
     correct_answer: string;
     difficulty: number;
+    metadata: { image?: string; min?: number; max?: number } | null;
 };
 
 type MiniGame = {
@@ -16,6 +18,9 @@ type MiniGame = {
     slug: string;
     name: string;
     input_type: 'choice' | 'text' | 'number';
+    mechanic: string;
+    gameplay_scope: 'inauguration' | 'liquidation' | 'both' | 'special';
+    cover_image: string | null;
     instructions: string;
     active: boolean;
 };
@@ -101,38 +106,17 @@ const restart = () => {
                 <div class="p-6 sm:p-8">
                     <h2 class="text-2xl font-black leading-snug sm:text-3xl">{{ currentQuestion.prompt }}</h2>
 
-                    <div v-if="currentQuestion.options?.length" class="mt-7 grid gap-3 sm:grid-cols-2">
-                        <button
-                            v-for="option in currentQuestion.options"
-                            :key="option"
-                            type="button"
-                            class="rounded-2xl border p-4 text-left font-bold transition"
-                            :class="[
-                                answer === option
-                                    ? 'border-amber-300 bg-amber-300/15 text-amber-100'
-                                    : 'border-white/10 bg-white/5 hover:border-violet-300/40',
-                                revealed && normalized(option) === normalized(currentQuestion.correct_answer)
-                                    ? '!border-emerald-300 !bg-emerald-400/15 !text-emerald-200'
-                                    : '',
-                                revealed && answer === option && !isCorrect ? '!border-rose-300 !bg-rose-400/15 !text-rose-200' : '',
-                            ]"
-                            :disabled="revealed"
-                            @click="answer = option"
-                        >
-                            {{ option }}
-                        </button>
-                    </div>
-
-                    <label v-else class="royal-field mt-7">
-                        <span>Votre réponse</span>
-                        <input
+                    <div class="mt-7">
+                        <MiniGameInteraction
                             v-model="answer"
-                            :type="mini_game.input_type === 'number' ? 'number' : 'text'"
+                            :mechanic="mini_game.mechanic"
+                            :input-type="mini_game.input_type"
+                            :question="currentQuestion"
+                            :cover-image="mini_game.cover_image"
                             :disabled="revealed"
-                            autocomplete="off"
-                            @keyup.enter="validate"
+                            @submit="validate"
                         />
-                    </label>
+                    </div>
 
                     <div
                         v-if="revealed"

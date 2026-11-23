@@ -36,9 +36,13 @@ final class StartGame
             if ($game->status !== GameStatus::Lobby) {
                 throw ValidationException::withMessages(['game' => 'Cette partie ne peut plus être lancée.']);
             }
-            $initialType = MiniGameType::query()->where('slug', 'general_knowledge')->where('active', true)->first();
-            if (! $initialType || $initialType->contents()->where('active', true)->count() < 10 || AuctionAdvantage::query()->where('active', true)->doesntExist()) {
-                throw ValidationException::withMessages(['game' => 'Le catalogue Phase 3 doit être initialisé avant le lancement.']);
+            $eligibleTypeCount = MiniGameType::query()
+                ->where('active', true)
+                ->whereIn('gameplay_scope', ['inauguration', 'both'])
+                ->whereHas('contents', fn ($query) => $query->where('active', true), '>=', 10)
+                ->count();
+            if ($eligibleTypeCount < 2 || AuctionAdvantage::query()->where('active', true)->doesntExist()) {
+                throw ValidationException::withMessages(['game' => "Le catalogue d'épreuves doit contenir au moins deux jeux d'inauguration avec dix défis actifs."]);
             }
 
             $participants = $game->participants()->get(['team_id', 'is_ready']);

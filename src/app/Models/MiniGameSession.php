@@ -45,4 +45,9 @@ class MiniGameSession extends Model
     {
         return $this->hasMany(MiniGameTeamScore::class);
     }
+
+    public function readiness(): HasMany
+    {
+        return $this->hasMany(MiniGameReadiness::class);
+    }
 }

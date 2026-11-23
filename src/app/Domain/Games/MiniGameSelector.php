@@ -11,19 +11,27 @@ final class MiniGameSelector
 {
     public function choose(GameSession $game, int $roundNumber): MiniGameType
     {
-        if ($roundNumber === 1) {
-            return MiniGameType::query()->where('slug', 'general_knowledge')->where('active', true)->firstOrFail();
-        }
-
         $lastTypeId = $game->miniGameSessions()->latest('id')->value('mini_game_type_id');
+        $globalLastTypeId = MiniGameType::query()
+            ->join('mini_game_sessions', 'mini_game_types.id', '=', 'mini_game_sessions.mini_game_type_id')
+            ->where('mini_game_sessions.game_session_id', '!=', $game->id)
+            ->latest('mini_game_sessions.id')
+            ->value('mini_game_types.id');
         $usedContentIds = $game->miniGameSessions()
             ->join('game_content_usage', 'mini_game_sessions.id', '=', 'game_content_usage.mini_game_session_id')
             ->pluck('game_content_usage.mini_game_content_id');
 
         $eligible = MiniGameType::query()
             ->where('active', true)
+            ->whereIn('gameplay_scope', ['inauguration', 'both'])
             ->when($lastTypeId, fn ($query) => $query->whereKeyNot($lastTypeId))
-            ->whereHas('contents', fn ($query) => $query->where('active', true)->whereNotIn('id', $usedContentIds))
+            ->when($globalLastTypeId && $globalLastTypeId !== $lastTypeId, fn ($query) => $query->whereKeyNot($globalLastTypeId))
+            ->whereHas(
+                'contents',
+                fn ($query) => $query->where('active', true)->whereNotIn('id', $usedContentIds),
+                '>=',
+                $roundNumber === 1 ? 10 : 3,
+            )
             ->get();
 
         if ($eligible->isEmpty()) {

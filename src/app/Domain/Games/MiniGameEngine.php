@@ -49,7 +49,7 @@ final class MiniGameEngine
             'game_session_id' => $game->id,
             'game_round_id' => $round->id,
             'mini_game_type_id' => $auction->mini_game_type_id,
-            'status' => MiniGameStatus::Active,
+            'status' => MiniGameStatus::Briefing,
             'question_count' => $questionCount,
             'started_at' => now(),
         ]);
@@ -58,12 +58,25 @@ final class MiniGameEngine
             fn ($team) => $session->scores()->create(['team_id' => $team->id]),
         );
 
-        $this->presentNext($game, $session);
-        $this->events->record($game, 'mini_game.started', [
+        $game->update(['phase_deadline_at' => null]);
+        $game->phases()->whereNull('completed_at')->latest('id')->firstOrFail()->update(['deadline_at' => null]);
+        $this->events->record($game, 'mini_game.briefing_opened', [
             'mini_game_session_id' => $session->id,
             'type' => $session->type()->value('slug'),
             'question_count' => $questionCount,
         ]);
+
+        return $session->fresh('type');
+    }
+
+    public function launch(GameSession $game, MiniGameSession $session): MiniGameSession
+    {
+        if ($session->status !== MiniGameStatus::Briefing) {
+            return $session;
+        }
+
+        $session->update(['status' => MiniGameStatus::Active, 'started_at' => now()]);
+        $this->presentNext($game, $session);
 
         return $session->fresh('type');
     }
@@ -90,6 +103,7 @@ final class MiniGameEngine
                 ->get();
             $selected = $this->teamAnswer($answers);
             if ($selected !== null && hash_equals($correct, $selected)) {
+                $responseTime = $this->teamResponseTime($answers, $selected, $usage->presented_at);
                 $award = self::CORRECT_POINTS;
                 $multiplier = TeamCardEffect::query()->where('game_session_id', $game->id)->where('team_id', $score->team_id)
                     ->where('effect_key', 'multiplier_x5')->whereNull('consumed_at')->where('expires_after_round', '>=', $game->current_round)->exists();
@@ -111,8 +125,12 @@ final class MiniGameEngine
                 if ($auction->winner_team_id === $score->team_id && $auction->advantage?->key === 'double_score') {
                     $award *= 2;
                 }
+                if ($session->gameRound->number === 1) {
+                    $award = min($award, max(0, 1000 - (int) $score->score));
+                }
                 $score->increment('score', $award);
                 $score->increment('correct_answers');
+                $score->increment('response_time_ms', $responseTime);
                 $diverted = TeamCardEffect::query()->where('game_session_id', $game->id)->where('team_id', $score->team_id)
                     ->where('effect_key', 'diverted_points')->whereNull('consumed_at')->where('expires_after_round', '>=', $game->current_round)->first();
                 if ($diverted && ($targetId = $diverted->payload['target_team_ids'][0] ?? null)) {
@@ -142,10 +160,11 @@ final class MiniGameEngine
             if ($auction->winner_team_id && $auction->advantage?->key === 'score_bonus') {
                 $bonusScore = $session->scores()->where('team_id', $auction->winner_team_id)->first();
                 if ($bonusScore) {
-                    $bonusScore->increment('score', 200);
+                    $bonus = $session->gameRound->number === 1 ? min(200, max(0, 1000 - (int) $bonusScore->score)) : 200;
+                    $bonusScore->increment('score', $bonus);
                     $this->points->handle(
                         $bonusScore->team,
-                        200,
+                        $bonus,
                         'auction_score_bonus',
                         "auction-score-bonus:{$session->id}",
                         'auction_result',
@@ -171,11 +190,16 @@ final class MiniGameEngine
 
     private function presentNext(GameSession $game, MiniGameSession $session): void
     {
-        $available = MiniGameContent::query()
+        $usedInGame = GameContentUsage::query()->where('game_session_id', $game->id)->select('mini_game_content_id');
+        $recentAcrossGames = GameContentUsage::query()->latest('id')->limit(120)->pluck('mini_game_content_id');
+        $base = MiniGameContent::query()
             ->where('mini_game_type_id', $session->mini_game_type_id)
             ->where('active', true)
-            ->whereNotIn('id', GameContentUsage::query()->where('game_session_id', $game->id)->select('mini_game_content_id'))
-            ->get();
+            ->whereNotIn('id', $usedInGame);
+        $available = (clone $base)->whereNotIn('id', $recentAcrossGames)->get();
+        if ($available->isEmpty()) {
+            $available = $base->get();
+        }
         if ($available->isEmpty()) {
             throw ValidationException::withMessages(['mini_game' => 'Aucun contenu inédit ne reste pour cette partie.']);
         }
@@ -215,6 +239,24 @@ final class MiniGameEngine
         $captainAnswer = $captain ? $canonical->get($captain->id) : null;
 
         return $captainAnswer && in_array($captainAnswer, $leaders, true) ? $captainAnswer : null;
+    }
+
+    private function teamResponseTime(Collection $answers, string $selected, mixed $presentedAt): int
+    {
+        $times = $answers
+            ->filter(fn (Answer $answer) => $this->canonical($answer->answer) === $selected)
+            ->map(fn (Answer $answer) => max(0, (int) $presentedAt->diffInMilliseconds($answer->submitted_at)))
+            ->sort()
+            ->values();
+        if ($times->isEmpty()) {
+            return 0;
+        }
+
+        $middle = intdiv($times->count(), 2);
+
+        return $times->count() % 2 === 1
+            ? (int) $times->get($middle)
+            : (int) round(($times->get($middle - 1) + $times->get($middle)) / 2);
     }
 
     private function canonical(array $answer): string

@@ -4,6 +4,7 @@ namespace App\Domain\Games;
 
 use App\Enums\GamePhaseType;
 use App\Enums\GameStatus;
+use App\Enums\MiniGameStatus;
 use App\Events\GameStateChanged;
 use App\Models\GameSession;
 use App\Models\LiquidationMatch;
@@ -51,6 +52,10 @@ final class AdvanceGamePhase
             }
 
             if ($current === GamePhaseType::Inauguration) {
+                $briefing = $game->miniGameSessions()->where('status', MiniGameStatus::Briefing->value)->exists();
+                if ($briefing) {
+                    throw ValidationException::withMessages(['mini_game' => "Lancez d'abord l'épreuve depuis la console organisateur."]);
+                }
                 $resolution = $this->miniGames->resolveCurrentQuestion($game);
                 if (! $resolution['complete']) {
                     $game->increment('state_version');

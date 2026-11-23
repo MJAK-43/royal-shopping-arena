@@ -7,6 +7,9 @@ type MiniGame = {
     slug: string;
     name: string;
     input_type: 'choice' | 'text' | 'number';
+    mechanic: string;
+    gameplay_scope: 'inauguration' | 'liquidation' | 'both' | 'special';
+    cover_image: string | null;
     instructions: string;
     active: boolean;
     contents_count: number;
@@ -63,7 +66,8 @@ const inputLabels: Record<MiniGame['input_type'], string> = {
             </section>
 
             <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                <article v-for="miniGame in mini_games" :key="miniGame.id" class="royal-glass flex flex-col p-6">
+                <article v-for="miniGame in mini_games" :key="miniGame.id" class="royal-glass flex flex-col overflow-hidden p-6">
+                    <img v-if="miniGame.cover_image" :src="miniGame.cover_image" :alt="miniGame.name" class="-mx-6 -mt-6 mb-5 h-40 w-[calc(100%+3rem)] object-cover" />
                     <div class="flex items-start justify-between gap-3">
                         <div class="grid h-12 w-12 place-items-center rounded-2xl bg-violet-300/10 text-violet-200">
                             <BrainCircuit class="h-6 w-6" />
@@ -76,6 +80,7 @@ const inputLabels: Record<MiniGame['input_type'], string> = {
                         </span>
                     </div>
                     <h2 class="mt-5 text-2xl font-black">{{ miniGame.name }}</h2>
+                    <p class="mt-2 text-xs font-black uppercase tracking-widest text-cyan-300">{{ miniGame.mechanic }} · {{ miniGame.gameplay_scope === 'special' ? 'événement spécial' : miniGame.gameplay_scope }}</p>
                     <p class="mt-2 min-h-12 text-violet-100/65">{{ miniGame.instructions }}</p>
                     <div class="mt-5 space-y-2 text-sm text-violet-100/70">
                         <p class="flex items-center gap-2"><Gamepad2 class="h-4 w-4 text-amber-300" /> {{ inputLabels[miniGame.input_type] }}</p>

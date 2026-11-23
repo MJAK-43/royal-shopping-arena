@@ -175,6 +175,11 @@ class GameEngineTest extends TestCase
 
         for ($index = 0; $game->fresh()->current_round === 1 && $index < 30; $index++) {
             $game->refresh();
+            if ($game->current_phase === GamePhaseType::Inauguration
+                && $game->miniGameSessions()->where('status', 'briefing')->exists()) {
+                $this->post(route('games.mini-game.launch', $game), $this->controlPayload($game, "engine-launch-{$index}"))->assertRedirect();
+                $game->refresh();
+            }
             if ($game->current_phase === GamePhaseType::StoreDistribution) {
                 $batch = $game->distributions()->with('allocations')->firstOrFail();
                 $captain = $game->participants()->where('team_id', $batch->winner_team_id)->firstOrFail();

@@ -13,6 +13,7 @@ use App\Models\LiquidationAnswer;
 use App\Models\LiquidationMatch;
 use App\Models\LiquidationQuestion;
 use App\Models\MiniGameContent;
+use App\Models\MiniGameType;
 use App\Models\Participant;
 use App\Models\TeamCardEffect;
 use Illuminate\Support\Collection;
@@ -37,6 +38,21 @@ final class LiquidationEngine
         }
         if ($existing = $match->questions()->whereNull('resolved_at')->latest('position')->first()) {
             return $existing;
+        }
+
+        if (! $match->mini_game_type_id && $match->duel_mode !== 'rps') {
+            $inaugurationTypeId = $game->miniGameSessions()->latest('id')->value('mini_game_type_id');
+            $eligible = MiniGameType::query()
+                ->where('active', true)
+                ->whereIn('gameplay_scope', ['liquidation', 'both'])
+                ->when($inaugurationTypeId, fn ($query) => $query->whereKeyNot($inaugurationTypeId))
+                ->whereHas('contents', fn ($query) => $query->where('active', true), '>=', 3)
+                ->get();
+            if ($eligible->isEmpty()) {
+                throw ValidationException::withMessages(['liquidation' => 'Aucune épreuve de liquidation compatible n’est disponible.']);
+            }
+            $match->update(['mini_game_type_id' => $eligible->values()->get(random_int(0, $eligible->count() - 1))->id]);
+            $match->refresh();
         }
 
         return $this->presentNext($game, $match);
@@ -119,10 +135,14 @@ final class LiquidationEngine
             }
         } else {
             $correct = $this->canonical($question->content->correct_answer);
-            foreach ([$match->first_team_id => 'first_score', $match->second_team_id => 'second_score'] as $teamId => $column) {
+            foreach ([$match->first_team_id => ['first_score', 'first_response_time_ms'], $match->second_team_id => ['second_score', 'second_response_time_ms']] as $teamId => [$column, $timeColumn]) {
                 $answers = $question->answers()->where('team_id', $teamId)->with('participant')->get();
-                if ($this->teamAnswer($answers) === $correct) {
+                $selected = $this->teamAnswer($answers);
+                if ($selected === $correct) {
                     $match->increment($column);
+                }
+                if ($selected !== null) {
+                    $match->increment($timeColumn, $this->teamResponseTime($answers, $selected, $question->opened_at));
                 }
             }
         }
@@ -136,12 +156,17 @@ final class LiquidationEngine
             $winnerId = $match->first_score > $match->second_score ? $match->first_team_id : $match->second_team_id;
             $tieBreak = null;
             if ($match->first_score === $match->second_score) {
-                $candidateIds = [$match->first_team_id, $match->second_team_id];
-                sort($candidateIds);
-                $nonce = random_bytes(16);
-                $index = unpack('N', substr($nonce, 0, 4))[1] % 2;
-                $winnerId = $candidateIds[$index];
-                $tieBreak = ['candidate_team_ids' => $candidateIds, 'nonce' => bin2hex($nonce), 'selected_index' => $index];
+                if ($match->first_response_time_ms !== $match->second_response_time_ms) {
+                    $winnerId = $match->first_response_time_ms < $match->second_response_time_ms ? $match->first_team_id : $match->second_team_id;
+                    $tieBreak = ['method' => 'response_time', 'first_response_time_ms' => $match->first_response_time_ms, 'second_response_time_ms' => $match->second_response_time_ms];
+                } else {
+                    $candidateIds = [$match->first_team_id, $match->second_team_id];
+                    sort($candidateIds);
+                    $nonce = random_bytes(16);
+                    $index = unpack('N', substr($nonce, 0, 4))[1] % 2;
+                    $winnerId = $candidateIds[$index];
+                    $tieBreak = ['method' => 'verifiable_random', 'candidate_team_ids' => $candidateIds, 'nonce' => bin2hex($nonce), 'selected_index' => $index];
+                }
             }
             $loserId = $winnerId === $match->first_team_id ? $match->second_team_id : $match->first_team_id;
             $match->update([
@@ -202,7 +227,9 @@ final class LiquidationEngine
     {
         $used = GameContentUsage::query()->where('game_session_id', $game->id)->pluck('mini_game_content_id')
             ->merge(LiquidationQuestion::query()->where('game_session_id', $game->id)->pluck('mini_game_content_id'));
-        $available = MiniGameContent::query()->where('active', true)->whereNotIn('id', $used)->get();
+        $available = MiniGameContent::query()->where('active', true)
+            ->when($match->mini_game_type_id, fn ($query) => $query->where('mini_game_type_id', $match->mini_game_type_id))
+            ->whereNotIn('id', $used)->get();
         if ($available->isEmpty()) {
             throw ValidationException::withMessages(['liquidation' => 'La banque de questions inédites est épuisée.']);
         }
@@ -261,6 +288,19 @@ final class LiquidationEngine
         return 'value:'.mb_strtolower(trim((string) ($answer['value'] ?? '')), 'UTF-8');
     }
 
+    private function teamResponseTime(Collection $answers, string $selected, mixed $openedAt): int
+    {
+        $times = $answers->filter(fn (LiquidationAnswer $answer) => $this->canonical($answer->answer) === $selected)
+            ->map(fn (LiquidationAnswer $answer) => max(0, (int) $openedAt->diffInMilliseconds($answer->submitted_at)))
+            ->sort()->values();
+        if ($times->isEmpty()) {
+            return 0;
+        }
+        $middle = intdiv($times->count(), 2);
+
+        return $times->count() % 2 === 1 ? (int) $times->get($middle) : (int) round(($times->get($middle - 1) + $times->get($middle)) / 2);
+    }
+
     public function beginRematch(GameSession $game, TeamCardEffect $effect): GameSession
     {
         $match = $this->currentMatch($game, true);
@@ -275,6 +315,8 @@ final class LiquidationEngine
             'status' => LiquidationStatus::InProgress,
             'first_score' => 0,
             'second_score' => 0,
+            'first_response_time_ms' => 0,
+            'second_response_time_ms' => 0,
             'question_count' => $match->question_count + 3,
             'winner_team_id' => null,
             'loser_team_id' => null,

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Domain\Games\AdvanceGamePhase;
 use App\Domain\Games\ControlGameState;
+use App\Domain\Games\LaunchMiniGame;
 use App\Domain\Games\StartGame;
 use App\Http\Requests\GameControlRequest;
 use App\Models\GameSession;
@@ -54,5 +55,17 @@ class GameControlController extends Controller
         );
 
         return back(303)->with('success', 'La phase suivante est ouverte.');
+    }
+
+    public function launchMiniGame(GameControlRequest $request, GameSession $game, LaunchMiniGame $action): RedirectResponse
+    {
+        $action->handle(
+            $game,
+            $request->integer('expected_version'),
+            $request->validated('idempotency_key'),
+            $request->user(),
+        );
+
+        return back(303)->with('success', "L'épreuve est lancée.");
     }
 }

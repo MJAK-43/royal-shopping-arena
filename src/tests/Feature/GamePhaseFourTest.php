@@ -203,6 +203,8 @@ class GamePhaseFourTest extends TestCase
         ])->assertRedirect();
         $game->update(['current_phase' => GamePhaseType::Liquidation, 'phase_deadline_at' => now()->addMinute()]);
         app(LiquidationEngine::class)->start($game->fresh('settings'));
+        $selectedDuel = LiquidationMatch::query()->with('type')->firstOrFail();
+        $this->assertContains($selectedDuel->type->gameplay_scope, ['liquidation', 'both']);
         $this->assertTrue(
             LiquidationMatch::query()->firstOrFail()->questions()->firstOrFail()->deadline_at
                 ->between(now()->addSeconds(17), now()->addSeconds(20)),
@@ -235,7 +237,9 @@ class GamePhaseFourTest extends TestCase
         $this->assertSame(0, $players[2]['model']->team->fresh()->points);
         $this->assertSame(375, $players[1]['model']->team->fresh()->points);
         $this->assertSame($players[1]['model']->team_id, $game->stores()->firstOrFail()->owner_team_id);
-        $this->assertNotNull(LiquidationMatch::query()->firstOrFail()->assets_transferred_at);
+        $resolvedMatch = LiquidationMatch::query()->firstOrFail();
+        $this->assertNotNull($resolvedMatch->assets_transferred_at);
+        $this->assertSame(0, $resolvedMatch->questions()->whereHas('content', fn ($query) => $query->where('mini_game_type_id', '!=', $resolvedMatch->mini_game_type_id))->count());
     }
 
     public function test_last_active_team_receives_neutral_stores_and_wins(): void

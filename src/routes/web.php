@@ -36,6 +36,7 @@ Route::post('games/{game}/surprise/vote', [GameActionController::class, 'surpris
 Route::post('games/{game}/surprise/open', [GameActionController::class, 'openDestinyGift'])->middleware('throttle:30,1')->name('games.surprise.open');
 Route::post('games/{game}/team', [ParticipantPresenceController::class, 'changeTeam'])->middleware('throttle:20,1')->name('games.team');
 Route::post('games/{game}/ready', [ParticipantPresenceController::class, 'ready'])->middleware('throttle:30,1')->name('games.ready');
+Route::post('games/{game}/mini-game/ready', [ParticipantPresenceController::class, 'miniGameReady'])->middleware('throttle:30,1')->name('games.mini-game.ready');
 Route::post('games/{game}/presence', [ParticipantPresenceController::class, 'touch'])->middleware('throttle:30,1')->name('games.presence');
 
 Route::middleware('auth')->group(function () {
@@ -52,6 +53,7 @@ Route::middleware('auth')->group(function () {
     Route::post('games/{game}/resume', [GameControlController::class, 'resume'])->name('games.resume');
     Route::post('games/{game}/cancel', [GameControlController::class, 'cancel'])->name('games.cancel');
     Route::post('games/{game}/advance', [GameControlController::class, 'advance'])->name('games.advance');
+    Route::post('games/{game}/mini-game/launch', [GameControlController::class, 'launchMiniGame'])->name('games.mini-game.launch');
 });
 
 require __DIR__.'/settings.php';

@@ -32,6 +32,11 @@ class LiquidationMatch extends Model
         return $this->belongsTo(GameRound::class);
     }
 
+    public function type(): BelongsTo
+    {
+        return $this->belongsTo(MiniGameType::class, 'mini_game_type_id');
+    }
+
     public function selector(): BelongsTo
     {
         return $this->belongsTo(Team::class, 'selector_team_id');

@@ -21,11 +21,12 @@ final class InaugurationRankingResolver
             return $session;
         }
 
-        $scores = $session->scores()->orderByDesc('score')->orderBy('team_id')->get();
+        $scores = $session->scores()->orderByDesc('score')->orderBy('response_time_ms')->orderBy('team_id')->get();
         if ($scores->isEmpty()) {
             throw ValidationException::withMessages(['ranking' => 'Le classement ne contient aucune équipe.']);
         }
         $leaders = $scores->where('score', $scores->max('score'))->values();
+        $leaders = $leaders->where('response_time_ms', $leaders->min('response_time_ms'))->values();
         $tieBreak = null;
         $winner = $leaders->first();
         if ($leaders->count() > 1) {
@@ -44,6 +45,7 @@ final class InaugurationRankingResolver
             'mini_game_session_id' => $session->id,
             'winner_team_id' => $winner->team_id,
             'score' => $winner->score,
+            'response_time_ms' => $winner->response_time_ms,
             'tie_break' => $tieBreak,
         ]);
 

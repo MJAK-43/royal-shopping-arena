@@ -66,12 +66,13 @@ class GamePlayController extends Controller
             ] : null];
         }
 
-        $miniGame = $round ? MiniGameSession::query()->where('game_round_id', $round->id)->with('type:id,slug,name,input_type,instructions')->first() : null;
+        $miniGame = $round ? MiniGameSession::query()->where('game_round_id', $round->id)->with('type:id,slug,name,input_type,mechanic,instructions,cover_image')->first() : null;
         if ($miniGame && $game->current_phase === GamePhaseType::Inauguration) {
             $usage = $miniGame->usages()->whereNull('resolved_at')->with('content:id,mini_game_type_id,prompt,options,metadata')->latest('position')->first();
             $phaseData = [
                 'mini_game' => [
                     'id' => $miniGame->id,
+                    'status' => $miniGame->status->value,
                     'type' => $miniGame->type,
                     'position' => $miniGame->current_position,
                     'question_count' => $miniGame->question_count,
@@ -79,13 +80,15 @@ class GamePlayController extends Controller
                     'answer_count' => $usage ? Answer::query()->where('mini_game_session_id', $miniGame->id)->where('mini_game_content_id', $usage->mini_game_content_id)->count() : 0,
                     'participant_count' => $game->participants()->whereIn('team_id', $miniGame->scores()->pluck('team_id'))->count(),
                     'has_answered' => (bool) ($participant && $usage && Answer::query()->where('mini_game_session_id', $miniGame->id)->where('mini_game_content_id', $usage->mini_game_content_id)->where('participant_id', $participant->id)->exists()),
+                    'ready_count' => $miniGame->readiness()->count(),
+                    'is_ready' => (bool) ($participant && $miniGame->readiness()->where('participant_id', $participant->id)->exists()),
                 ],
             ];
         }
 
         if ($miniGame && $game->current_phase === GamePhaseType::Ranking) {
             $phaseData = [
-                'ranking' => $miniGame->scores()->with('team:id,name,color')->orderByDesc('score')->orderBy('id')->get(),
+                'ranking' => $miniGame->scores()->with('team:id,name,color')->orderByDesc('score')->orderBy('response_time_ms')->orderBy('id')->get(),
                 'mini_game_name' => $miniGame->type->name,
             ];
         }
@@ -139,7 +142,7 @@ class GamePlayController extends Controller
 
         if ($round && in_array($game->current_phase, [GamePhaseType::FirstLiquidationSelection, GamePhaseType::OpponentSelection, GamePhaseType::Liquidation, GamePhaseType::Resolution], true)) {
             $match = LiquidationMatch::query()->where('game_round_id', $round->id)
-                ->with(['selector:id,name,color', 'firstTeam:id,name,color', 'secondTeam:id,name,color', 'winner:id,name,color', 'loser:id,name,color'])
+                ->with(['selector:id,name,color', 'firstTeam:id,name,color', 'secondTeam:id,name,color', 'winner:id,name,color', 'loser:id,name,color', 'type:id,slug,name,input_type,mechanic,instructions,cover_image'])
                 ->first();
             if ($match) {
                 $activeCount = $game->teams()->where('status', 'active')->count();
@@ -154,6 +157,7 @@ class GamePlayController extends Controller
                 $phaseData = ['liquidation' => [
                     'id' => $match->id,
                     'status' => $match->status->value,
+                    'type' => $match->type,
                     'selector' => $match->selector,
                     'first_team' => $match->firstTeam,
                     'second_team' => $match->secondTeam,
@@ -161,6 +165,8 @@ class GamePlayController extends Controller
                     'loser' => $match->loser,
                     'first_score' => $match->first_score,
                     'second_score' => $match->second_score,
+                    'first_response_time_ms' => $match->first_response_time_ms,
+                    'second_response_time_ms' => $match->second_response_time_ms,
                     'position' => $match->current_position + ($question ? 1 : 0),
                     'question_count' => $match->question_count,
                     'question' => $question ? [
@@ -303,6 +309,7 @@ class GamePlayController extends Controller
                 'is_staff' => $isStaff,
                 'participant_id' => $participant?->id,
                 'nickname' => $participant?->nickname,
+                'avatar' => $participant?->avatar,
                 'team_id' => $participant?->team_id,
                 'is_captain' => (bool) $participant?->is_captain,
             ],
@@ -345,9 +352,13 @@ class GamePlayController extends Controller
                 'action_required' => $isStaff,
             ],
             GamePhaseType::Inauguration => [
-                'title' => ($participant && ! ($phaseData['mini_game']['has_answered'] ?? true)) ? 'À vous de répondre' : 'Tous les joueurs actifs répondent',
+                'title' => ($phaseData['mini_game']['status'] ?? null) === 'briefing'
+                    ? ($isStaff ? "Présentez les règles puis lancez l'épreuve" : 'Lisez les règles et confirmez que vous êtes prêt')
+                    : (($participant && ! ($phaseData['mini_game']['has_answered'] ?? true)) ? 'À vous de répondre' : 'Tous les joueurs actifs répondent'),
                 'description' => ($phaseData['mini_game']['type']['instructions'] ?? 'Répondez avant la fin du chrono. La réponse majoritaire devient celle de votre équipe.'),
-                'action_required' => (bool) ($participant && ! ($phaseData['mini_game']['has_answered'] ?? true)),
+                'action_required' => ($phaseData['mini_game']['status'] ?? null) === 'briefing'
+                    ? (bool) ($isStaff || ($participant && ! ($phaseData['mini_game']['is_ready'] ?? false)))
+                    : (bool) ($participant && ! ($phaseData['mini_game']['has_answered'] ?? true)),
             ],
             GamePhaseType::Ranking => [
                 'title' => "L'organisateur présente le classement",
