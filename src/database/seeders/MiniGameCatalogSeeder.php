@@ -18,6 +18,9 @@ class MiniGameCatalogSeeder extends Seeder
             ['reflex', 'Réflexes Royaux', 'choice', 'speed-tap', 'both', 'Attendez le signal puis touchez la cible correcte le plus vite possible.', '/images/games/headphones.webp'],
             ['observation', 'Œil de Lynx', 'choice', 'photo-observation', 'both', 'Inspectez la photo et repérez le détail demandé.', '/images/games/mall.webp'],
             ['logic', 'Logique Express', 'choice', 'logic-puzzle-mix', 'both', 'Résolvez 3 casse-têtes issus de 3 catégories différentes avant la fin du chronomètre. Les catégories et les défis changent à chaque partie.', '/images/games/chair.webp'],
+            ['royal_pyramid', 'Pyramide Royale', 'text', 'drag-pyramid', 'inauguration', 'Glissez les 10 objets dans les quatre étages de la pyramide. Trois niveaux partagent un seul chronomètre de 180 secondes.', '/images/games/pyramid-crown.webp'],
+            ['royal_baccalaureate', 'Baccalauréat Royal', 'text', 'word-columns', 'inauguration', 'Trouvez en 60 secondes un mot valide pour chacune des cinq catégories avec la lettre imposée. Trois manches par défaut, ou cinq en mode test.', '/images/games/pyramid-phone.webp'],
+            ['extreme_wheel', 'La Roue Extrême', 'number', 'extreme-wheel', 'inauguration', 'Tournez la roue trois fois. Les effets ×2 et ÷2 déclenchent une relance et se cumulent jusqu’à obtenir une valeur.', '/images/games/pyramid-crown.webp'],
             ['ranking', 'Ordre Royal', 'choice', 'order-board', 'inauguration', 'Reconstituez le bon ordre du premier au dernier.', '/images/games/watch.webp'],
             ['mystery_word', 'Mot Mystère', 'text', 'word-reveal', 'inauguration', 'Retrouvez le mot caché grâce aux indices révélés.', '/images/games/camera.webp'],
             ['sequence', 'Suite Éclair', 'text', 'sequence-board', 'both', 'Trouvez l’élément qui complète la suite visuelle ou numérique.', '/images/games/watch.webp'],
@@ -119,6 +122,12 @@ class MiniGameCatalogSeeder extends Seeder
         $this->content('logic', 'logic-intruder', "Quel élément n'est pas un fruit ?", ['Pomme', 'Poire', 'Carotte', 'Banane'], 'Carotte');
         $this->content('logic', 'logic-days', 'Si demain est mardi, quel jour sommes-nous ?', ['Lundi', 'Dimanche', 'Mercredi', 'Samedi'], 'Lundi');
         $this->seedLogicPuzzles();
+        $this->seedRoyalPyramid();
+        $this->seedRoyalBaccalaureate();
+        $this->content('extreme_wheel', 'extreme-wheel-main', 'Effectuez trois tours et obtenez la valeur totale la plus élevée.', null, '0', [
+            'segments' => [100, -100, 200, -200, 300, -300, 500, -500, 1000, -1000, 0, '*2', '/2'],
+            'turns' => 3,
+        ]);
 
         $this->content('ranking', 'rank-sizes', 'Quel ordre va du plus petit au plus grand ?', ['Fourmi, chat, éléphant', 'Chat, fourmi, éléphant', 'Éléphant, chat, fourmi', 'Fourmi, éléphant, chat'], 'Fourmi, chat, éléphant');
         $this->content('ranking', 'rank-time', 'Quel ordre chronologique est correct ?', ['Matin, midi, soir', 'Soir, matin, midi', 'Midi, matin, soir', 'Matin, soir, midi'], 'Matin, midi, soir');
@@ -224,5 +233,134 @@ class MiniGameCatalogSeeder extends Seeder
 
         $logicType = MiniGameType::query()->where('slug', 'logic')->firstOrFail();
         MiniGameContent::query()->where('mini_game_type_id', $logicType->id)->whereNotIn('content_key', $keys)->update(['active' => false]);
+    }
+
+    private function seedRoyalPyramid(): void
+    {
+        $sets = [
+            [
+                'categories' => [
+                    ['level' => 1, 'label' => 'Mode et accessoires', 'slots' => 4],
+                    ['level' => 2, 'label' => 'Électronique', 'slots' => 3],
+                    ['level' => 3, 'label' => 'Maison', 'slots' => 2],
+                    ['level' => 4, 'label' => 'Beauté', 'slots' => 1],
+                ],
+                'items' => [
+                    ['id' => 'a', 'name' => 'Basket', 'image' => '/images/games/sneaker.webp'],
+                    ['id' => 'b', 'name' => 'Lunettes', 'image' => '/images/games/sunglasses.webp'],
+                    ['id' => 'c', 'name' => 'Montre', 'image' => '/images/games/watch.webp'],
+                    ['id' => 'd', 'name' => 'Sac', 'image' => '/images/games/pyramid-handbag.webp'],
+                    ['id' => 'e', 'name' => 'Appareil photo', 'image' => '/images/games/camera.webp'],
+                    ['id' => 'f', 'name' => 'Casque', 'image' => '/images/games/headphones.webp'],
+                    ['id' => 'g', 'name' => 'Téléphone', 'image' => '/images/games/pyramid-phone.webp'],
+                    ['id' => 'h', 'name' => 'Fauteuil', 'image' => '/images/games/chair.webp'],
+                    ['id' => 'i', 'name' => 'Lampe', 'image' => '/images/games/pyramid-lamp.webp'],
+                    ['id' => 'j', 'name' => 'Parfum', 'image' => '/images/games/perfume.webp'],
+                ],
+            ],
+            [
+                'categories' => [
+                    ['level' => 1, 'label' => 'Fruits', 'slots' => 4],
+                    ['level' => 2, 'label' => 'Véhicules', 'slots' => 3],
+                    ['level' => 3, 'label' => 'Technologie', 'slots' => 2],
+                    ['level' => 4, 'label' => 'Bijou royal', 'slots' => 1],
+                ],
+                'items' => [
+                    ['id' => 'a', 'name' => 'Pomme', 'image' => '/images/games/pyramid-apple.webp'],
+                    ['id' => 'b', 'name' => 'Banane', 'image' => '/images/games/pyramid-banana.webp'],
+                    ['id' => 'c', 'name' => 'Orange', 'image' => '/images/games/pyramid-orange.webp'],
+                    ['id' => 'd', 'name' => 'Raisin', 'image' => '/images/games/pyramid-grapes.webp'],
+                    ['id' => 'e', 'name' => 'Voiture', 'image' => '/images/games/pyramid-car.webp'],
+                    ['id' => 'f', 'name' => 'Autocar', 'image' => '/images/games/pyramid-bus.webp'],
+                    ['id' => 'g', 'name' => 'Vélo', 'image' => '/images/games/pyramid-bike.webp'],
+                    ['id' => 'h', 'name' => 'Appareil photo', 'image' => '/images/games/camera.webp'],
+                    ['id' => 'i', 'name' => 'Téléphone', 'image' => '/images/games/pyramid-phone.webp'],
+                    ['id' => 'j', 'name' => 'Bague royale', 'image' => '/images/games/pyramid-crown.webp'],
+                ],
+            ],
+            [
+                'categories' => [
+                    ['level' => 1, 'label' => 'Objets portés', 'slots' => 4],
+                    ['level' => 2, 'label' => 'Moyens de transport', 'slots' => 3],
+                    ['level' => 3, 'label' => 'Fruits jaunes ou rouges', 'slots' => 2],
+                    ['level' => 4, 'label' => 'Trésor précieux', 'slots' => 1],
+                ],
+                'items' => [
+                    ['id' => 'a', 'name' => 'Basket', 'image' => '/images/games/sneaker.webp'],
+                    ['id' => 'b', 'name' => 'Lunettes', 'image' => '/images/games/sunglasses.webp'],
+                    ['id' => 'c', 'name' => 'Montre', 'image' => '/images/games/watch.webp'],
+                    ['id' => 'd', 'name' => 'Sac', 'image' => '/images/games/pyramid-handbag.webp'],
+                    ['id' => 'e', 'name' => 'Voiture', 'image' => '/images/games/pyramid-car.webp'],
+                    ['id' => 'f', 'name' => 'Autocar', 'image' => '/images/games/pyramid-bus.webp'],
+                    ['id' => 'g', 'name' => 'Vélo', 'image' => '/images/games/pyramid-bike.webp'],
+                    ['id' => 'h', 'name' => 'Pomme', 'image' => '/images/games/pyramid-apple.webp'],
+                    ['id' => 'i', 'name' => 'Banane', 'image' => '/images/games/pyramid-banana.webp'],
+                    ['id' => 'j', 'name' => 'Bague royale', 'image' => '/images/games/pyramid-crown.webp'],
+                ],
+            ],
+        ];
+        $correct = 'a:1|b:1|c:1|d:1|e:2|f:2|g:2|h:3|i:3|j:4';
+        foreach (range(1, 10) as $number) {
+            $set = $sets[($number - 1) % count($sets)];
+            $this->content(
+                'royal_pyramid',
+                "royal-pyramid-{$number}",
+                'Placez chaque objet au bon étage de la pyramide.',
+                null,
+                $correct,
+                [
+                    'pyramid_categories' => $set['categories'],
+                    'pyramid_items' => $set['items'],
+                    'round_label' => "Configuration royale {$number}",
+                ],
+            );
+        }
+    }
+
+    private function seedRoyalBaccalaureate(): void
+    {
+        $rounds = [
+            'M' => [
+                ['Marie', 'Marc', 'Manon', 'Mathieu'], ['Maroc', 'Marseille', 'Madrid', 'Monaco'], ['Mouton', 'Marmotte', 'Morse', 'Moustique'], ['Médecin', 'Menuisier', 'Mécanicien', 'Musicien'], ['Mangue', 'Melon', 'Mandarine', 'Mirabelle'],
+            ],
+            'B' => [
+                ['Benoît', 'Brigitte', 'Bilal', 'Béatrice'], ['Belgique', 'Berlin', 'Bordeaux', 'Brésil'], ['Baleine', 'Bison', 'Blaireau', 'Boa'], ['Boulanger', 'Boucher', 'Bibliothécaire', 'Bijoutier'], ['Banane', 'Betterave', 'Brocoli', 'Brugnon'],
+            ],
+            'C' => [
+                ['Camille', 'Chloé', 'Charles', 'Cédric'], ['Canada', 'Cannes', 'Chili', 'Colmar'], ['Chat', 'Chien', 'Cheval', 'Crocodile'], ['Cuisinier', 'Coiffeur', 'Comptable', 'Chirurgien'], ['Cerise', 'Citron', 'Carotte', 'Chou'],
+            ],
+            'L' => [
+                ['Léa', 'Louis', 'Lucas', 'Louise'], ['Lille', 'Londres', 'Liban', 'Lisbonne'], ['Lion', 'Loup', 'Loutre', 'Lama'], ['Libraire', 'Livreur', 'Linguiste', 'Laborantin'], ['Litchi', 'Laitue', 'Lentille', 'Lime'],
+            ],
+            'S' => [
+                ['Sarah', 'Sophie', 'Samuel', 'Simon'], ['Suisse', 'Séoul', 'Sénégal', 'Strasbourg'], ['Singe', 'Serpent', 'Saumon', 'Souris'], ['Serrurier', 'Serveur', 'Styliste', 'Sculpteur'], ['Salade', 'Salsifis', 'Safran', 'Soja'],
+            ],
+            'R' => [
+                ['Rose', 'Romain', 'Rémi', 'Romane'], ['Rome', 'Rouen', 'Russie', 'Rabat'], ['Renard', 'Rhinocéros', 'Raie', 'Raton'], ['Réalisateur', 'Réceptionniste', 'Radiologue', 'Restaurateur'], ['Raisin', 'Radis', 'Rhubarbe', 'Roquette'],
+            ],
+            'A' => [
+                ['Alice', 'Arthur', 'Amélie', 'Antoine'], ['Allemagne', 'Annecy', 'Algérie', 'Athènes'], ['Aigle', 'Âne', 'Antilope', 'Abeille'], ['Architecte', 'Avocat', 'Artiste', 'Agriculteur'], ['Abricot', 'Ananas', 'Artichaut', 'Avocat'],
+            ],
+            'P' => [
+                ['Paul', 'Pierre', 'Pauline', 'Patricia'], ['Paris', 'Portugal', 'Pérou', 'Poitiers'], ['Panda', 'Poule', 'Panthère', 'Pingouin'], ['Pompier', 'Pâtissier', 'Peintre', 'Pharmacien'], ['Pomme', 'Poire', 'Pêche', 'Poireau'],
+            ],
+        ];
+        $labels = ['Prénom', 'Pays / Ville', 'Animal', 'Métier', 'Fruit / Légume'];
+
+        foreach ($rounds as $letter => $wordLists) {
+            $categories = [];
+            foreach ($labels as $index => $label) {
+                $categories[] = [
+                    'key' => 'category_'.($index + 1),
+                    'label' => $label,
+                    'accepted_words' => $wordLists[$index],
+                ];
+            }
+            $sampleAnswer = implode('|', array_map(fn (array $words) => $words[0], $wordLists));
+            $this->content('royal_baccalaureate', 'royal-baccalaureate-'.mb_strtolower($letter), "Trouvez cinq mots commençant par la lettre {$letter}.", null, $sampleAnswer, [
+                'letter' => $letter,
+                'categories' => $categories,
+            ]);
+        }
     }
 }

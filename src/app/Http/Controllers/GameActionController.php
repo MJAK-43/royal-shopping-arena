@@ -26,6 +26,7 @@ use App\Http\Requests\SubmitStoreDistributionRequest;
 use App\Http\Requests\SurpriseVoteRequest;
 use App\Models\CardActivation;
 use App\Models\GameSession;
+use App\Models\MiniGameSession;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -165,7 +166,9 @@ class GameActionController extends Controller
             $request->validated('idempotency_key'),
         );
 
-        if ($result['all_answered']) {
+        $deferPyramidAdvance = MiniGameSession::query()->whereKey($result['answer']->mini_game_session_id)
+            ->whereHas('type', fn ($query) => $query->where('slug', 'royal_pyramid'))->exists();
+        if ($result['all_answered'] && ! $deferPyramidAdvance) {
             $advance->handle(
                 $game->fresh(),
                 $result['state_version'],

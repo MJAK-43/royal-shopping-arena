@@ -26,6 +26,9 @@ import LogicPuzzleInteraction, { type LogicPuzzleMetadata } from '@/components/L
 import MemoryPairsGame, { type MemoryGameState } from '@/components/MemoryPairsGame.vue';
 import MiniGameInteraction from '@/components/MiniGameInteraction.vue';
 import PlayerAvatar from '@/components/PlayerAvatar.vue';
+import ExtremeWheelGame from '@/components/ExtremeWheelGame.vue';
+import RoyalBaccalaureateGame, { type BaccalaureateMetadata } from '@/components/RoyalBaccalaureateGame.vue';
+import RoyalPyramidGame, { type PyramidMetadata } from '@/components/RoyalPyramidGame.vue';
 
 type Team = {
     id: number;
@@ -55,11 +58,14 @@ type MiniGame = {
         id: number;
         prompt: string;
         options: string[] | null;
-        metadata?: ({ image?: string; min?: number; max?: number } & LogicPuzzleMetadata) | null;
+        metadata?: ({ image?: string; min?: number; max?: number } & LogicPuzzleMetadata & PyramidMetadata & BaccalaureateMetadata) | null;
     } | null;
     answer_count: number;
     participant_count: number;
+    all_answered: boolean;
     has_answered: boolean;
+    own_answer?: string | null;
+    pyramid_feedback?: Record<string, boolean> | null;
     ready_count: number;
     is_ready: boolean;
     memory?: MemoryGameState | null;
@@ -229,7 +235,7 @@ const busy = ref(false);
 const showMall = ref(false);
 const { soundEnabled, toggleSound, cue, unlock } = useGameExperience();
 const bidAmount = ref<number | null>(props.phase_data.own_bid ?? null);
-const answer = ref('');
+const answer = ref<string | number>(props.phase_data.mini_game?.own_answer ?? '');
 const actionError = ref('');
 const selectedTeamId = ref<number | null>(null);
 const immuneStoreId = ref<number | null>(props.phase_data.distribution?.immune_store_id ?? null);
@@ -271,17 +277,28 @@ const submitBid = () => {
 };
 
 const submitAnswer = () => {
-    if (answer.value === '' || questionExpired.value) return;
+    const isBaccalaureate = props.phase_data.mini_game?.type.slug === 'royal_baccalaureate';
+    const submission = answer.value === '' && isBaccalaureate ? '||||' : answer.value;
+    if (submission === '' || questionExpired.value) return;
     actionError.value = '';
     busy.value = true;
     router.post(
         route('games.answer', { game: props.game.code }),
-        { answer: answer.value, idempotency_key: key() },
+        { answer: submission, idempotency_key: key() },
         {
             preserveScroll: true,
             onError: (errors) => (actionError.value = errors.answer ?? "La réponse n'a pas pu être validée. Réessayez."),
             onFinish: () => (busy.value = false),
         },
+    );
+};
+
+const continuePyramid = () => {
+    busy.value = true;
+    router.post(
+        route('games.pyramid.continue', { game: props.game.code }),
+        { expected_version: props.game.state_version, idempotency_key: key() },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
     );
 };
 
@@ -436,7 +453,7 @@ const control = (action: 'pause' | 'resume' | 'cancel' | 'advance') => {
 watch(
     () => props.phase_data.mini_game?.position,
     () => {
-        answer.value = '';
+        answer.value = props.phase_data.mini_game?.own_answer ?? '';
         actionError.value = '';
     },
 );
@@ -780,13 +797,27 @@ onBeforeUnmount(() => {
                                                     ? 'Retrouver les 8 paires de photos.'
                                                     : phase_data.mini_game.type.slug === 'logic'
                                                       ? 'Résoudre 3 casse-têtes de 3 catégories différentes.'
-                                                      : 'Cumuler le plus de bonnes réponses.'
+                                                      : phase_data.mini_game.type.slug === 'royal_pyramid'
+                                                        ? 'Classer 10 photos dans les 4 étages, sur 3 niveaux.'
+                                                        : phase_data.mini_game.type.slug === 'royal_baccalaureate'
+                                                          ? 'Trouver un mot valide dans chacune des 5 catégories.'
+                                                          : phase_data.mini_game.type.slug === 'extreme_wheel'
+                                                            ? 'Cumuler la valeur la plus élevée en 3 tours.'
+                                                            : 'Cumuler le plus de bonnes réponses.'
                                             }}
                                         </p>
                                     </div>
                                     <div class="rounded-2xl bg-black/20 p-4">
                                         <strong class="text-cyan-200">Temps</strong>
-                                        <p class="mt-1 text-sm text-violet-100/65">Le chrono démarre au lancement de l'épreuve.</p>
+                                        <p class="mt-1 text-sm text-violet-100/65">
+                                            {{
+                                                phase_data.mini_game.type.slug === 'royal_pyramid'
+                                                    ? '180 secondes pour les 3 niveaux.'
+                                                    : phase_data.mini_game.type.slug === 'royal_baccalaureate'
+                                                      ? '60 secondes par manche.'
+                                                      : 'Le chrono démarre au lancement de l’épreuve.'
+                                            }}
+                                        </p>
                                     </div>
                                     <div class="rounded-2xl bg-black/20 p-4">
                                         <strong class="text-fuchsia-200">Départage</strong>
@@ -796,7 +827,13 @@ onBeforeUnmount(() => {
                                                     ? 'Paires, puis erreurs, puis temps.'
                                                     : phase_data.mini_game.type.slug === 'logic'
                                                       ? 'Bonnes solutions, puis temps de réponse.'
-                                                      : "Score, puis rapidité médiane de l'équipe."
+                                                      : phase_data.mini_game.type.slug === 'royal_pyramid'
+                                                        ? 'Placements corrects, puis temps total.'
+                                                        : phase_data.mini_game.type.slug === 'royal_baccalaureate'
+                                                          ? 'Mots valides, puis rapidité.'
+                                                          : phase_data.mini_game.type.slug === 'extreme_wheel'
+                                                            ? 'La plus grande valeur totale gagne.'
+                                                            : "Score, puis rapidité médiane de l'équipe."
                                             }}
                                         </p>
                                     </div>
@@ -827,7 +864,13 @@ onBeforeUnmount(() => {
                             {{
                                 phase_data.mini_game.type.slug === 'visual_memory'
                                     ? 'Retrouvez les 8 paires !'
-                                    : phase_data.mini_game.question?.prompt
+                                    : phase_data.mini_game.type.slug === 'royal_pyramid'
+                                      ? 'Classez les 10 objets'
+                                      : phase_data.mini_game.type.slug === 'royal_baccalaureate'
+                                        ? 'Un mot par catégorie'
+                                        : phase_data.mini_game.type.slug === 'extreme_wheel'
+                                          ? 'Trois tours pour gagner'
+                                          : phase_data.mini_game.question?.prompt
                             }}
                         </h2>
 
@@ -846,7 +889,95 @@ onBeforeUnmount(() => {
                         <div
                             v-if="
                                 phase_data.mini_game.status === 'active' &&
-                                phase_data.mini_game.type.slug !== 'visual_memory' &&
+                                phase_data.mini_game.type.slug === 'royal_pyramid' &&
+                                phase_data.mini_game.question
+                            "
+                            class="mt-7"
+                        >
+                            <RoyalPyramidGame
+                                v-model="answer"
+                                :metadata="phase_data.mini_game.question.metadata ?? {}"
+                                :feedback="phase_data.mini_game.pyramid_feedback"
+                                :disabled="busy || questionExpired || viewer.is_staff || phase_data.mini_game.has_answered"
+                            />
+                            <button
+                                v-if="!viewer.is_staff && !phase_data.mini_game.has_answered"
+                                class="royal-button royal-button--gold mt-5 w-full sm:w-auto"
+                                :disabled="busy || String(answer).split('|').filter(Boolean).length !== 10 || questionExpired"
+                                @click="submitAnswer"
+                            >
+                                Valider les 10 placements
+                            </button>
+                            <div v-else-if="!viewer.is_staff" class="mt-5 rounded-2xl border border-emerald-300/20 bg-emerald-300/10 p-5">
+                                <strong class="text-emerald-200">Correction affichée.</strong>
+                                <p class="mt-1 text-sm text-violet-100/60">
+                                    {{
+                                        phase_data.mini_game.all_answered
+                                            ? 'Tous les joueurs ont terminé ce niveau.'
+                                            : 'En attente des autres joueurs.'
+                                    }}
+                                </p>
+                                <button
+                                    v-if="phase_data.mini_game.all_answered"
+                                    class="royal-button royal-button--gold mt-4"
+                                    :disabled="busy"
+                                    @click="continuePyramid"
+                                >
+                                    {{
+                                        phase_data.mini_game.position === phase_data.mini_game.question_count
+                                            ? 'Voir le classement'
+                                            : 'Niveau suivant'
+                                    }}
+                                </button>
+                            </div>
+                        </div>
+
+                        <div
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug === 'royal_baccalaureate' &&
+                                phase_data.mini_game.question
+                            "
+                            class="mt-7"
+                        >
+                            <RoyalBaccalaureateGame
+                                v-model="answer"
+                                :metadata="phase_data.mini_game.question.metadata ?? {}"
+                                :remaining-seconds="remainingSeconds"
+                                :disabled="busy || viewer.is_staff || phase_data.mini_game.has_answered"
+                                @submit="submitAnswer"
+                            />
+                            <button
+                                v-if="!viewer.is_staff && !phase_data.mini_game.has_answered"
+                                class="royal-button royal-button--gold mt-5 w-full sm:w-auto"
+                                :disabled="busy || questionExpired"
+                                @click="submitAnswer"
+                            >
+                                Valider mes 5 mots
+                            </button>
+                        </div>
+
+                        <div
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug === 'extreme_wheel' &&
+                                phase_data.mini_game.question
+                            "
+                            class="mt-7"
+                        >
+                            <ExtremeWheelGame
+                                v-model="answer"
+                                :disabled="busy || viewer.is_staff || phase_data.mini_game.has_answered || questionExpired"
+                                @submit="submitAnswer"
+                            />
+                        </div>
+
+                        <div
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                !['visual_memory', 'royal_pyramid', 'royal_baccalaureate', 'extreme_wheel'].includes(
+                                    phase_data.mini_game.type.slug,
+                                ) &&
                                 !viewer.is_staff &&
                                 !phase_data.mini_game.has_answered
                             "
@@ -886,7 +1017,7 @@ onBeforeUnmount(() => {
                         <div
                             v-else-if="
                                 phase_data.mini_game.status === 'active' &&
-                                phase_data.mini_game.type.slug !== 'visual_memory' &&
+                                !['visual_memory', 'royal_pyramid'].includes(phase_data.mini_game.type.slug) &&
                                 phase_data.mini_game.has_answered
                             "
                             class="mt-7 flex items-center gap-3 rounded-2xl border border-emerald-300/20 bg-emerald-300/10 p-5 text-emerald-200"

@@ -70,7 +70,7 @@ class GamePlayController extends Controller
 
         $miniGame = $round ? MiniGameSession::query()->where('game_round_id', $round->id)->with('type:id,slug,name,input_type,mechanic,instructions,cover_image')->first() : null;
         if ($miniGame && $game->current_phase === GamePhaseType::Inauguration) {
-            $usage = $miniGame->usages()->whereNull('resolved_at')->with('content:id,mini_game_type_id,prompt,options,metadata')->latest('position')->first();
+            $usage = $miniGame->usages()->whereNull('resolved_at')->with('content:id,mini_game_type_id,prompt,options,correct_answer,metadata')->latest('position')->first();
             $isMemory = $miniGame->type->slug === 'visual_memory';
             if ($isMemory && $miniGame->status->value === 'active' && ! $miniGame->memoryAttempts()->exists()) {
                 $memoryDecks->prepare($miniGame, now());
@@ -97,6 +97,25 @@ class GamePlayController extends Controller
                         'completed' => (bool) $attempt->completed_at,
                     ])
                 : collect();
+            $ownAnswer = ! $isMemory && $participant && $usage
+                ? Answer::query()
+                    ->where('mini_game_session_id', $miniGame->id)
+                    ->where('mini_game_content_id', $usage->mini_game_content_id)
+                    ->where('participant_id', $participant->id)
+                    ->first()
+                : null;
+            $answerCount = $isMemory
+                ? MemoryGameAttempt::query()->where('mini_game_session_id', $miniGame->id)->whereNotNull('completed_at')->count()
+                : ($usage ? Answer::query()->where('mini_game_session_id', $miniGame->id)->where('mini_game_content_id', $usage->mini_game_content_id)->count() : 0);
+            $participantCount = $game->participants()->whereIn('team_id', $miniGame->scores()->pluck('team_id'))->count();
+            $pyramidFeedback = null;
+            if ($miniGame->type->slug === 'royal_pyramid' && $ownAnswer && $usage) {
+                $submitted = $this->parsePyramidPlacements((string) data_get($ownAnswer->answer, 'value', ''));
+                $correct = $this->parsePyramidPlacements((string) data_get($usage->content->correct_answer, 'value', ''));
+                $pyramidFeedback = collect($correct)
+                    ->mapWithKeys(fn (int $level, string $item) => [$item => ($submitted[$item] ?? null) === $level])
+                    ->all();
+            }
             $phaseData = [
                 'mini_game' => [
                     'id' => $miniGame->id,
@@ -105,13 +124,14 @@ class GamePlayController extends Controller
                     'position' => $miniGame->current_position,
                     'question_count' => $miniGame->question_count,
                     'question' => $usage?->content,
-                    'answer_count' => $isMemory
-                        ? MemoryGameAttempt::query()->where('mini_game_session_id', $miniGame->id)->whereNotNull('completed_at')->count()
-                        : ($usage ? Answer::query()->where('mini_game_session_id', $miniGame->id)->where('mini_game_content_id', $usage->mini_game_content_id)->count() : 0),
-                    'participant_count' => $game->participants()->whereIn('team_id', $miniGame->scores()->pluck('team_id'))->count(),
+                    'answer_count' => $answerCount,
+                    'participant_count' => $participantCount,
+                    'all_answered' => $participantCount > 0 && $answerCount >= $participantCount,
                     'has_answered' => $isMemory
                         ? (bool) $memoryAttempt?->completed_at
-                        : (bool) ($participant && $usage && Answer::query()->where('mini_game_session_id', $miniGame->id)->where('mini_game_content_id', $usage->mini_game_content_id)->where('participant_id', $participant->id)->exists()),
+                        : (bool) $ownAnswer,
+                    'own_answer' => $ownAnswer ? (string) data_get($ownAnswer->answer, 'value', '') : null,
+                    'pyramid_feedback' => $pyramidFeedback,
                     'ready_count' => $miniGame->readiness()->count(),
                     'is_ready' => (bool) ($participant && $miniGame->readiness()->where('participant_id', $participant->id)->exists()),
                     'memory' => $isMemory ? $memoryDecks->state($memoryAttempt) : null,
@@ -473,5 +493,20 @@ class GamePlayController extends Controller
         return ($teamId && isset($teamPlayerNames[$teamId]))
             ? $teamPlayerNames[$teamId]
             : (data_get($team, 'name') ?: $fallback);
+    }
+
+    /** @return array<string, int> */
+    private function parsePyramidPlacements(string $value): array
+    {
+        $placements = [];
+
+        foreach (explode('|', $value) as $placement) {
+            [$item, $level] = array_pad(explode(':', $placement, 2), 2, null);
+            if ($item !== null && $item !== '' && is_numeric($level)) {
+                $placements[$item] = (int) $level;
+            }
+        }
+
+        return $placements;
     }
 }

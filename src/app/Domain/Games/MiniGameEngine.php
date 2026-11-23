@@ -13,6 +13,7 @@ use App\Models\MiniGameContent;
 use App\Models\MiniGameSession;
 use App\Models\TeamCardEffect;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 final class MiniGameEngine
@@ -43,8 +44,8 @@ final class MiniGameEngine
             ->whereNotIn('id', GameContentUsage::query()->where('game_session_id', $game->id)->select('mini_game_content_id'))
             ->count();
         $questionCount = match ($auction->miniGameType->slug) {
-            'visual_memory' => 1,
-            'logic' => 3,
+            'visual_memory', 'extreme_wheel' => 1,
+            'logic', 'royal_pyramid', 'royal_baccalaureate' => 3,
             default => $round->number === 1 ? 10 : min(3, $availableCount),
         };
         if ($availableCount < $questionCount || $questionCount === 0) {
@@ -101,6 +102,7 @@ final class MiniGameEngine
             ->firstOrFail();
         $usage = $session->usages()->whereNull('resolved_at')->with('content')->latest('position')->firstOrFail();
         $isMemory = $session->type()->value('slug') === 'visual_memory';
+        $typeSlug = $session->type()->value('slug');
         $correct = $isMemory ? null : $this->canonical($usage->content->correct_answer);
         $auction = AuctionResult::query()->where('game_round_id', $session->game_round_id)->with('advantage')->firstOrFail();
 
@@ -139,10 +141,57 @@ final class MiniGameEngine
                 ->where('team_id', $score->team_id)
                 ->with('participant')
                 ->get();
+            if ($typeSlug === 'royal_baccalaureate') {
+                $validWords = (int) round($answers->avg(fn (Answer $answer) => $this->baccalaureateScore($answer, $usage->content)) ?? 0);
+                $maximum = $session->gameRound->number === 1 ? ($usage->position === 1 ? 334 : 333) : self::CORRECT_POINTS;
+                $award = (int) round($maximum * $validWords / 5);
+                $responseTime = $answers->isEmpty() ? 0 : (int) round($answers->avg(
+                    fn (Answer $answer) => max(0, (int) $usage->presented_at->diffInMilliseconds($answer->submitted_at)),
+                ));
+                $score->increment('score', $award);
+                $score->increment('correct_answers', $validWords);
+                $score->increment('response_time_ms', $responseTime);
+                if ($award > 0) {
+                    $this->points->handle(
+                        $score->team,
+                        $award,
+                        'baccalaureate_performance',
+                        "baccalaureate:{$session->id}:{$usage->id}:{$score->team_id}",
+                        'game_content_usage',
+                        $usage->id,
+                    );
+                }
+
+                continue;
+            }
+            if ($typeSlug === 'extreme_wheel') {
+                $totals = $answers->map(fn (Answer $answer) => (float) ($answer->answer['value'] ?? 0))->sort()->values();
+                $wheelScore = $totals->isEmpty() ? 0 : (int) round($totals->get(intdiv($totals->count(), 2)));
+                $wheelScore = max(-10000, min(10000, $wheelScore));
+                $responseTime = $answers->isEmpty() ? 0 : (int) round($answers->avg(
+                    fn (Answer $answer) => max(0, (int) $usage->presented_at->diffInMilliseconds($answer->submitted_at)),
+                ));
+                $score->increment('score', $wheelScore);
+                $score->increment('correct_answers', 3);
+                $score->increment('response_time_ms', $responseTime);
+                $pointAward = $session->gameRound->number === 1 ? max(0, min(1000, $wheelScore)) : max(0, $wheelScore);
+                if ($pointAward > 0) {
+                    $this->points->handle(
+                        $score->team,
+                        $pointAward,
+                        'extreme_wheel_result',
+                        "extreme-wheel:{$session->id}:{$score->team_id}",
+                        'mini_game_session',
+                        $session->id,
+                    );
+                }
+
+                continue;
+            }
             $selected = $this->teamAnswer($answers);
             if ($selected !== null && hash_equals($correct, $selected)) {
                 $responseTime = $this->teamResponseTime($answers, $selected, $usage->presented_at);
-                $award = $session->type()->value('slug') === 'logic' && $session->gameRound->number === 1
+                $award = in_array($session->type()->value('slug'), ['logic', 'royal_pyramid'], true) && $session->gameRound->number === 1
                     ? ($usage->position === 1 ? 334 : 333)
                     : self::CORRECT_POINTS;
                 $multiplier = TeamCardEffect::query()->where('game_session_id', $game->id)->where('team_id', $score->team_id)
@@ -264,7 +313,12 @@ final class MiniGameEngine
         ]);
         $session->update(['current_position' => $position]);
 
-        $deadline = now()->addSeconds($game->settings->question_duration_seconds);
+        $deadline = match ($session->type()->value('slug')) {
+            'royal_pyramid' => $session->started_at->copy()->addSeconds(180),
+            'royal_baccalaureate' => now()->addSeconds(60),
+            'extreme_wheel' => now()->addSeconds(180),
+            default => now()->addSeconds($game->settings->question_duration_seconds),
+        };
         $game->update(['phase_deadline_at' => $deadline]);
         $game->phases()->whereNull('completed_at')->latest('id')->firstOrFail()->update(['deadline_at' => $deadline]);
     }
@@ -313,5 +367,28 @@ final class MiniGameEngine
 
         // Prefixing prevents PHP from coercing numeric answer keys ("7") to integers during vote counting.
         return 'value:'.mb_strtolower($value, 'UTF-8');
+    }
+
+    private function baccalaureateScore(Answer $answer, MiniGameContent $content): int
+    {
+        $words = explode('|', (string) ($answer->answer['value'] ?? ''));
+        $letter = $this->plainWord((string) data_get($content->metadata, 'letter', ''));
+        $categories = data_get($content->metadata, 'categories', []);
+        $score = 0;
+
+        foreach ($categories as $index => $category) {
+            $word = $this->plainWord($words[$index] ?? '');
+            $accepted = array_map(fn (string $value) => $this->plainWord($value), $category['accepted_words'] ?? []);
+            if ($word !== '' && str_starts_with($word, $letter) && ($accepted === [] || in_array($word, $accepted, true))) {
+                $score++;
+            }
+        }
+
+        return $score;
+    }
+
+    private function plainWord(string $value): string
+    {
+        return mb_strtolower(Str::ascii(trim($value)), 'UTF-8');
     }
 }

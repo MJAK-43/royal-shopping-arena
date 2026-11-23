@@ -44,6 +44,12 @@ class AdminMiniGameController extends Controller
             $contents = $contents->groupBy(fn ($content) => $content->metadata['logic_category'] ?? 'legacy')
                 ->shuffle()->take(3)->map(fn ($category) => $category->random())->values();
         }
+        if ($miniGame->slug === 'royal_pyramid') {
+            $contents = $contents->shuffle()->take(3)->values();
+        }
+        if ($miniGame->slug === 'royal_baccalaureate') {
+            $contents = $contents->shuffle()->take(5)->values();
+        }
 
         $questions = $contents->map(fn ($content) => [
             'id' => $content->id,
