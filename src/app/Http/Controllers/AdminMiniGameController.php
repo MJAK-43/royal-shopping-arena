@@ -35,19 +35,24 @@ class AdminMiniGameController extends Controller
     {
         $this->authorizeAdmin($request);
 
-        $questions = $miniGame->contents()
+        $contents = $miniGame->contents()
             ->where('active', true)
             ->orderBy('id')
             ->when($miniGame->slug === 'visual_memory', fn ($query) => $query->limit(1))
-            ->get()
-            ->map(fn ($content) => [
-                'id' => $content->id,
-                'prompt' => $content->prompt,
-                'options' => $content->options,
-                'correct_answer' => (string) ($content->correct_answer['value'] ?? ''),
-                'difficulty' => $content->difficulty,
-                'metadata' => $content->metadata,
-            ]);
+            ->get();
+        if ($miniGame->slug === 'logic') {
+            $contents = $contents->groupBy(fn ($content) => $content->metadata['logic_category'] ?? 'legacy')
+                ->shuffle()->take(3)->map(fn ($category) => $category->random())->values();
+        }
+
+        $questions = $contents->map(fn ($content) => [
+            'id' => $content->id,
+            'prompt' => $content->prompt,
+            'options' => $content->options,
+            'correct_answer' => (string) ($content->correct_answer['value'] ?? ''),
+            'difficulty' => $content->difficulty,
+            'metadata' => $content->metadata,
+        ]);
 
         return Inertia::render('admin/mini-games/Test', [
             'mini_game' => $miniGame->only(['id', 'slug', 'name', 'input_type', 'mechanic', 'gameplay_scope', 'instructions', 'cover_image', 'active']),

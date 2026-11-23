@@ -22,6 +22,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useGameExperience } from '@/composables/useGameExperience';
 import { echo } from '@/lib/echo';
+import LogicPuzzleInteraction, { type LogicPuzzleMetadata } from '@/components/LogicPuzzleInteraction.vue';
 import MemoryPairsGame, { type MemoryGameState } from '@/components/MemoryPairsGame.vue';
 import MiniGameInteraction from '@/components/MiniGameInteraction.vue';
 import PlayerAvatar from '@/components/PlayerAvatar.vue';
@@ -50,7 +51,12 @@ type MiniGame = {
     };
     position: number;
     question_count: number;
-    question: { id: number; prompt: string; options: string[] | null; metadata?: { image?: string; min?: number; max?: number } | null } | null;
+    question: {
+        id: number;
+        prompt: string;
+        options: string[] | null;
+        metadata?: ({ image?: string; min?: number; max?: number } & LogicPuzzleMetadata) | null;
+    } | null;
     answer_count: number;
     participant_count: number;
     has_answered: boolean;
@@ -772,7 +778,9 @@ onBeforeUnmount(() => {
                                             {{
                                                 phase_data.mini_game.type.slug === 'visual_memory'
                                                     ? 'Retrouver les 8 paires de photos.'
-                                                    : 'Cumuler le plus de bonnes réponses.'
+                                                    : phase_data.mini_game.type.slug === 'logic'
+                                                      ? 'Résoudre 3 casse-têtes de 3 catégories différentes.'
+                                                      : 'Cumuler le plus de bonnes réponses.'
                                             }}
                                         </p>
                                     </div>
@@ -786,7 +794,9 @@ onBeforeUnmount(() => {
                                             {{
                                                 phase_data.mini_game.type.slug === 'visual_memory'
                                                     ? 'Paires, puis erreurs, puis temps.'
-                                                    : "Score, puis rapidité médiane de l'équipe."
+                                                    : phase_data.mini_game.type.slug === 'logic'
+                                                      ? 'Bonnes solutions, puis temps de réponse.'
+                                                      : "Score, puis rapidité médiane de l'équipe."
                                             }}
                                         </p>
                                     </div>
@@ -842,8 +852,15 @@ onBeforeUnmount(() => {
                             "
                             class="mt-7"
                         >
+                            <LogicPuzzleInteraction
+                                v-if="phase_data.mini_game.question && phase_data.mini_game.type.slug === 'logic'"
+                                v-model="answer"
+                                :question="phase_data.mini_game.question"
+                                :disabled="busy || questionExpired"
+                                @submit="submitAnswer"
+                            />
                             <MiniGameInteraction
-                                v-if="phase_data.mini_game.question"
+                                v-else-if="phase_data.mini_game.question"
                                 v-model="answer"
                                 :mechanic="phase_data.mini_game.type.mechanic"
                                 :input-type="phase_data.mini_game.type.input_type"
@@ -857,7 +874,7 @@ onBeforeUnmount(() => {
                                 :disabled="busy || answer === '' || questionExpired"
                                 @click="submitAnswer"
                             >
-                                Verrouiller ma réponse
+                                {{ phase_data.mini_game.type.slug === 'logic' ? 'Valider ma solution' : 'Verrouiller ma réponse' }}
                             </button>
                             <p
                                 v-if="actionError"

@@ -42,7 +42,11 @@ final class MiniGameEngine
             ->where('active', true)
             ->whereNotIn('id', GameContentUsage::query()->where('game_session_id', $game->id)->select('mini_game_content_id'))
             ->count();
-        $questionCount = $auction->miniGameType->slug === 'visual_memory' ? 1 : ($round->number === 1 ? 10 : min(3, $availableCount));
+        $questionCount = match ($auction->miniGameType->slug) {
+            'visual_memory' => 1,
+            'logic' => 3,
+            default => $round->number === 1 ? 10 : min(3, $availableCount),
+        };
         if ($availableCount < $questionCount || $questionCount === 0) {
             throw ValidationException::withMessages(['mini_game' => 'La banque de contenus inédits est insuffisante pour cette manche.']);
         }
@@ -138,7 +142,9 @@ final class MiniGameEngine
             $selected = $this->teamAnswer($answers);
             if ($selected !== null && hash_equals($correct, $selected)) {
                 $responseTime = $this->teamResponseTime($answers, $selected, $usage->presented_at);
-                $award = self::CORRECT_POINTS;
+                $award = $session->type()->value('slug') === 'logic' && $session->gameRound->number === 1
+                    ? ($usage->position === 1 ? 334 : 333)
+                    : self::CORRECT_POINTS;
                 $multiplier = TeamCardEffect::query()->where('game_session_id', $game->id)->where('team_id', $score->team_id)
                     ->where('effect_key', 'multiplier_x5')->whereNull('consumed_at')->where('expires_after_round', '>=', $game->current_round)->exists();
                 if ($multiplier) {
@@ -230,6 +236,14 @@ final class MiniGameEngine
             ->where('mini_game_type_id', $session->mini_game_type_id)
             ->where('active', true)
             ->whereNotIn('id', $usedInGame);
+        if ($session->type()->value('slug') === 'logic') {
+            $usedCategories = $session->usages()->with('content:id,metadata')->get()
+                ->pluck('content.metadata.logic_category')->filter()->values()->all();
+            $base->whereNotNull('metadata->logic_category');
+            if ($usedCategories !== []) {
+                $base->whereNotIn('metadata->logic_category', $usedCategories);
+            }
+        }
         $available = (clone $base)->whereNotIn('id', $recentAcrossGames)->get();
         if ($available->isEmpty()) {
             $available = $base->get();

@@ -32,7 +32,7 @@ class AdminMiniGamesTest extends TestCase
                 ->component('admin/mini-games/Index')
                 ->has('mini_games', 22)
                 ->where('totals.games', 22)
-                ->where('totals.questions', 130));
+                ->where('totals.questions', 144));
     }
 
     public function test_admin_can_test_a_game_with_its_answers_without_creating_a_session(): void
@@ -51,6 +51,19 @@ class AdminMiniGamesTest extends TestCase
 
         $this->assertDatabaseCount('game_sessions', 0);
         $this->assertDatabaseCount('answers', 0);
+    }
+
+    public function test_admin_logic_tester_draws_three_distinct_categories(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+        $this->actingAs($admin)->get(route('admin.mini-games.show', 'logic'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('mini_game.slug', 'logic')
+                ->has('questions', 3)
+                ->where('questions', fn ($questions) => collect($questions)
+                    ->pluck('metadata.logic_category')->unique()->count() === 3));
     }
 
     public function test_organizer_cannot_open_the_game_tester(): void

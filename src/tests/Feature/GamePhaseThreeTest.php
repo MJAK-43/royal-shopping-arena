@@ -103,7 +103,7 @@ class GamePhaseThreeTest extends TestCase
     public function test_catalog_contains_diverse_types_and_a_testable_content_bank(): void
     {
         $this->assertDatabaseCount('mini_game_types', 22);
-        $this->assertDatabaseCount('mini_game_contents', 130);
+        $this->assertDatabaseCount('mini_game_contents', 154);
         $this->assertDatabaseCount('auction_advantages', 6);
         $this->assertSame(2, AuctionAdvantage::query()->where('active', true)->count());
     }
@@ -128,7 +128,11 @@ class GamePhaseThreeTest extends TestCase
         $this->assertSame(GamePhaseType::Inauguration, $game->current_phase);
         $miniGame = MiniGameSession::query()->with('type')->firstOrFail();
         $this->assertContains($miniGame->type->gameplay_scope, ['inauguration', 'both']);
-        $this->assertSame($miniGame->type->slug === 'visual_memory' ? 1 : 10, $miniGame->question_count);
+        $this->assertSame(match ($miniGame->type->slug) {
+            'visual_memory' => 1,
+            'logic' => 3,
+            default => 10,
+        }, $miniGame->question_count);
         $this->assertSame(0, $miniGame->current_position);
         $this->assertSame('briefing', $miniGame->status->value);
         $this->assertNull($game->phase_deadline_at);
@@ -318,6 +322,52 @@ class GamePhaseThreeTest extends TestCase
         $this->assertSame([980, 1000], $game->teams()->whereHas('participants')->orderBy('id')->pluck('points')->all());
         $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
         Carbon::setTestNow();
+    }
+
+    public function test_logic_express_uses_three_distinct_random_puzzle_categories_and_awards_up_to_one_thousand_points(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame();
+        $this->start($game, $organizer);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        AuctionResult::query()->firstOrFail()->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'logic')->value('id'),
+        ]);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+
+        $session = MiniGameSession::query()->with('type')->firstOrFail();
+        $this->assertSame('logic', $session->type->slug);
+        $this->assertSame(3, $session->question_count);
+        $game = $this->launchMiniGame($game, $organizer, 'launch-logic-puzzles');
+        $categories = [];
+
+        for ($position = 1; $position <= 3; $position++) {
+            $usage = $session->usages()->whereNull('resolved_at')->with('content')->firstOrFail();
+            $categories[] = $usage->content->metadata['logic_category'];
+            $correct = $usage->content->correct_answer['value'];
+            foreach ($participants as $index => $participant) {
+                $this->withCookie('rsa_reconnect', $participant['token'])->post(route('games.answer', $game), [
+                    'answer' => $correct,
+                    'idempotency_key' => "logic-{$position}-{$index}",
+                ])->assertRedirect()->assertSessionHasNoErrors();
+            }
+        }
+
+        $this->assertCount(3, array_unique($categories));
+        $this->assertSame([1000, 1000], $session->scores()->orderBy('team_id')->pluck('score')->all());
+        $this->assertSame([1000, 1000], $game->teams()->whereHas('participants')->orderBy('id')->pluck('points')->all());
+        $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
+
+        ['game' => $nextGame, 'organizer' => $nextOrganizer] = $this->createGame();
+        $this->start($nextGame, $nextOrganizer);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        AuctionResult::query()->latest('id')->firstOrFail()->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'logic')->value('id'),
+        ]);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        $this->launchMiniGame($nextGame, $nextOrganizer, 'launch-next-logic-puzzles');
+        $nextContentId = MiniGameSession::query()->where('game_session_id', $nextGame->id)->firstOrFail()
+            ->usages()->value('mini_game_content_id');
+        $this->assertNotContains($nextContentId, $session->usages()->pluck('mini_game_content_id'));
     }
 
     public function test_inauguration_ranking_uses_response_time_after_score(): void

@@ -2,6 +2,7 @@
 import { Head, Link } from '@inertiajs/vue3';
 import { CheckCircle2, ChevronRight, Crown, RotateCcw, Sparkles, XCircle } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
+import LogicPuzzleInteraction, { type LogicPuzzleMetadata } from '@/components/LogicPuzzleInteraction.vue';
 import MemoryPairsGame, { type MemoryGameState } from '@/components/MemoryPairsGame.vue';
 import MiniGameInteraction from '@/components/MiniGameInteraction.vue';
 
@@ -11,7 +12,7 @@ type Question = {
     options: string[] | null;
     correct_answer: string;
     difficulty: number;
-    metadata: { image?: string; min?: number; max?: number } | null;
+    metadata: ({ image?: string; min?: number; max?: number } & LogicPuzzleMetadata) | null;
 };
 
 type MiniGame = {
@@ -126,14 +127,24 @@ const completeMemory = (state: MemoryGameState) => {
                 </div>
                 <template v-else>
                     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-6 py-4">
-                        <p class="font-bold text-violet-100/65">Question {{ currentIndex + 1 }} / {{ questions.length }}</p>
+                        <p class="font-bold text-violet-100/65">
+                            {{ mini_game.slug === 'logic' ? 'Défi' : 'Question' }} {{ currentIndex + 1 }} / {{ questions.length }}
+                        </p>
                         <p class="rounded-full bg-amber-300/10 px-3 py-1 font-black text-amber-200">Score {{ score }}</p>
                     </div>
                     <div class="p-6 sm:p-8">
                         <h2 class="text-2xl font-black leading-snug sm:text-3xl">{{ currentQuestion.prompt }}</h2>
 
                         <div class="mt-7">
+                            <LogicPuzzleInteraction
+                                v-if="mini_game.slug === 'logic'"
+                                v-model="answer"
+                                :question="currentQuestion"
+                                :disabled="revealed"
+                                @submit="validate"
+                            />
                             <MiniGameInteraction
+                                v-else
                                 v-model="answer"
                                 :mechanic="mini_game.mechanic"
                                 :input-type="mini_game.input_type"
@@ -161,10 +172,16 @@ const completeMemory = (state: MemoryGameState) => {
 
                         <div class="mt-7 flex justify-end">
                             <button v-if="!revealed" type="button" class="royal-button royal-button--gold" :disabled="!hasAnswer" @click="validate">
-                                Valider la réponse
+                                {{ mini_game.slug === 'logic' ? 'Valider ma solution' : 'Valider la réponse' }}
                             </button>
                             <button v-else type="button" class="royal-button royal-button--gold" @click="next">
-                                {{ currentIndex === questions.length - 1 ? 'Voir le résultat' : 'Question suivante' }}
+                                {{
+                                    currentIndex === questions.length - 1
+                                        ? 'Voir le résultat'
+                                        : mini_game.slug === 'logic'
+                                          ? 'Défi suivant'
+                                          : 'Question suivante'
+                                }}
                                 <ChevronRight class="h-4 w-4" />
                             </button>
                         </div>

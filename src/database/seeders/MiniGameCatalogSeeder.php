@@ -17,7 +17,7 @@ class MiniGameCatalogSeeder extends Seeder
             ['fair_price', 'Le Juste Prix', 'number', 'price-slider', 'inauguration', 'Estimez le prix du produit avec le curseur. La valeur exacte rapporte les points.', '/images/games/sneaker.webp'],
             ['reflex', 'Réflexes Royaux', 'choice', 'speed-tap', 'both', 'Attendez le signal puis touchez la cible correcte le plus vite possible.', '/images/games/headphones.webp'],
             ['observation', 'Œil de Lynx', 'choice', 'photo-observation', 'both', 'Inspectez la photo et repérez le détail demandé.', '/images/games/mall.webp'],
-            ['logic', 'Logique Express', 'choice', 'logic-board', 'both', 'Résolvez le casse-tête en croisant les indices.', '/images/games/chair.webp'],
+            ['logic', 'Logique Express', 'choice', 'logic-puzzle-mix', 'both', 'Résolvez 3 casse-têtes issus de 3 catégories différentes avant la fin du chronomètre. Les catégories et les défis changent à chaque partie.', '/images/games/chair.webp'],
             ['ranking', 'Ordre Royal', 'choice', 'order-board', 'inauguration', 'Reconstituez le bon ordre du premier au dernier.', '/images/games/watch.webp'],
             ['mystery_word', 'Mot Mystère', 'text', 'word-reveal', 'inauguration', 'Retrouvez le mot caché grâce aux indices révélés.', '/images/games/camera.webp'],
             ['sequence', 'Suite Éclair', 'text', 'sequence-board', 'both', 'Trouvez l’élément qui complète la suite visuelle ou numérique.', '/images/games/watch.webp'],
@@ -118,6 +118,7 @@ class MiniGameCatalogSeeder extends Seeder
         $this->content('logic', 'logic-sequence', 'Quel nombre complète 2, 4, 8, 16, … ?', ['32', '24', '18', '20'], '32');
         $this->content('logic', 'logic-intruder', "Quel élément n'est pas un fruit ?", ['Pomme', 'Poire', 'Carotte', 'Banane'], 'Carotte');
         $this->content('logic', 'logic-days', 'Si demain est mardi, quel jour sommes-nous ?', ['Lundi', 'Dimanche', 'Mercredi', 'Samedi'], 'Lundi');
+        $this->seedLogicPuzzles();
 
         $this->content('ranking', 'rank-sizes', 'Quel ordre va du plus petit au plus grand ?', ['Fourmi, chat, éléphant', 'Chat, fourmi, éléphant', 'Éléphant, chat, fourmi', 'Fourmi, éléphant, chat'], 'Fourmi, chat, éléphant');
         $this->content('ranking', 'rank-time', 'Quel ordre chronologique est correct ?', ['Matin, midi, soir', 'Soir, matin, midi', 'Midi, matin, soir', 'Matin, soir, midi'], 'Matin, midi, soir');
@@ -160,7 +161,7 @@ class MiniGameCatalogSeeder extends Seeder
         }
     }
 
-    private function content(string $typeSlug, string $key, string $prompt, ?array $options, string $correct): void
+    private function content(string $typeSlug, string $key, string $prompt, ?array $options, string $correct, ?array $metadata = null): void
     {
         $type = MiniGameType::query()->where('slug', $typeSlug)->firstOrFail();
         MiniGameContent::query()->updateOrCreate(['content_key' => $key], [
@@ -168,11 +169,60 @@ class MiniGameCatalogSeeder extends Seeder
             'prompt' => $prompt,
             'options' => $options,
             'correct_answer' => ['value' => $correct],
-            'metadata' => in_array($typeSlug, ['visual_memory', 'fair_price', 'observation', 'image_puzzle', 'store_capture'], true)
+            'metadata' => $metadata ?? (in_array($typeSlug, ['visual_memory', 'fair_price', 'observation', 'image_puzzle', 'store_capture'], true)
                 ? ['image' => $type->cover_image]
-                : null,
+                : null),
             'difficulty' => 1,
             'active' => true,
         ]);
+    }
+
+    private function seedLogicPuzzles(): void
+    {
+        $puzzles = [
+            ['sequence-double', 'sequences', 'Suites logiques', 'Quel élément complète cette suite ?', ['32', '24', '30', '18'], '32', ['sequence' => ['2', '4', '8', '16', '?'], 'hint' => 'Chaque nombre est multiplié par 2.']],
+            ['sequence-squares', 'sequences', 'Suites logiques', 'Quel nombre complète la suite des carrés ?', ['25', '20', '24', '36'], '25', ['sequence' => ['1', '4', '9', '16', '?'], 'hint' => '1², 2², 3², 4²…']],
+            ['sequence-letters', 'sequences', 'Suites logiques', 'Quelle lettre vient ensuite ?', ['I', 'H', 'J', 'K'], 'I', ['sequence' => ['A', 'C', 'E', 'G', '?'], 'hint' => 'Une lettre sur deux.']],
+            ['sequence-colors', 'sequences', 'Suites logiques', 'Quelle couleur complète le motif ?', ['OR', 'VIOLET', 'BLEU', 'ROUGE'], 'OR', ['sequence' => ['OR', 'VIOLET', 'OR', 'VIOLET', '?'], 'hint' => 'Deux couleurs alternent.']],
+
+            ['intruder-shapes', 'intruder', "Trouvez l'intrus", 'Quelle forme ne respecte pas le motif ?', ['■', '●', '▲', '◆'], '■', ['symbols' => ['▲', '▲', '■', '▲'], 'hint' => 'Trois formes sont identiques.']],
+            ['intruder-color', 'intruder', "Trouvez l'intrus", 'Quelle couleur est différente des autres ?', ['BLEU', 'OR', 'VERT', 'ROUGE'], 'BLEU', ['symbols' => ['OR', 'OR', 'BLEU', 'OR'], 'hint' => 'Une seule couleur apparaît une fois.']],
+            ['intruder-number', 'intruder', "Trouvez l'intrus", "Quel nombre n'est pas pair ?", ['7', '2', '4', '8'], '7', ['symbols' => ['2', '4', '7', '8'], 'hint' => 'Trois nombres sont divisibles par 2.']],
+            ['intruder-letter', 'intruder', "Trouvez l'intrus", "Quelle lettre n'est pas une voyelle ?", ['K', 'A', 'E', 'I'], 'K', ['symbols' => ['A', 'E', 'K', 'I'], 'hint' => 'Trois lettres sont des voyelles.']],
+
+            ['grid-shapes', 'grids', 'Grilles logiques', 'Quel symbole remplace le point d’interrogation ?', ['■', '▲', '●', '◆'], '■', ['grid' => ['▲', '●', '■', '▲', '●', '?'], 'columns' => 3, 'hint' => 'Les deux lignes suivent le même ordre.']],
+            ['grid-alternate', 'grids', 'Grilles logiques', 'Quelle forme complète la matrice ?', ['■', '●', '▲', '◆'], '■', ['grid' => ['●', '■', '●', '■', '●', '?'], 'columns' => 3, 'hint' => 'Chaque ligne alterne cercle et carré.']],
+            ['grid-numbers', 'grids', 'Grilles logiques', 'Quel nombre manque dans la grille ?', ['6', '5', '7', '8'], '6', ['grid' => ['1', '2', '3', '2', '4', '?'], 'columns' => 3, 'hint' => 'La deuxième ligne vaut deux fois la première.']],
+            ['grid-colors', 'grids', 'Grilles logiques', 'Quelle couleur complète la dernière case ?', ['BLEU', 'OR', 'VIOLET', 'VERT'], 'BLEU', ['grid' => ['OR', 'BLEU', 'OR', 'BLEU', 'OR', '?'], 'columns' => 3, 'hint' => 'Les couleurs alternent case après case.']],
+
+            ['maze-crown', 'mazes', 'Chemins et labyrinthes', 'Quel chemin conduit à la couronne sans toucher les murs ?', ['→ → ↓ ↓ →', '↓ → → ↑ →', '→ ↓ ← ↓ →', '↓ ↓ → → ↑'], '→ → ↓ ↓ →', ['maze' => ['S..#', '##..', '...T'], 'hint' => 'S = départ, T = trésor, les cases sombres sont bloquées.']],
+            ['maze-key', 'mazes', 'Chemins et labyrinthes', 'Quel trajet permet de rejoindre la clé ?', ['↓ ↓ → →', '→ → ↓ ↓', '↓ → ↑ →', '→ ↓ ← ↓'], '↓ ↓ → →', ['maze' => ['S#..', '.#..', '..T.'], 'hint' => 'Ne traversez jamais un mur.']],
+            ['maze-gem', 'mazes', 'Chemins et labyrinthes', 'Choisissez le seul trajet valide vers le diamant.', ['→ ↓ ↓ → →', '↓ → → ↓ →', '→ → ↓ ← ↓', '↓ ↓ ← → →'], '→ ↓ ↓ → →', ['maze' => ['S.##', '#.##', '#..T'], 'hint' => 'Suivez les couloirs clairs.']],
+            ['maze-tower', 'mazes', 'Chemins et labyrinthes', 'Quelle route atteint la tour ?', ['↓ → ↓ →', '→ ↓ → ↓', '↓ ↓ → ↑', '→ → ↓ ←'], '↓ → ↓ →', ['maze' => ['S#.', '..#', '#.T'], 'hint' => 'Une seule proposition évite toutes les cases bloquées.']],
+
+            ['assembly-diamond', 'assembly', 'Pièces à assembler', 'Quelle figure obtient-on en réunissant ces deux triangles ?', ['◆', '●', '■', '★'], '◆', ['pieces' => ['◢', '◤'], 'target' => 'Assemblez les côtés les plus longs.', 'hint' => 'Deux triangles peuvent former un losange.']],
+            ['assembly-square', 'assembly', 'Pièces à assembler', 'Quelle figure reconstitue ces quatre coins ?', ['■', '▲', '●', '◆'], '■', ['pieces' => ['◰', '◳', '◲', '◱'], 'target' => 'Réunissez les quatre angles droits.', 'hint' => 'Les quatre coins ferment une forme à quatre côtés.']],
+            ['assembly-circle', 'assembly', 'Pièces à assembler', 'Quelle forme apparaît lorsque les deux demi-disques sont réunis ?', ['●', '◆', '▲', '■'], '●', ['pieces' => ['◐', '◑'], 'target' => 'Alignez les bords droits.', 'hint' => 'Les deux moitiés sont complémentaires.']],
+            ['assembly-arrow', 'assembly', 'Pièces à assembler', 'Quel motif forment la pointe et la tige ?', ['Flèche', 'Couronne', 'Étoile', 'Clé'], 'Flèche', ['pieces' => ['▲', '▮'], 'target' => 'Placez la pointe au-dessus de la tige.', 'hint' => 'La figure indique une direction.']],
+
+            ['deduction-chests', 'deduction_royal', 'Déduction royale', 'Un seul coffre dit vrai. Où se trouve la clé ?', ['Coffre B', 'Coffre A', 'Coffre C', 'Aucun'], 'Coffre B', ['clues' => ['Coffre A : « La clé est dans B. »', 'Coffre B : « La clé est dans A ou C. »', 'Coffre C : « La clé n’est pas dans B. »'], 'hint' => 'Une seule affirmation est vraie.']],
+            ['deduction-crowns', 'deduction_royal', 'Déduction royale', 'Lina est devant Sam, Sam est devant Noor. Qui est au milieu ?', ['Sam', 'Lina', 'Noor', 'Impossible'], 'Sam', ['clues' => ['Lina > Sam', 'Sam > Noor'], 'hint' => 'Reconstituez la file de gauche à droite.']],
+            ['deduction-doors', 'deduction_royal', 'Déduction royale', 'La porte rouge est à gauche de la bleue et la verte est à droite de la bleue. Quelle porte est au centre ?', ['Bleue', 'Rouge', 'Verte', 'Impossible'], 'Bleue', ['clues' => ['Rouge est à gauche de Bleue.', 'Verte est à droite de Bleue.'], 'hint' => 'Placez les trois portes sur une ligne.']],
+            ['deduction-jewels', 'deduction_royal', 'Déduction royale', 'Le rubis vaut plus que l’émeraude, qui vaut plus que le saphir. Quel joyau vaut le moins ?', ['Saphir', 'Rubis', 'Émeraude', 'Même valeur'], 'Saphir', ['clues' => ['Rubis > Émeraude', 'Émeraude > Saphir'], 'hint' => 'Suivez les deux comparaisons.']],
+        ];
+
+        $keys = [];
+        foreach ($puzzles as [$key, $category, $label, $prompt, $options, $correct, $visual]) {
+            $contentKey = "logic-puzzle-{$key}";
+            $keys[] = $contentKey;
+            $this->content('logic', $contentKey, $prompt, $options, $correct, [
+                'logic_category' => $category,
+                'category_label' => $label,
+                ...$visual,
+            ]);
+        }
+
+        $logicType = MiniGameType::query()->where('slug', 'logic')->firstOrFail();
+        MiniGameContent::query()->where('mini_game_type_id', $logicType->id)->whereNotIn('content_key', $keys)->update(['active' => false]);
     }
 }
