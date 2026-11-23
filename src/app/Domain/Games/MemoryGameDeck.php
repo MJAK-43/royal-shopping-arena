@@ -5,6 +5,7 @@ namespace App\Domain\Games;
 use App\Models\MemoryGameAttempt;
 use App\Models\MiniGameSession;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 final class MemoryGameDeck
 {
@@ -21,24 +22,30 @@ final class MemoryGameDeck
 
     public function prepare(MiniGameSession $session, Carbon $startedAt): void
     {
-        $deck = array_merge(self::IMAGES, self::IMAGES);
-        for ($index = count($deck) - 1; $index > 0; $index--) {
-            $swap = random_int(0, $index);
-            [$deck[$index], $deck[$swap]] = [$deck[$swap], $deck[$index]];
-        }
+        DB::transaction(function () use ($session, $startedAt) {
+            $session = MiniGameSession::query()->with('gameRound.gameSession')->lockForUpdate()->findOrFail($session->id);
+            $deck = MemoryGameAttempt::query()->where('mini_game_session_id', $session->id)->first(['deck'])?->deck;
+            if (! is_array($deck)) {
+                $deck = array_merge(self::IMAGES, self::IMAGES);
+                for ($index = count($deck) - 1; $index > 0; $index--) {
+                    $swap = random_int(0, $index);
+                    [$deck[$index], $deck[$swap]] = [$deck[$swap], $deck[$index]];
+                }
+            }
 
-        $session->gameRound->gameSession->participants()->whereIn('team_id', $session->scores()->pluck('team_id'))->each(
-            fn ($participant) => MemoryGameAttempt::query()->firstOrCreate(
-                ['mini_game_session_id' => $session->id, 'participant_id' => $participant->id],
-                [
-                    'game_session_id' => $session->game_session_id,
-                    'team_id' => $participant->team_id,
-                    'deck' => $deck,
-                    'matched_indices' => [],
-                    'started_at' => $startedAt,
-                ],
-            ),
-        );
+            $session->gameRound->gameSession->participants()->whereIn('team_id', $session->scores()->pluck('team_id'))->each(
+                fn ($participant) => MemoryGameAttempt::query()->firstOrCreate(
+                    ['mini_game_session_id' => $session->id, 'participant_id' => $participant->id],
+                    [
+                        'game_session_id' => $session->game_session_id,
+                        'team_id' => $participant->team_id,
+                        'deck' => $deck,
+                        'matched_indices' => [],
+                        'started_at' => $startedAt,
+                    ],
+                ),
+            );
+        });
     }
 
     /** @return array<string, mixed> */

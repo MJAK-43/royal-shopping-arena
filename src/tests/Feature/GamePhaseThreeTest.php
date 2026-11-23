@@ -270,6 +270,9 @@ class GamePhaseThreeTest extends TestCase
         $this->assertSame(1, $session->question_count);
         $game = $this->launchMiniGame($game, $organizer, 'launch-memory-pairs');
         $this->assertDatabaseCount('memory_game_attempts', 2);
+        MemoryGameAttempt::query()->delete();
+        $this->withCookie('rsa_reconnect', $participants[0]['token'])->get(route('games.play', $game))->assertOk();
+        $this->assertDatabaseCount('memory_game_attempts', 2);
         $attempts = MemoryGameAttempt::query()->orderBy('participant_id')->get();
         $this->assertSame($attempts[0]->deck, $attempts[1]->deck);
         $this->assertCount(16, $attempts[0]->deck);

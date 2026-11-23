@@ -72,6 +72,9 @@ class GamePlayController extends Controller
         if ($miniGame && $game->current_phase === GamePhaseType::Inauguration) {
             $usage = $miniGame->usages()->whereNull('resolved_at')->with('content:id,mini_game_type_id,prompt,options,metadata')->latest('position')->first();
             $isMemory = $miniGame->type->slug === 'visual_memory';
+            if ($isMemory && $miniGame->status->value === 'active' && ! $miniGame->memoryAttempts()->exists()) {
+                $memoryDecks->prepare($miniGame, now());
+            }
             $memoryAttempt = $isMemory && $participant
                 ? MemoryGameAttempt::query()->where('mini_game_session_id', $miniGame->id)->where('participant_id', $participant->id)->first()
                 : null;
