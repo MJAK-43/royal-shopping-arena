@@ -9,6 +9,7 @@ use App\Http\Controllers\GamePlayController;
 use App\Http\Controllers\GameSessionController;
 use App\Http\Controllers\JoinGameController;
 use App\Http\Controllers\LobbyController;
+use App\Http\Controllers\MemoryGameController;
 use App\Http\Controllers\ParticipantPresenceController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -37,6 +38,7 @@ Route::post('games/{game}/surprise/open', [GameActionController::class, 'openDes
 Route::post('games/{game}/team', [ParticipantPresenceController::class, 'changeTeam'])->middleware('throttle:20,1')->name('games.team');
 Route::post('games/{game}/ready', [ParticipantPresenceController::class, 'ready'])->middleware('throttle:30,1')->name('games.ready');
 Route::post('games/{game}/mini-game/ready', [ParticipantPresenceController::class, 'miniGameReady'])->middleware('throttle:30,1')->name('games.mini-game.ready');
+Route::post('games/{game}/memory/flip', [MemoryGameController::class, 'flip'])->middleware('throttle:120,1')->name('games.memory.flip');
 Route::post('games/{game}/presence', [ParticipantPresenceController::class, 'touch'])->middleware('throttle:30,1')->name('games.presence');
 
 Route::middleware('auth')->group(function () {

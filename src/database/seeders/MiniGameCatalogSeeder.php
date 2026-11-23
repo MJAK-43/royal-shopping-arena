@@ -13,7 +13,7 @@ class MiniGameCatalogSeeder extends Seeder
     {
         $types = [
             ['general_knowledge', 'Culture générale', 'choice', 'choice-grid', 'both', 'Choisissez la bonne réponse avant la fin du chrono.', '/images/games/mall.webp'],
-            ['visual_memory', 'Mémoire Flash', 'choice', 'memory-flash', 'both', 'Observez la scène, mémorisez les éléments puis retrouvez celui demandé.', '/images/games/camera.webp'],
+            ['visual_memory', 'Mémoire Flash', 'choice', 'memory-pairs', 'both', 'Retournez deux cartes à la fois et retrouvez les 8 paires de photos. Le classement compare les paires trouvées, puis les erreurs et enfin le temps.', '/images/games/camera.webp'],
             ['fair_price', 'Le Juste Prix', 'number', 'price-slider', 'inauguration', 'Estimez le prix du produit avec le curseur. La valeur exacte rapporte les points.', '/images/games/sneaker.webp'],
             ['reflex', 'Réflexes Royaux', 'choice', 'speed-tap', 'both', 'Attendez le signal puis touchez la cible correcte le plus vite possible.', '/images/games/headphones.webp'],
             ['observation', 'Œil de Lynx', 'choice', 'photo-observation', 'both', 'Inspectez la photo et repérez le détail demandé.', '/images/games/mall.webp'],

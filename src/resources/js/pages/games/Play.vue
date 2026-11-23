@@ -22,7 +22,9 @@ import {
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useGameExperience } from '@/composables/useGameExperience';
 import { echo } from '@/lib/echo';
+import MemoryPairsGame, { type MemoryGameState } from '@/components/MemoryPairsGame.vue';
 import MiniGameInteraction from '@/components/MiniGameInteraction.vue';
+import PlayerAvatar from '@/components/PlayerAvatar.vue';
 
 type Team = {
     id: number;
@@ -38,7 +40,14 @@ type MallStore = { id: number; name: string; category: string; owner: { id: numb
 type MiniGame = {
     id: number;
     status: 'briefing' | 'active' | 'completed';
-    type: { slug: string; name: string; input_type: 'choice' | 'number' | 'text'; mechanic: string; instructions: string; cover_image: string | null };
+    type: {
+        slug: string;
+        name: string;
+        input_type: 'choice' | 'number' | 'text';
+        mechanic: string;
+        instructions: string;
+        cover_image: string | null;
+    };
     position: number;
     question_count: number;
     question: { id: number; prompt: string; options: string[] | null; metadata?: { image?: string; min?: number; max?: number } | null } | null;
@@ -47,8 +56,16 @@ type MiniGame = {
     has_answered: boolean;
     ready_count: number;
     is_ready: boolean;
+    memory?: MemoryGameState | null;
+    memory_leaderboard?: {
+        participant: { id: number; nickname: string; avatar: string | null };
+        matched_pairs: number;
+        error_count: number;
+        duration_ms: number | null;
+        completed: boolean;
+    }[];
 };
-type Ranking = { id: number; team_id: number; score: number; correct_answers: number; response_time_ms: number; team: Team };
+type Ranking = { id: number; team_id: number; score: number; correct_answers: number; error_count: number; response_time_ms: number; team: Team };
 type PhaseData = {
     bid_count?: number;
     eligible_team_count?: number;
@@ -63,10 +80,18 @@ type PhaseData = {
     mini_game?: MiniGame;
     ranking?: Ranking[];
     mini_game_name?: string;
+    mini_game_slug?: string;
     distribution?: {
         id: number;
         status: string;
-        type: { slug: string; name: string; input_type: 'choice' | 'number' | 'text'; mechanic: string; instructions: string; cover_image: string | null } | null;
+        type: {
+            slug: string;
+            name: string;
+            input_type: 'choice' | 'number' | 'text';
+            mechanic: string;
+            instructions: string;
+            cover_image: string | null;
+        } | null;
         winner: Team;
         immune_store_id: number | null;
         can_distribute: boolean;
@@ -81,6 +106,14 @@ type PhaseData = {
     liquidation?: {
         id: number;
         status: string;
+        type?: {
+            slug: string;
+            name: string;
+            input_type: 'choice' | 'number' | 'text';
+            mechanic: string;
+            instructions: string;
+            cover_image: string | null;
+        } | null;
         selector: Team;
         first_team: Team | null;
         second_team: Team | null;
@@ -501,7 +534,10 @@ onBeforeUnmount(() => {
                     <Megaphone class="h-6 w-6" />
                 </span>
                 <div class="min-w-0 flex-1">
-                    <p class="text-xs font-black uppercase tracking-[0.2em]" :class="phase_guide.action_required ? 'text-amber-200' : 'text-violet-200/65'">
+                    <p
+                        class="text-xs font-black uppercase tracking-[0.2em]"
+                        :class="phase_guide.action_required ? 'text-amber-200' : 'text-violet-200/65'"
+                    >
                         {{ phase_guide.action_required ? 'Action attendue maintenant' : 'Qui doit agir ?' }}
                     </p>
                     <h2 class="mt-1 text-xl font-black sm:text-2xl">{{ phase_guide.title }}</h2>
@@ -510,7 +546,9 @@ onBeforeUnmount(() => {
                 <div
                     v-if="isQuestionPhase && remainingSeconds !== null"
                     class="min-w-28 rounded-2xl border px-5 py-3 text-center"
-                    :class="remainingSeconds <= 10 ? 'border-rose-300/50 bg-rose-400/15 text-rose-200' : 'border-amber-300/25 bg-black/15 text-amber-200'"
+                    :class="
+                        remainingSeconds <= 10 ? 'border-rose-300/50 bg-rose-400/15 text-rose-200' : 'border-amber-300/25 bg-black/15 text-amber-200'
+                    "
                 >
                     <p class="text-xs font-black uppercase tracking-wider">Question</p>
                     <p class="mt-1 text-4xl font-black tabular-nums">{{ remainingSeconds }}<span class="text-base">s</span></p>
@@ -688,8 +726,16 @@ onBeforeUnmount(() => {
                     class="mt-5 grid gap-5 lg:grid-cols-[1fr_300px]"
                 >
                     <article class="royal-glass p-6 sm:p-8">
-                        <div v-if="phase_data.liquidation.type" class="mb-6 overflow-hidden rounded-2xl border border-rose-300/20 bg-rose-300/[0.07]">
-                            <img v-if="phase_data.liquidation.type.cover_image" :src="phase_data.liquidation.type.cover_image" :alt="phase_data.liquidation.type.name" class="h-28 w-full object-cover opacity-60" />
+                        <div
+                            v-if="phase_data.liquidation?.type"
+                            class="mb-6 overflow-hidden rounded-2xl border border-rose-300/20 bg-rose-300/[0.07]"
+                        >
+                            <img
+                                v-if="phase_data.liquidation.type.cover_image"
+                                :src="phase_data.liquidation.type.cover_image"
+                                :alt="phase_data.liquidation.type.name"
+                                class="h-28 w-full object-cover opacity-60"
+                            />
                             <div class="p-4">
                                 <p class="text-xs font-black uppercase tracking-widest text-rose-300">Épreuve de liquidation</p>
                                 <h3 class="mt-1 text-xl font-black">{{ phase_data.liquidation.type.name }}</h3>
@@ -705,21 +751,61 @@ onBeforeUnmount(() => {
                                 >{{ phase_data.mini_game.position }}/{{ phase_data.mini_game.question_count }}</span
                             >
                         </div>
-                        <div v-if="phase_data.mini_game.status === 'briefing'" class="relative mt-7 overflow-hidden rounded-3xl border border-amber-300/20 bg-gradient-to-br from-violet-500/20 to-amber-300/10 p-6 sm:p-8">
-                            <img v-if="phase_data.mini_game.type.cover_image" :src="phase_data.mini_game.type.cover_image" :alt="phase_data.mini_game.type.name" class="absolute inset-0 h-full w-full object-cover opacity-15" />
+                        <div
+                            v-if="phase_data.mini_game.status === 'briefing'"
+                            class="relative mt-7 overflow-hidden rounded-3xl border border-amber-300/20 bg-gradient-to-br from-violet-500/20 to-amber-300/10 p-6 sm:p-8"
+                        >
+                            <img
+                                v-if="phase_data.mini_game.type.cover_image"
+                                :src="phase_data.mini_game.type.cover_image"
+                                :alt="phase_data.mini_game.type.name"
+                                class="absolute inset-0 h-full w-full object-cover opacity-15"
+                            />
                             <div class="relative">
                                 <p class="text-sm font-black uppercase tracking-[0.2em] text-amber-300">Briefing de l'épreuve</p>
                                 <h2 class="mt-2 text-3xl font-black sm:text-5xl">{{ phase_data.mini_game.type.name }}</h2>
                                 <p class="mt-4 max-w-2xl text-lg leading-relaxed text-violet-50/80">{{ phase_data.mini_game.type.instructions }}</p>
                                 <div class="mt-6 grid gap-3 sm:grid-cols-3">
-                                    <div class="rounded-2xl bg-black/20 p-4"><strong class="text-amber-200">Objectif</strong><p class="mt-1 text-sm text-violet-100/65">Cumuler le plus de bonnes réponses.</p></div>
-                                    <div class="rounded-2xl bg-black/20 p-4"><strong class="text-cyan-200">Temps</strong><p class="mt-1 text-sm text-violet-100/65">Chaque défi possède son propre chrono.</p></div>
-                                    <div class="rounded-2xl bg-black/20 p-4"><strong class="text-fuchsia-200">Départage</strong><p class="mt-1 text-sm text-violet-100/65">Score, puis rapidité médiane de l'équipe.</p></div>
+                                    <div class="rounded-2xl bg-black/20 p-4">
+                                        <strong class="text-amber-200">Objectif</strong>
+                                        <p class="mt-1 text-sm text-violet-100/65">
+                                            {{
+                                                phase_data.mini_game.type.slug === 'visual_memory'
+                                                    ? 'Retrouver les 8 paires de photos.'
+                                                    : 'Cumuler le plus de bonnes réponses.'
+                                            }}
+                                        </p>
+                                    </div>
+                                    <div class="rounded-2xl bg-black/20 p-4">
+                                        <strong class="text-cyan-200">Temps</strong>
+                                        <p class="mt-1 text-sm text-violet-100/65">Le chrono démarre au lancement de l'épreuve.</p>
+                                    </div>
+                                    <div class="rounded-2xl bg-black/20 p-4">
+                                        <strong class="text-fuchsia-200">Départage</strong>
+                                        <p class="mt-1 text-sm text-violet-100/65">
+                                            {{
+                                                phase_data.mini_game.type.slug === 'visual_memory'
+                                                    ? 'Paires, puis erreurs, puis temps.'
+                                                    : "Score, puis rapidité médiane de l'équipe."
+                                            }}
+                                        </p>
+                                    </div>
                                 </div>
-                                <button v-if="!viewer.is_staff" class="royal-button mt-6 w-full sm:w-auto" :class="phase_data.mini_game.is_ready ? 'bg-emerald-400 text-emerald-950' : 'royal-button--gold'" :disabled="busy" @click="toggleMiniGameReady">
+                                <button
+                                    v-if="!viewer.is_staff"
+                                    class="royal-button mt-6 w-full sm:w-auto"
+                                    :class="phase_data.mini_game.is_ready ? 'bg-emerald-400 text-emerald-950' : 'royal-button--gold'"
+                                    :disabled="busy"
+                                    @click="toggleMiniGameReady"
+                                >
                                     {{ phase_data.mini_game.is_ready ? '✓ Je suis prêt' : 'Je suis prêt' }}
                                 </button>
-                                <button v-if="viewer.is_staff" class="royal-button royal-button--gold mt-6 w-full sm:w-auto" :disabled="busy" @click="launchMiniGame">
+                                <button
+                                    v-if="viewer.is_staff"
+                                    class="royal-button royal-button--gold mt-6 w-full sm:w-auto"
+                                    :disabled="busy"
+                                    @click="launchMiniGame"
+                                >
                                     <Play class="h-5 w-5" /> Lancer maintenant
                                 </button>
                             </div>
@@ -727,9 +813,35 @@ onBeforeUnmount(() => {
                         <div v-if="phase_data.mini_game.status === 'active'" class="mt-5 h-2 overflow-hidden rounded-full bg-white/10">
                             <div class="h-full rounded-full bg-gradient-to-r from-violet-400 to-amber-300" :style="{ width: `${progress}%` }" />
                         </div>
-                        <h2 v-if="phase_data.mini_game.status === 'active'" class="mt-8 text-2xl font-black leading-tight sm:text-4xl">{{ phase_data.mini_game.question?.prompt }}</h2>
+                        <h2 v-if="phase_data.mini_game.status === 'active'" class="mt-8 text-2xl font-black leading-tight sm:text-4xl">
+                            {{
+                                phase_data.mini_game.type.slug === 'visual_memory'
+                                    ? 'Retrouvez les 8 paires !'
+                                    : phase_data.mini_game.question?.prompt
+                            }}
+                        </h2>
 
-                        <div v-if="phase_data.mini_game.status === 'active' && !viewer.is_staff && !phase_data.mini_game.has_answered" class="mt-7">
+                        <MemoryPairsGame
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug === 'visual_memory' &&
+                                phase_data.mini_game.memory
+                            "
+                            class="mt-7"
+                            :state="phase_data.mini_game.memory"
+                            :flip-url="route('games.memory.flip', { game: game.code })"
+                            :readonly="viewer.is_staff"
+                        />
+
+                        <div
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug !== 'visual_memory' &&
+                                !viewer.is_staff &&
+                                !phase_data.mini_game.has_answered
+                            "
+                            class="mt-7"
+                        >
                             <MiniGameInteraction
                                 v-if="phase_data.mini_game.question"
                                 v-model="answer"
@@ -747,26 +859,68 @@ onBeforeUnmount(() => {
                             >
                                 Verrouiller ma réponse
                             </button>
-                            <p v-if="actionError" class="mt-3 rounded-xl border border-rose-300/30 bg-rose-300/10 p-3 text-sm font-bold text-rose-200">
+                            <p
+                                v-if="actionError"
+                                class="mt-3 rounded-xl border border-rose-300/30 bg-rose-300/10 p-3 text-sm font-bold text-rose-200"
+                            >
                                 {{ actionError }}
                             </p>
                         </div>
                         <div
-                            v-else-if="phase_data.mini_game.status === 'active' && phase_data.mini_game.has_answered"
+                            v-else-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug !== 'visual_memory' &&
+                                phase_data.mini_game.has_answered
+                            "
                             class="mt-7 flex items-center gap-3 rounded-2xl border border-emerald-300/20 bg-emerald-300/10 p-5 text-emerald-200"
                         >
                             <LockKeyhole class="h-6 w-6" /><strong>Réponse enregistrée. En attente des autres joueurs.</strong>
                         </div>
                     </article>
                     <aside class="royal-glass p-6">
-                        <p class="text-sm font-bold uppercase tracking-[0.18em] text-violet-200/60">{{ phase_data.mini_game.status === 'briefing' ? 'Joueurs prêts' : 'Réponses reçues' }}</p>
-                        <p class="mt-3 text-4xl font-black">
-                            {{ phase_data.mini_game.status === 'briefing' ? phase_data.mini_game.ready_count : phase_data.mini_game.answer_count }}
-                            <span class="text-lg text-violet-100/40">/ {{ phase_data.mini_game.participant_count }}</span>
-                        </p>
-                        <p class="mt-4 text-sm text-violet-100/50">
-                            {{ phase_data.mini_game.status === 'briefing' ? "L'organisateur peut lancer l'épreuve même si tout le monde n'est pas prêt." : "La majorité décide pour l'équipe. En cas d'égalité, la réponse du capitaine tranche." }}
-                        </p>
+                        <template v-if="phase_data.mini_game.status === 'active' && phase_data.mini_game.type.slug === 'visual_memory'">
+                            <p class="text-sm font-bold uppercase tracking-[0.18em] text-violet-200/60">Classement des joueurs</p>
+                            <div class="mt-4 space-y-3">
+                                <div
+                                    v-for="(entry, index) in phase_data.mini_game.memory_leaderboard"
+                                    :key="entry.participant.id"
+                                    class="flex items-center gap-2 rounded-xl bg-white/5 p-2.5"
+                                >
+                                    <span class="w-5 text-center text-sm font-black text-amber-200">{{ index + 1 }}</span>
+                                    <PlayerAvatar :avatar="entry.participant.avatar" size="sm" />
+                                    <div class="min-w-0 flex-1">
+                                        <strong class="block truncate text-sm">{{ entry.participant.nickname }}</strong>
+                                        <small class="text-violet-100/45"
+                                            >{{ entry.matched_pairs }}/8 · {{ entry.error_count }} erreur{{ entry.error_count > 1 ? 's' : '' }}</small
+                                        >
+                                    </div>
+                                    <span class="text-xs font-bold text-cyan-200">{{
+                                        entry.duration_ms === null ? 'En jeu' : `${(entry.duration_ms / 1000).toFixed(1)} s`
+                                    }}</span>
+                                </div>
+                            </div>
+                            <p class="mt-4 text-xs leading-relaxed text-violet-100/45">
+                                Classement : paires correctes, puis moins d'erreurs, puis temps le plus rapide.
+                            </p>
+                        </template>
+                        <template v-else>
+                            <p class="text-sm font-bold uppercase tracking-[0.18em] text-violet-200/60">
+                                {{ phase_data.mini_game.status === 'briefing' ? 'Joueurs prêts' : 'Réponses reçues' }}
+                            </p>
+                            <p class="mt-3 text-4xl font-black">
+                                {{
+                                    phase_data.mini_game.status === 'briefing' ? phase_data.mini_game.ready_count : phase_data.mini_game.answer_count
+                                }}
+                                <span class="text-lg text-violet-100/40">/ {{ phase_data.mini_game.participant_count }}</span>
+                            </p>
+                            <p class="mt-4 text-sm text-violet-100/50">
+                                {{
+                                    phase_data.mini_game.status === 'briefing'
+                                        ? "L'organisateur peut lancer l'épreuve même si tout le monde n'est pas prêt."
+                                        : "La majorité décide pour l'équipe. En cas d'égalité, la réponse du capitaine tranche."
+                                }}
+                            </p>
+                        </template>
                     </aside>
                 </section>
 
@@ -782,7 +936,14 @@ onBeforeUnmount(() => {
                             <span class="grid h-10 w-10 place-items-center rounded-full bg-black/20 text-lg font-black">{{ index + 1 }}</span>
                             <span class="h-3 w-3 rounded-full" :style="{ backgroundColor: entry.team.color }" />
                             <strong class="flex-1">{{ teamLabel(entry.team) }}</strong>
-                            <span class="text-right"
+                            <span v-if="phase_data.mini_game_slug === 'visual_memory'" class="text-right">
+                                <b class="text-xl text-amber-200">{{ entry.correct_answers }}/8</b>
+                                <small class="ml-1 text-violet-100/40"
+                                    >paires · {{ entry.error_count }} erreur{{ entry.error_count > 1 ? 's' : '' }} ·
+                                    {{ (entry.response_time_ms / 1000).toFixed(1) }} s</small
+                                >
+                            </span>
+                            <span v-else class="text-right"
                                 ><b class="text-xl text-amber-200">{{ entry.score }}</b
                                 ><small class="ml-1 text-violet-100/40">pts · {{ (entry.response_time_ms / 1000).toFixed(1) }} s</small></span
                             >
@@ -998,15 +1159,19 @@ onBeforeUnmount(() => {
                         liquidation.
                     </p>
                     <p class="mt-2 text-violet-100/60" v-else>
-                        {{ teamLabel(phase_data.liquidation.first_team) }} a été envoyée en liquidation. Son capitaine choisit maintenant l’équipe qu’elle
-                        affrontera.
+                        {{ teamLabel(phase_data.liquidation.first_team) }} a été envoyée en liquidation. Son capitaine choisit maintenant l’équipe
+                        qu’elle affrontera.
                     </p>
                     <p
                         v-if="!phase_data.liquidation.can_choose"
                         class="mt-5 rounded-2xl border border-violet-300/15 bg-violet-300/10 p-4 font-bold text-violet-100/70"
                     >
                         En attente du capitaine de
-                        {{ game.current_phase?.value === 'first_liquidation_selection' ? teamLabel(phase_data.liquidation.selector) : teamLabel(phase_data.liquidation.first_team) }}.
+                        {{
+                            game.current_phase?.value === 'first_liquidation_selection'
+                                ? teamLabel(phase_data.liquidation.selector)
+                                : teamLabel(phase_data.liquidation.first_team)
+                        }}.
                     </p>
                     <div class="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         <button
@@ -1065,10 +1230,17 @@ onBeforeUnmount(() => {
                                 :disabled="busy || questionExpired"
                                 @submit="submitLiquidationAnswer"
                             />
-                            <button class="royal-button royal-button--gold mt-5" :disabled="busy || answer === '' || questionExpired" @click="submitLiquidationAnswer">
+                            <button
+                                class="royal-button royal-button--gold mt-5"
+                                :disabled="busy || answer === '' || questionExpired"
+                                @click="submitLiquidationAnswer"
+                            >
                                 Verrouiller ma réponse
                             </button>
-                            <p v-if="actionError" class="mt-3 rounded-xl border border-rose-300/30 bg-rose-300/10 p-3 text-sm font-bold text-rose-200">
+                            <p
+                                v-if="actionError"
+                                class="mt-3 rounded-xl border border-rose-300/30 bg-rose-300/10 p-3 text-sm font-bold text-rose-200"
+                            >
                                 {{ actionError }}
                             </p>
                         </div>
@@ -1088,7 +1260,10 @@ onBeforeUnmount(() => {
                         <p class="mt-5 text-sm text-violet-100/50">
                             {{ phase_data.liquidation.answer_count }} / {{ phase_data.liquidation.participant_count }} réponses
                         </p>
-                        <p class="mt-2 text-xs text-violet-100/40">Départage temps : {{ (phase_data.liquidation.first_response_time_ms / 1000).toFixed(1) }} s · {{ (phase_data.liquidation.second_response_time_ms / 1000).toFixed(1) }} s</p>
+                        <p class="mt-2 text-xs text-violet-100/40">
+                            Départage temps : {{ (phase_data.liquidation.first_response_time_ms / 1000).toFixed(1) }} s ·
+                            {{ (phase_data.liquidation.second_response_time_ms / 1000).toFixed(1) }} s
+                        </p>
                     </aside>
                 </section>
 

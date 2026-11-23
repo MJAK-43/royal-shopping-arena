@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Games\MemoryGameDeck;
 use App\Domain\Games\ParticipantSession;
 use App\Enums\GamePhaseType;
 use App\Enums\GameStatus;
@@ -12,6 +13,7 @@ use App\Models\CardActivation;
 use App\Models\CardInstance;
 use App\Models\GameSession;
 use App\Models\LiquidationMatch;
+use App\Models\MemoryGameAttempt;
 use App\Models\MiniGameSession;
 use App\Models\Participant;
 use App\Models\ShopVisit;
@@ -24,7 +26,7 @@ use Inertia\Response;
 
 class GamePlayController extends Controller
 {
-    public function show(Request $request, GameSession $game, ParticipantSession $sessions): Response|RedirectResponse
+    public function show(Request $request, GameSession $game, ParticipantSession $sessions, MemoryGameDeck $memoryDecks): Response|RedirectResponse
     {
         $participant = $sessions->resolve($request, $game);
         $user = $request->user();
@@ -69,6 +71,29 @@ class GamePlayController extends Controller
         $miniGame = $round ? MiniGameSession::query()->where('game_round_id', $round->id)->with('type:id,slug,name,input_type,mechanic,instructions,cover_image')->first() : null;
         if ($miniGame && $game->current_phase === GamePhaseType::Inauguration) {
             $usage = $miniGame->usages()->whereNull('resolved_at')->with('content:id,mini_game_type_id,prompt,options,metadata')->latest('position')->first();
+            $isMemory = $miniGame->type->slug === 'visual_memory';
+            $memoryAttempt = $isMemory && $participant
+                ? MemoryGameAttempt::query()->where('mini_game_session_id', $miniGame->id)->where('participant_id', $participant->id)->first()
+                : null;
+            $memoryLeaderboard = $isMemory
+                ? MemoryGameAttempt::query()->where('mini_game_session_id', $miniGame->id)
+                    ->with('participant:id,nickname,avatar')->get()
+                    ->sort(fn ($left, $right) => [
+                        -$left->matched_pairs,
+                        $left->error_count,
+                        $left->duration_ms ?? PHP_INT_MAX,
+                    ] <=> [
+                        -$right->matched_pairs,
+                        $right->error_count,
+                        $right->duration_ms ?? PHP_INT_MAX,
+                    ])->values()->map(fn ($attempt) => [
+                        'participant' => $attempt->participant,
+                        'matched_pairs' => $attempt->matched_pairs,
+                        'error_count' => $attempt->error_count,
+                        'duration_ms' => $attempt->duration_ms,
+                        'completed' => (bool) $attempt->completed_at,
+                    ])
+                : collect();
             $phaseData = [
                 'mini_game' => [
                     'id' => $miniGame->id,
@@ -77,19 +102,31 @@ class GamePlayController extends Controller
                     'position' => $miniGame->current_position,
                     'question_count' => $miniGame->question_count,
                     'question' => $usage?->content,
-                    'answer_count' => $usage ? Answer::query()->where('mini_game_session_id', $miniGame->id)->where('mini_game_content_id', $usage->mini_game_content_id)->count() : 0,
+                    'answer_count' => $isMemory
+                        ? MemoryGameAttempt::query()->where('mini_game_session_id', $miniGame->id)->whereNotNull('completed_at')->count()
+                        : ($usage ? Answer::query()->where('mini_game_session_id', $miniGame->id)->where('mini_game_content_id', $usage->mini_game_content_id)->count() : 0),
                     'participant_count' => $game->participants()->whereIn('team_id', $miniGame->scores()->pluck('team_id'))->count(),
-                    'has_answered' => (bool) ($participant && $usage && Answer::query()->where('mini_game_session_id', $miniGame->id)->where('mini_game_content_id', $usage->mini_game_content_id)->where('participant_id', $participant->id)->exists()),
+                    'has_answered' => $isMemory
+                        ? (bool) $memoryAttempt?->completed_at
+                        : (bool) ($participant && $usage && Answer::query()->where('mini_game_session_id', $miniGame->id)->where('mini_game_content_id', $usage->mini_game_content_id)->where('participant_id', $participant->id)->exists()),
                     'ready_count' => $miniGame->readiness()->count(),
                     'is_ready' => (bool) ($participant && $miniGame->readiness()->where('participant_id', $participant->id)->exists()),
+                    'memory' => $isMemory ? $memoryDecks->state($memoryAttempt) : null,
+                    'memory_leaderboard' => $memoryLeaderboard,
                 ],
             ];
         }
 
         if ($miniGame && $game->current_phase === GamePhaseType::Ranking) {
             $phaseData = [
-                'ranking' => $miniGame->scores()->with('team:id,name,color')->orderByDesc('score')->orderBy('response_time_ms')->orderBy('id')->get(),
+                'ranking' => $miniGame->scores()->with('team:id,name,color')
+                    ->when(
+                        $miniGame->type->slug === 'visual_memory',
+                        fn ($query) => $query->orderByDesc('correct_answers')->orderBy('error_count')->orderBy('response_time_ms'),
+                        fn ($query) => $query->orderByDesc('score')->orderBy('response_time_ms'),
+                    )->orderBy('id')->get(),
                 'mini_game_name' => $miniGame->type->name,
+                'mini_game_slug' => $miniGame->type->slug,
             ];
         }
 

@@ -14,14 +14,17 @@ use App\Models\AuctionAdvantage;
 use App\Models\AuctionResult;
 use App\Models\GameContentUsage;
 use App\Models\GameSession;
+use App\Models\MemoryGameAttempt;
 use App\Models\MiniGameContent;
 use App\Models\MiniGameSession;
+use App\Models\MiniGameType;
 use App\Models\Participant;
 use App\Models\ShopVisit;
 use App\Models\User;
 use Database\Seeders\MiniGameCatalogSeeder;
 use Database\Seeders\PowerCardCatalogSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -125,7 +128,7 @@ class GamePhaseThreeTest extends TestCase
         $this->assertSame(GamePhaseType::Inauguration, $game->current_phase);
         $miniGame = MiniGameSession::query()->with('type')->firstOrFail();
         $this->assertContains($miniGame->type->gameplay_scope, ['inauguration', 'both']);
-        $this->assertSame(10, $miniGame->question_count);
+        $this->assertSame($miniGame->type->slug === 'visual_memory' ? 1 : 10, $miniGame->question_count);
         $this->assertSame(0, $miniGame->current_position);
         $this->assertSame('briefing', $miniGame->status->value);
         $this->assertNull($game->phase_deadline_at);
@@ -249,6 +252,69 @@ class GamePhaseThreeTest extends TestCase
             'game_session_id' => $game->id,
             'event_type' => 'mini_game.launched',
         ]);
+    }
+
+    public function test_memory_flash_is_a_server_validated_timed_pair_round(): void
+    {
+        Carbon::setTestNow('2026-11-23 12:00:00');
+        ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame();
+        $this->start($game, $organizer);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        AuctionResult::query()->firstOrFail()->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'visual_memory')->value('id'),
+        ]);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+
+        $session = MiniGameSession::query()->with('type')->firstOrFail();
+        $this->assertSame('visual_memory', $session->type->slug);
+        $this->assertSame(1, $session->question_count);
+        $game = $this->launchMiniGame($game, $organizer, 'launch-memory-pairs');
+        $this->assertDatabaseCount('memory_game_attempts', 2);
+        $attempts = MemoryGameAttempt::query()->orderBy('participant_id')->get();
+        $this->assertSame($attempts[0]->deck, $attempts[1]->deck);
+        $this->assertCount(16, $attempts[0]->deck);
+        $this->assertCount(8, array_unique($attempts[0]->deck));
+
+        $firstAttempt = $attempts[0];
+        $groups = collect($firstAttempt->deck)->groupBy(fn ($image) => $image, preserveKeys: true)->values();
+        $firstPair = $groups->first()->keys()->values();
+        foreach ($firstPair as $index) {
+            $this->withCookie('rsa_reconnect', $participants[0]['token'])
+                ->post(route('games.memory.flip', $game), ['card_index' => $index], ['Accept' => 'application/json'])
+                ->assertOk();
+        }
+        $this->assertSame(1, $firstAttempt->fresh()->matched_pairs);
+
+        $remaining = collect($firstAttempt->deck)->keys()->reject(fn ($index) => $firstPair->contains($index));
+        $wrongFirst = $remaining->first();
+        $wrongSecond = $remaining->first(fn ($index) => $firstAttempt->deck[$index] !== $firstAttempt->deck[$wrongFirst]);
+        $this->withCookie('rsa_reconnect', $participants[0]['token'])
+            ->post(route('games.memory.flip', $game), ['card_index' => $wrongFirst], ['Accept' => 'application/json'])->assertOk();
+        $this->withCookie('rsa_reconnect', $participants[0]['token'])
+            ->post(route('games.memory.flip', $game), ['card_index' => $wrongSecond], ['Accept' => 'application/json'])
+            ->assertOk()->assertJsonPath('state.error_count', 1);
+        Carbon::setTestNow(now()->addSeconds(2));
+
+        foreach ($participants as $participantIndex => $participant) {
+            $attempt = MemoryGameAttempt::query()->where('participant_id', $participant['model']->id)->firstOrFail();
+            foreach (collect($attempt->deck)->groupBy(fn ($image) => $image, preserveKeys: true) as $indices) {
+                $pair = $indices->keys()->values();
+                if (collect($attempt->matched_indices ?? [])->contains($pair[0])) {
+                    continue;
+                }
+                foreach ($pair as $index) {
+                    $this->withCookie('rsa_reconnect', $participant['token'])
+                        ->post(route('games.memory.flip', $game), ['card_index' => $index], ['Accept' => 'application/json'])
+                        ->assertOk();
+                }
+            }
+        }
+
+        $this->assertDatabaseCount('answers', 2);
+        $this->assertSame([980, 1000], $session->scores()->orderBy('team_id')->pluck('score')->all());
+        $this->assertSame([980, 1000], $game->teams()->whereHas('participants')->orderBy('id')->pluck('points')->all());
+        $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
+        Carbon::setTestNow();
     }
 
     public function test_inauguration_ranking_uses_response_time_after_score(): void

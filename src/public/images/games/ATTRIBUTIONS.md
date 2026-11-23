@@ -8,5 +8,7 @@ Photographies téléchargées depuis Unsplash et conservées localement pour gar
 - `camera.webp` — photo Unsplash `1526170375885-4d8ecf77b99f`
 - `chair.webp` — photo Unsplash `1503602642458-232111445657`
 - `headphones.webp` — photo Unsplash `1505740420928-5e560c06d30e`
+- `sunglasses.webp` — photo Unsplash `1511499767150-a48a237f0083`
+- `perfume.webp` — photo Unsplash `1541643600914-78b084683601`
 
 Les images ne sont pas générées ni simulées : il s’agit de photographies réelles.

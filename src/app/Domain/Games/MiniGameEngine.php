@@ -8,6 +8,7 @@ use App\Models\AuctionResult;
 use App\Models\GameContentUsage;
 use App\Models\GameRound;
 use App\Models\GameSession;
+use App\Models\MemoryGameAttempt;
 use App\Models\MiniGameContent;
 use App\Models\MiniGameSession;
 use App\Models\TeamCardEffect;
@@ -21,6 +22,7 @@ final class MiniGameEngine
     public function __construct(
         private readonly AdjustTeamPoints $points,
         private readonly GameEventRecorder $events,
+        private readonly MemoryGameDeck $memoryDecks,
     ) {}
 
     public function start(GameSession $game): MiniGameSession
@@ -34,13 +36,13 @@ final class MiniGameEngine
             return $existing;
         }
 
-        $auction = AuctionResult::query()->where('game_round_id', $round->id)->firstOrFail();
+        $auction = AuctionResult::query()->where('game_round_id', $round->id)->with('miniGameType')->firstOrFail();
         $availableCount = MiniGameContent::query()
             ->where('mini_game_type_id', $auction->mini_game_type_id)
             ->where('active', true)
             ->whereNotIn('id', GameContentUsage::query()->where('game_session_id', $game->id)->select('mini_game_content_id'))
             ->count();
-        $questionCount = $round->number === 1 ? 10 : min(3, $availableCount);
+        $questionCount = $auction->miniGameType->slug === 'visual_memory' ? 1 : ($round->number === 1 ? 10 : min(3, $availableCount));
         if ($availableCount < $questionCount || $questionCount === 0) {
             throw ValidationException::withMessages(['mini_game' => 'La banque de contenus inédits est insuffisante pour cette manche.']);
         }
@@ -77,6 +79,9 @@ final class MiniGameEngine
 
         $session->update(['status' => MiniGameStatus::Active, 'started_at' => now()]);
         $this->presentNext($game, $session);
+        if ($session->type()->value('slug') === 'visual_memory') {
+            $this->memoryDecks->prepare($session->fresh(['gameRound.gameSession']), now());
+        }
 
         return $session->fresh('type');
     }
@@ -91,10 +96,39 @@ final class MiniGameEngine
             ->latest('id')
             ->firstOrFail();
         $usage = $session->usages()->whereNull('resolved_at')->with('content')->latest('position')->firstOrFail();
-        $correct = $this->canonical($usage->content->correct_answer);
+        $isMemory = $session->type()->value('slug') === 'visual_memory';
+        $correct = $isMemory ? null : $this->canonical($usage->content->correct_answer);
         $auction = AuctionResult::query()->where('game_round_id', $session->game_round_id)->with('advantage')->firstOrFail();
 
         foreach ($session->scores()->with('team')->lockForUpdate()->get() as $score) {
+            if ($isMemory) {
+                $attempts = MemoryGameAttempt::query()->where('mini_game_session_id', $session->id)
+                    ->where('team_id', $score->team_id)->get();
+                $participantCount = max(1, $game->participants()->where('team_id', $score->team_id)->count());
+                $pairs = $attempts->sum('matched_pairs') / $participantCount;
+                $errors = $attempts->sum('error_count') / $participantCount;
+                $elapsed = $attempts->sum(fn (MemoryGameAttempt $attempt) => $attempt->duration_ms
+                    ?? max(1, (int) $attempt->started_at->diffInMilliseconds(now()))) / $participantCount;
+                $performance = max(0, min(1000, (int) round($pairs * 125 - $errors * 20)));
+                $score->update([
+                    'score' => $performance,
+                    'correct_answers' => (int) round($pairs),
+                    'error_count' => (int) round($errors),
+                    'response_time_ms' => (int) round($elapsed),
+                ]);
+                if ($performance > 0) {
+                    $this->points->handle(
+                        $score->team,
+                        $performance,
+                        'memory_game_performance',
+                        "memory-game:{$session->id}:{$score->team_id}",
+                        'mini_game_session',
+                        $session->id,
+                    );
+                }
+
+                continue;
+            }
             $answers = Answer::query()
                 ->where('mini_game_session_id', $session->id)
                 ->where('mini_game_content_id', $usage->mini_game_content_id)

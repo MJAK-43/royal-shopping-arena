@@ -21,11 +21,23 @@ final class InaugurationRankingResolver
             return $session;
         }
 
-        $scores = $session->scores()->orderByDesc('score')->orderBy('response_time_ms')->orderBy('team_id')->get();
+        $isMemory = $session->type()->value('slug') === 'visual_memory';
+        $scores = $session->scores()
+            ->when(
+                $isMemory,
+                fn ($query) => $query->orderByDesc('correct_answers')->orderBy('error_count')->orderBy('response_time_ms'),
+                fn ($query) => $query->orderByDesc('score')->orderBy('response_time_ms'),
+            )
+            ->orderBy('team_id')->get();
         if ($scores->isEmpty()) {
             throw ValidationException::withMessages(['ranking' => 'Le classement ne contient aucune équipe.']);
         }
-        $leaders = $scores->where('score', $scores->max('score'))->values();
+        $leaders = $isMemory
+            ? $scores->where('correct_answers', $scores->max('correct_answers'))->values()
+            : $scores->where('score', $scores->max('score'))->values();
+        if ($isMemory) {
+            $leaders = $leaders->where('error_count', $leaders->min('error_count'))->values();
+        }
         $leaders = $leaders->where('response_time_ms', $leaders->min('response_time_ms'))->values();
         $tieBreak = null;
         $winner = $leaders->first();

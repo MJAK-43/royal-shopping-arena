@@ -38,6 +38,7 @@ class AdminMiniGameController extends Controller
         $questions = $miniGame->contents()
             ->where('active', true)
             ->orderBy('id')
+            ->when($miniGame->slug === 'visual_memory', fn ($query) => $query->limit(1))
             ->get()
             ->map(fn ($content) => [
                 'id' => $content->id,
