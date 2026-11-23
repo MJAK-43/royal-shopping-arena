@@ -26,7 +26,9 @@ final class MemoryGameDeck
             $session = MiniGameSession::query()->with('gameRound.gameSession')->lockForUpdate()->findOrFail($session->id);
             $deck = MemoryGameAttempt::query()->where('mini_game_session_id', $session->id)->first(['deck'])?->deck;
             if (! is_array($deck)) {
-                $deck = array_merge(self::IMAGES, self::IMAGES);
+                $images = $session->usages()->whereNull('resolved_at')->with('content:id,metadata')->latest('position')->first()?->content?->metadata['memory_images'] ?? self::IMAGES;
+                $images = is_array($images) && count($images) === 8 ? array_values($images) : self::IMAGES;
+                $deck = array_merge($images, $images);
                 for ($index = count($deck) - 1; $index > 0; $index--) {
                     $swap = random_int(0, $index);
                     [$deck[$index], $deck[$swap]] = [$deck[$swap], $deck[$index]];

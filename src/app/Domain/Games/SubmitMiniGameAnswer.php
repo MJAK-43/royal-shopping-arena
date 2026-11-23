@@ -38,7 +38,7 @@ final class SubmitMiniGameAnswer
             if ($game->status !== GameStatus::InProgress || $game->current_phase !== GamePhaseType::Inauguration) {
                 throw ValidationException::withMessages(['answer' => 'Aucune question n’est ouverte.']);
             }
-            if ($game->phase_deadline_at && $game->phase_deadline_at->isPast()) {
+            if ($game->phase_deadline_at && $game->phase_deadline_at->copy()->addSeconds(3)->isPast()) {
                 throw ValidationException::withMessages(['answer' => 'Le délai de réponse est dépassé.']);
             }
 

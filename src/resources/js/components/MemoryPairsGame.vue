@@ -12,14 +12,18 @@ export type MemoryGameState = {
     pending_hide_at: string | null;
 };
 
-const props = withDefaults(defineProps<{ state?: MemoryGameState | null; flipUrl?: string | null; readonly?: boolean; demo?: boolean }>(), {
-    state: null,
-    flipUrl: null,
-    readonly: false,
-    demo: false,
-});
+const props = withDefaults(
+    defineProps<{ state?: MemoryGameState | null; flipUrl?: string | null; readonly?: boolean; demo?: boolean; demoPhotos?: string[] }>(),
+    {
+        state: null,
+        flipUrl: null,
+        readonly: false,
+        demo: false,
+        demoPhotos: () => [],
+    },
+);
 const emit = defineEmits<{ completed: [state: MemoryGameState] }>();
-const photos = [
+const defaultPhotos = [
     '/images/games/camera.webp',
     '/images/games/chair.webp',
     '/images/games/headphones.webp',
@@ -122,6 +126,7 @@ const flip = async (index: number) => {
     }
 };
 const restartDemo = () => {
+    const photos = props.demoPhotos.length === 8 ? props.demoPhotos : defaultPhotos;
     demoDeck.value = shuffle([...photos, ...photos]);
     current.value = blankState();
     error.value = '';

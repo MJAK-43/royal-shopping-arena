@@ -5,6 +5,7 @@ namespace App\Domain\Games\CardEffects;
 use App\Models\CardActivation;
 use App\Models\GameSession;
 use App\Models\LiquidationMatch;
+use App\Models\MiniGameType;
 use App\Models\TeamCardEffect;
 
 final class TeamStatusCardEffect implements CardEffect
@@ -44,7 +45,11 @@ final class TeamStatusCardEffect implements CardEffect
         if ($key === 'rock_paper_scissors') {
             $match = LiquidationMatch::query()->where('game_session_id', $activation->game_session_id)->latest('id')->first();
             if ($match && in_array($teamId, [$match->first_team_id, $match->second_team_id], true)) {
-                $match->update(['duel_mode' => 'rps']);
+                $match->update([
+                    'duel_mode' => 'rps',
+                    'mini_game_type_id' => MiniGameType::query()->where('slug', 'rock_paper_scissors')->value('id'),
+                    'question_count' => max(5, (int) $match->question_count),
+                ]);
                 $match->questions()->whereNull('resolved_at')->update([
                     'override_prompt' => 'Pierre, feuille ou ciseaux ?',
                     'override_options' => ['Pierre', 'Feuille', 'Ciseaux'],

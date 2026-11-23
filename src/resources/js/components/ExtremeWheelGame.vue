@@ -4,14 +4,18 @@ import { computed, ref } from 'vue';
 
 type WheelValue = number | '*2' | '/2';
 type TurnResult = { chain: WheelValue[]; value: number };
-const props = withDefaults(defineProps<{ modelValue: string | number; disabled?: boolean; revealed?: boolean; demo?: boolean }>(), {
-    disabled: false,
-    revealed: false,
-    demo: false,
-});
+const props = withDefaults(
+    defineProps<{ modelValue: string | number; disabled?: boolean; revealed?: boolean; demo?: boolean; segments?: WheelValue[] }>(),
+    {
+        disabled: false,
+        revealed: false,
+        demo: false,
+        segments: () => [100, -100, 200, -200, 300, -300, 500, -500, 1000, -1000, 0, '*2', '/2'],
+    },
+);
 const emit = defineEmits<{ 'update:modelValue': [value: string]; submit: [] }>();
 
-const segments: WheelValue[] = [100, -100, 200, -200, 300, -300, 500, -500, 1000, -1000, 0, '*2', '/2'];
+const segments = computed(() => props.segments);
 const colors = [
     '#d39b15',
     '#a71932',
@@ -35,22 +39,22 @@ const multiplier = ref(1);
 const lastLanded = ref<WheelValue | null>(null);
 const total = computed(() => turns.value.reduce((sum, turn) => sum + turn.value, 0));
 const complete = computed(() => turns.value.length >= 3);
-const segmentAngle = 360 / segments.length;
+const segmentAngle = computed(() => 360 / segments.value.length);
 
 const randomIndex = () => {
     const values = new Uint32Array(1);
     crypto.getRandomValues(values);
-    return values[0] % segments.length;
+    return values[0] % segments.value.length;
 };
 const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 const spinOnce = async () => {
     const index = randomIndex();
-    const target = 360 - (index * segmentAngle + segmentAngle / 2);
+    const target = 360 - (index * segmentAngle.value + segmentAngle.value / 2);
     const currentNormalized = ((rotation.value % 360) + 360) % 360;
     rotation.value += 360 * 5 + ((target - currentNormalized + 360) % 360);
     await wait(2400);
-    return segments[index];
+    return segments.value[index];
 };
 
 const spin = async () => {
@@ -87,7 +91,8 @@ const reset = () => {
 };
 
 const wheelBackground = computed(
-    () => `conic-gradient(${colors.map((color, index) => `${color} ${index * segmentAngle}deg ${(index + 1) * segmentAngle}deg`).join(',')})`,
+    () =>
+        `conic-gradient(${colors.map((color, index) => `${color} ${index * segmentAngle.value}deg ${(index + 1) * segmentAngle.value}deg`).join(',')})`,
 );
 </script>
 

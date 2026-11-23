@@ -21,6 +21,8 @@ class MiniGameCatalogSeeder extends Seeder
             ['royal_pyramid', 'Pyramide Royale', 'text', 'drag-pyramid', 'inauguration', 'Glissez les 10 objets dans les quatre étages de la pyramide. Trois niveaux partagent un seul chronomètre de 180 secondes.', '/images/games/pyramid-crown.webp'],
             ['royal_baccalaureate', 'Baccalauréat Royal', 'text', 'word-columns', 'inauguration', 'Trouvez en 60 secondes un mot valide pour chacune des cinq catégories avec la lettre imposée. Trois manches par défaut, ou cinq en mode test.', '/images/games/pyramid-phone.webp'],
             ['extreme_wheel', 'La Roue Extrême', 'number', 'extreme-wheel', 'inauguration', 'Tournez la roue trois fois. Les effets ×2 et ÷2 déclenchent une relance et se cumulent jusqu’à obtenir une valeur.', '/images/games/pyramid-crown.webp'],
+            ['rock_paper_scissors', 'Pierre, Feuille, Ciseaux', 'choice', 'secret-rps-duel', 'both', 'Deux capitaines choisissent secrètement leur symbole en 10 secondes. Les choix sont révélés ensemble et le premier à 3 victoires remporte le duel.', '/images/games/pyramid-crown.webp'],
+            ['word_scramble', 'Lettres en Folie', 'text', 'letter-scramble', 'inauguration', 'Reconstituez trois mots en 45 secondes chacun. Après une erreur, seul le nombre de lettres bien placées est indiqué.', '/images/games/pyramid-phone.webp'],
             ['ranking', 'Ordre Royal', 'choice', 'order-board', 'inauguration', 'Reconstituez le bon ordre du premier au dernier.', '/images/games/watch.webp'],
             ['mystery_word', 'Mot Mystère', 'text', 'word-reveal', 'inauguration', 'Retrouvez le mot caché grâce aux indices révélés.', '/images/games/camera.webp'],
             ['sequence', 'Suite Éclair', 'text', 'sequence-board', 'both', 'Trouvez l’élément qui complète la suite visuelle ou numérique.', '/images/games/watch.webp'],
@@ -50,9 +52,21 @@ class MiniGameCatalogSeeder extends Seeder
         $products = ['baskets', 'appareil photo', 'fauteuil', 'écouteurs', 'sac', 'enceinte', 'console'];
         $prices = [95, 249, 180, 59, 135, 89, 499];
         $words = ['montre', 'sac', 'carte', 'couronne', 'vitrine', 'vendeur', 'remise'];
+        $memoryPhotos = [
+            '/images/games/camera.webp', '/images/games/chair.webp', '/images/games/headphones.webp', '/images/games/mall.webp',
+            '/images/games/perfume.webp', '/images/games/sneaker.webp', '/images/games/sunglasses.webp', '/images/games/watch.webp',
+            '/images/games/pyramid-apple.webp', '/images/games/pyramid-banana.webp', '/images/games/pyramid-bike.webp', '/images/games/pyramid-bus.webp',
+            '/images/games/pyramid-car.webp', '/images/games/pyramid-crown.webp', '/images/games/pyramid-grapes.webp', '/images/games/pyramid-handbag.webp',
+            '/images/games/pyramid-lamp.webp', '/images/games/pyramid-orange.webp', '/images/games/pyramid-phone.webp',
+        ];
+        $memoryDecks = collect(range(0, 9))->map(function (int $offset) use ($memoryPhotos) {
+            $rotated = array_merge(array_slice($memoryPhotos, $offset), array_slice($memoryPhotos, 0, $offset));
+
+            return array_slice($rotated, 0, 8);
+        })->all();
         for ($i = 0; $i < 7; $i++) {
             $n = $i + 4;
-            $this->content('visual_memory', "memory-{$n}", "Mémorisez : {$n} · ".($n + 3)." · {$n} · ".($n + 8).'. Quel nombre est répété ?', [(string) $n, (string) ($n + 3), (string) ($n + 8), (string) ($n + 1)], (string) $n);
+            $this->content('visual_memory', "memory-{$n}", "Mémorisez : {$n} · ".($n + 3)." · {$n} · ".($n + 8).'. Quel nombre est répété ?', [(string) $n, (string) ($n + 3), (string) ($n + 8), (string) ($n + 1)], (string) $n, ['memory_images' => $memoryDecks[$i]]);
             $this->content('fair_price', "price-{$n}", "Estimez le prix affiché de ce produit ({$products[$i]}) : {$prices[$i]} €.", null, (string) $prices[$i]);
             $target = (string) (20 + $i * 2);
             $this->content('reflex', "reflex-{$n}", 'Touchez immédiatement le seul nombre pair.', [(string) (11 + $i * 2), (string) (15 + $i * 2), $target, (string) (19 + $i * 2)], $target);
@@ -102,9 +116,9 @@ class MiniGameCatalogSeeder extends Seeder
             $this->content('general_knowledge', $key, $prompt, $options, $correct);
         }
 
-        $this->content('visual_memory', 'memory-colors-1', 'Dans la séquence OR — VIOLET — BLEU — OR, quelle couleur apparaît deux fois ?', ['Or', 'Violet', 'Bleu', 'Rouge'], 'Or');
-        $this->content('visual_memory', 'memory-shapes-1', 'Dans la séquence ● ■ ▲ ■, quelle forme apparaît deux fois ?', ['Carré', 'Cercle', 'Triangle', 'Étoile'], 'Carré');
-        $this->content('visual_memory', 'memory-words-1', 'Dans ROI — TOUR — REINE — ROI, quel mot apparaît deux fois ?', ['ROI', 'TOUR', 'REINE', 'COUR'], 'ROI');
+        $this->content('visual_memory', 'memory-colors-1', 'Dans la séquence OR — VIOLET — BLEU — OR, quelle couleur apparaît deux fois ?', ['Or', 'Violet', 'Bleu', 'Rouge'], 'Or', ['memory_images' => $memoryDecks[7]]);
+        $this->content('visual_memory', 'memory-shapes-1', 'Dans la séquence ● ■ ▲ ■, quelle forme apparaît deux fois ?', ['Carré', 'Cercle', 'Triangle', 'Étoile'], 'Carré', ['memory_images' => $memoryDecks[8]]);
+        $this->content('visual_memory', 'memory-words-1', 'Dans ROI — TOUR — REINE — ROI, quel mot apparaît deux fois ?', ['ROI', 'TOUR', 'REINE', 'COUR'], 'ROI', ['memory_images' => $memoryDecks[9]]);
 
         $this->content('fair_price', 'price-headphones', "Quel est le prix affiché d'un casque à 79 € ?", null, '79');
         $this->content('fair_price', 'price-lamp', "Quel est le prix affiché d'une lampe à 45 € ?", null, '45');
@@ -124,10 +138,9 @@ class MiniGameCatalogSeeder extends Seeder
         $this->seedLogicPuzzles();
         $this->seedRoyalPyramid();
         $this->seedRoyalBaccalaureate();
-        $this->content('extreme_wheel', 'extreme-wheel-main', 'Effectuez trois tours et obtenez la valeur totale la plus élevée.', null, '0', [
-            'segments' => [100, -100, 200, -200, 300, -300, 500, -500, 1000, -1000, 0, '*2', '/2'],
-            'turns' => 3,
-        ]);
+        $this->seedExtremeWheel();
+        $this->seedRockPaperScissors();
+        $this->seedWordScrambles();
 
         $this->content('ranking', 'rank-sizes', 'Quel ordre va du plus petit au plus grand ?', ['Fourmi, chat, éléphant', 'Chat, fourmi, éléphant', 'Éléphant, chat, fourmi', 'Fourmi, éléphant, chat'], 'Fourmi, chat, éléphant');
         $this->content('ranking', 'rank-time', 'Quel ordre chronologique est correct ?', ['Matin, midi, soir', 'Soir, matin, midi', 'Midi, matin, soir', 'Matin, soir, midi'], 'Matin, midi, soir');
@@ -344,6 +357,12 @@ class MiniGameCatalogSeeder extends Seeder
             'P' => [
                 ['Paul', 'Pierre', 'Pauline', 'Patricia'], ['Paris', 'Portugal', 'Pérou', 'Poitiers'], ['Panda', 'Poule', 'Panthère', 'Pingouin'], ['Pompier', 'Pâtissier', 'Peintre', 'Pharmacien'], ['Pomme', 'Poire', 'Pêche', 'Poireau'],
             ],
+            'D' => [
+                ['David', 'Diane', 'Daniel', 'Daphné'], ['Danemark', 'Dakar', 'Dijon', 'Dublin'], ['Dauphin', 'Dromadaire', 'Dindon', 'Dragon'], ['Dentiste', 'Décorateur', 'Développeur', 'Danseur'], ['Datte', 'Durian', 'Dolique', 'Doubeurre'],
+            ],
+            'T' => [
+                ['Thomas', 'Théo', 'Tatiana', 'Tiphaine'], ['Tunisie', 'Tokyo', 'Toulouse', 'Turin'], ['Tigre', 'Taupe', 'Tortue', 'Toucan'], ['Tailleur', 'Traducteur', 'Technicien', 'Tapissier'], ['Tomate', 'Topinambour', 'Tangerine', 'Taro'],
+            ],
         ];
         $labels = ['Prénom', 'Pays / Ville', 'Animal', 'Métier', 'Fruit / Légume'];
 
@@ -360,6 +379,72 @@ class MiniGameCatalogSeeder extends Seeder
             $this->content('royal_baccalaureate', 'royal-baccalaureate-'.mb_strtolower($letter), "Trouvez cinq mots commençant par la lettre {$letter}.", null, $sampleAnswer, [
                 'letter' => $letter,
                 'categories' => $categories,
+            ]);
+        }
+    }
+
+    private function seedExtremeWheel(): void
+    {
+        $segments = [100, -100, 200, -200, 300, -300, 500, -500, 1000, -1000, 0, '*2', '/2'];
+        $themes = ['Or impérial', 'Rubis royal', 'Saphir nocturne', 'Émeraude', 'Violet couronne', 'Cuivre ancien', 'Givre royal', 'Néon palace', 'Velours rouge', 'Grand tournoi'];
+        $keys = [];
+
+        foreach ($themes as $index => $theme) {
+            $number = $index + 1;
+            $rotated = array_merge(array_slice($segments, $index), array_slice($segments, 0, $index));
+            $key = "extreme-wheel-{$number}";
+            $keys[] = $key;
+            $this->content('extreme_wheel', $key, 'Effectuez trois tours et obtenez la valeur totale la plus élevée.', null, '0', [
+                'segments' => $rotated,
+                'turns' => 3,
+                'theme' => $theme,
+            ]);
+        }
+
+        $type = MiniGameType::query()->where('slug', 'extreme_wheel')->firstOrFail();
+        MiniGameContent::query()->where('mini_game_type_id', $type->id)->whereNotIn('content_key', $keys)->update(['active' => false]);
+    }
+
+    private function seedRockPaperScissors(): void
+    {
+        $arenas = ['Salle du trône', 'Galerie d’or', 'Tour des duels', 'Jardin royal', 'Crypte violette', 'Place des couronnes', 'Salon rubis', 'Passage secret', 'Atrium impérial', 'Grande finale'];
+
+        foreach (range(1, 30) as $number) {
+            $arena = $arenas[($number - 1) % count($arenas)];
+            $this->content('rock_paper_scissors', "rps-arena-{$number}", 'Choisissez secrètement Pierre, Feuille ou Ciseaux.', ['Pierre', 'Feuille', 'Ciseaux'], 'Pierre', [
+                'arena' => $arena,
+                'duel_variant' => (int) ceil($number / count($arenas)),
+                'target_wins' => 3,
+                'choice_seconds' => 10,
+            ]);
+        }
+    }
+
+    private function seedWordScrambles(): void
+    {
+        $words = [
+            ['ORANGE', 'Fruit'], ['BANANE', 'Fruit'], ['CERISE', 'Fruit'], ['ANANAS', 'Fruit'], ['PAPAYE', 'Fruit'],
+            ['CANADA', 'Pays'], ['FRANCE', 'Pays'], ['JAPON', 'Pays'], ['MAROC', 'Pays'], ['SUISSE', 'Pays'],
+            ['PANDA', 'Animal'], ['TIGRE', 'Animal'], ['DAUPHIN', 'Animal'], ['LAPIN', 'Animal'], ['ZEBRE', 'Animal'],
+            ['CAMERA', 'Objet'], ['MONTRE', 'Objet'], ['VALISE', 'Objet'], ['LAMPE', 'Objet'], ['MIROIR', 'Objet'],
+            ['AVOCAT', 'Métier'], ['POMPIER', 'Métier'], ['COIFFEUR', 'Métier'], ['DENTISTE', 'Métier'], ['CUISINIER', 'Métier'],
+            ['TOYOTA', 'Marque'], ['ADIDAS', 'Marque'], ['SAMSUNG', 'Marque'], ['RENAULT', 'Marque'], ['CHANEL', 'Marque'],
+        ];
+
+        foreach ($words as $index => [$word, $category]) {
+            $letters = mb_str_split($word);
+            $shift = ($index % (count($letters) - 1)) + 1;
+            $scrambled = array_merge(array_slice($letters, $shift), array_slice($letters, 0, $shift));
+            if ($scrambled === $letters) {
+                $scrambled = array_reverse($letters);
+            }
+            $number = $index + 1;
+            $this->content('word_scramble', "word-scramble-{$number}", "Reconstituez ce mot de la catégorie {$category}.", null, $word, [
+                'category' => mb_strtoupper($category),
+                'letters' => $scrambled,
+                'max_errors' => 5,
+                'seconds' => 45,
+                'pack' => intdiv($index, 3) + 1,
             ]);
         }
     }

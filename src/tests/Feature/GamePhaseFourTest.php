@@ -242,6 +242,54 @@ class GamePhaseFourTest extends TestCase
         $this->assertSame(0, $resolvedMatch->questions()->whereHas('content', fn ($query) => $query->where('mini_game_type_id', '!=', $resolvedMatch->mini_game_type_id))->count());
     }
 
+    public function test_liquidation_can_use_secret_rock_paper_scissors_until_three_victories(): void
+    {
+        ['game' => $game, 'players' => $players] = $this->createStartedGame();
+        $session = $this->createRanking($game, [500, 300, 100]);
+        $session->update(['winner_team_id' => $players[0]['model']->team_id]);
+        $game->update(['current_phase' => GamePhaseType::FirstLiquidationSelection]);
+        app(LiquidationSelectionEngine::class)->start($game);
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->post(route('games.liquidation.first', $game), [
+            'team_id' => $players[1]['model']->team_id,
+            'idempotency_key' => 'rps-choose-first',
+        ])->assertRedirect();
+        $game->update(['current_phase' => GamePhaseType::OpponentSelection]);
+        $this->withCookie('rsa_reconnect', $players[1]['token'])->post(route('games.liquidation.opponent', $game), [
+            'team_id' => $players[2]['model']->team_id,
+            'idempotency_key' => 'rps-choose-opponent',
+        ])->assertRedirect();
+        $match = LiquidationMatch::query()->firstOrFail();
+        $match->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'rock_paper_scissors')->value('id'),
+            'duel_mode' => 'rps',
+            'question_count' => 5,
+        ]);
+        $game->update(['current_phase' => GamePhaseType::Liquidation]);
+        app(LiquidationEngine::class)->start($game->fresh('settings'));
+        $this->assertTrue($game->fresh()->phase_deadline_at->between(now()->addSeconds(8), now()->addSeconds(11)));
+
+        foreach ([['Pierre', 'Pierre'], ['Pierre', 'Ciseaux'], ['Feuille', 'Pierre'], ['Ciseaux', 'Feuille']] as $round => $choices) {
+            foreach ([$players[1], $players[2]] as $index => $player) {
+                $this->withCookie('rsa_reconnect', $player['token'])->post(route('games.liquidation.answer', $game), [
+                    'answer' => $choices[$index],
+                    'idempotency_key' => "liquidation-rps-{$round}-{$index}",
+                ])->assertRedirect()->assertSessionHasNoErrors();
+            }
+            $game->refresh();
+            $this->withCookie('rsa_reconnect', $players[1]['token'])->post(route('games.liquidation.rps.continue', $game), [
+                'expected_version' => $game->state_version,
+                'idempotency_key' => "liquidation-rps-continue-{$round}",
+            ])->assertRedirect()->assertSessionHasNoErrors();
+        }
+
+        $match->refresh();
+        $this->assertSame(6, $match->question_count);
+        $this->assertSame(3, $match->first_score);
+        $this->assertSame(0, $match->second_score);
+        $this->assertSame($players[1]['model']->team_id, $match->winner_team_id);
+        $this->assertSame(GamePhaseType::Resolution, $game->fresh()->current_phase);
+    }
+
     public function test_last_active_team_receives_neutral_stores_and_wins(): void
     {
         ['game' => $game, 'players' => $players] = $this->createStartedGame();

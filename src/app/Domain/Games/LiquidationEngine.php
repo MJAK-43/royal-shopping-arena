@@ -40,6 +40,14 @@ final class LiquidationEngine
             return $existing;
         }
 
+        if ($match->duel_mode === 'rps' && ! $match->mini_game_type_id) {
+            $match->update([
+                'mini_game_type_id' => MiniGameType::query()->where('slug', 'rock_paper_scissors')->value('id'),
+                'question_count' => max(5, (int) $match->question_count),
+            ]);
+            $match->refresh();
+        }
+
         if (! $match->mini_game_type_id && $match->duel_mode !== 'rps') {
             $inaugurationTypeId = $game->miniGameSessions()->latest('id')->value('mini_game_type_id');
             $eligible = MiniGameType::query()
@@ -52,6 +60,10 @@ final class LiquidationEngine
                 throw ValidationException::withMessages(['liquidation' => 'Aucune épreuve de liquidation compatible n’est disponible.']);
             }
             $match->update(['mini_game_type_id' => $eligible->values()->get(random_int(0, $eligible->count() - 1))->id]);
+            $match->refresh();
+        }
+        if ($match->type()->value('slug') === 'rock_paper_scissors') {
+            $match->update(['duel_mode' => 'rps', 'question_count' => max(5, (int) $match->question_count)]);
             $match->refresh();
         }
 
@@ -77,6 +89,9 @@ final class LiquidationEngine
             $match = $this->currentMatch($game, true);
             if (! in_array($participant->team_id, [$match->first_team_id, $match->second_team_id], true)) {
                 throw ValidationException::withMessages(['answer' => 'Votre équipe ne participe pas à ce duel.']);
+            }
+            if ($match->duel_mode === 'rps' && ! $participant->is_captain) {
+                throw ValidationException::withMessages(['answer' => 'Seuls les deux capitaines participent à ce duel.']);
             }
             $question = $match->questions()->whereNull('resolved_at')->with('content')->latest('position')->firstOrFail();
             if ($question->deadline_at->isPast()) {
@@ -133,6 +148,9 @@ final class LiquidationEngine
             if ($winner === 2) {
                 $match->increment('second_score');
             }
+            if ($winner === 0) {
+                $match->increment('question_count');
+            }
         } else {
             $correct = $this->canonical($question->content->correct_answer);
             foreach ([$match->first_team_id => ['first_score', 'first_response_time_ms'], $match->second_team_id => ['second_score', 'second_response_time_ms']] as $teamId => [$column, $timeColumn]) {
@@ -148,7 +166,10 @@ final class LiquidationEngine
         }
         $question->update(['resolved_at' => now()]);
         $match->update(['current_position' => $question->position]);
-        $complete = $question->position >= $match->question_count;
+        $match->refresh();
+        $complete = $match->duel_mode === 'rps'
+            ? max($match->first_score, $match->second_score) >= 3
+            : $question->position >= $match->question_count;
         if (! $complete) {
             $this->presentNext($game, $match->fresh());
         } else {
@@ -229,12 +250,23 @@ final class LiquidationEngine
             ->merge(LiquidationQuestion::query()->where('game_session_id', $game->id)->pluck('mini_game_content_id'));
         $available = MiniGameContent::query()->where('active', true)
             ->when($match->mini_game_type_id, fn ($query) => $query->where('mini_game_type_id', $match->mini_game_type_id))
-            ->whereNotIn('id', $used)->get();
+            ->whereNotIn('id', $used)
+            ->withMax('usages', 'id')
+            ->withMax('liquidationQuestions', 'id')
+            ->get();
         if ($available->isEmpty()) {
             throw ValidationException::withMessages(['liquidation' => 'La banque de questions inédites est épuisée.']);
         }
-        $content = $available->values()->get(random_int(0, $available->count() - 1));
-        $deadline = now()->addSeconds($game->settings->question_duration_seconds);
+        $leastRecent = $available->min(fn (MiniGameContent $candidate) => max(
+            (int) ($candidate->usages_max_id ?? 0),
+            (int) ($candidate->liquidation_questions_max_id ?? 0),
+        ));
+        $rotationPool = $available->filter(fn (MiniGameContent $candidate) => max(
+            (int) ($candidate->usages_max_id ?? 0),
+            (int) ($candidate->liquidation_questions_max_id ?? 0),
+        ) === $leastRecent)->values();
+        $content = $rotationPool->get(random_int(0, $rotationPool->count() - 1));
+        $deadline = now()->addSeconds($match->duel_mode === 'rps' ? 10 : $game->settings->question_duration_seconds);
         $question = $match->questions()->create([
             'game_session_id' => $game->id,
             'mini_game_content_id' => $content->id,
@@ -260,7 +292,9 @@ final class LiquidationEngine
 
     private function allAnswered(GameSession $game, LiquidationMatch $match, LiquidationQuestion $question): bool
     {
-        $expected = $game->participants()->whereIn('team_id', [$match->first_team_id, $match->second_team_id])->count();
+        $expected = $match->duel_mode === 'rps'
+            ? $game->participants()->whereIn('team_id', [$match->first_team_id, $match->second_team_id])->where('is_captain', true)->count()
+            : $game->participants()->whereIn('team_id', [$match->first_team_id, $match->second_team_id])->count();
 
         return $expected > 0 && $question->answers()->distinct()->count('participant_id') >= $expected;
     }

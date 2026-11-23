@@ -43,9 +43,13 @@ final class MiniGameEngine
             ->where('active', true)
             ->whereNotIn('id', GameContentUsage::query()->where('game_session_id', $game->id)->select('mini_game_content_id'))
             ->count();
+        if ($auction->miniGameType->slug === 'rock_paper_scissors' && $game->participants()->count() !== 2) {
+            throw ValidationException::withMessages(['mini_game' => 'Pierre, Feuille, Ciseaux nécessite exactement deux joueurs.']);
+        }
         $questionCount = match ($auction->miniGameType->slug) {
             'visual_memory', 'extreme_wheel' => 1,
-            'logic', 'royal_pyramid', 'royal_baccalaureate' => 3,
+            'logic', 'royal_pyramid', 'royal_baccalaureate', 'word_scramble' => 3,
+            'rock_paper_scissors' => 5,
             default => $round->number === 1 ? 10 : min(3, $availableCount),
         };
         if ($availableCount < $questionCount || $questionCount === 0) {
@@ -106,6 +110,10 @@ final class MiniGameEngine
         $correct = $isMemory ? null : $this->canonical($usage->content->correct_answer);
         $auction = AuctionResult::query()->where('game_round_id', $session->game_round_id)->with('advantage')->firstOrFail();
 
+        if ($typeSlug === 'rock_paper_scissors') {
+            return $this->resolveRockPaperScissors($game, $session, $usage);
+        }
+
         foreach ($session->scores()->with('team')->lockForUpdate()->get() as $score) {
             if ($isMemory) {
                 $attempts = MemoryGameAttempt::query()->where('mini_game_session_id', $session->id)
@@ -141,6 +149,30 @@ final class MiniGameEngine
                 ->where('team_id', $score->team_id)
                 ->with('participant')
                 ->get();
+            if ($typeSlug === 'word_scramble') {
+                $performances = $answers->map(fn (Answer $answer) => $this->parseWordPerformance((string) ($answer->answer['value'] ?? '')));
+                $found = (int) round($performances->avg('found') ?? 0);
+                $placed = (int) round($performances->avg('placed') ?? 0);
+                $errors = (int) round($performances->avg('errors') ?? 0);
+                $elapsed = (int) round($performances->avg('elapsed') ?? 0);
+                $score->increment('score', $found ? 100 : $placed);
+                $score->increment('correct_answers', $found);
+                $score->increment('error_count', $errors);
+                $score->increment('response_time_ms', $elapsed);
+                if ($found) {
+                    $award = $session->gameRound->number === 1 ? ($usage->position === 1 ? 334 : 333) : self::CORRECT_POINTS;
+                    $this->points->handle(
+                        $score->team,
+                        $award,
+                        'word_scramble_solved',
+                        "word-scramble:{$session->id}:{$usage->id}:{$score->team_id}",
+                        'game_content_usage',
+                        $usage->id,
+                    );
+                }
+
+                continue;
+            }
             if ($typeSlug === 'royal_baccalaureate') {
                 $validWords = (int) round($answers->avg(fn (Answer $answer) => $this->baccalaureateScore($answer, $usage->content)) ?? 0);
                 $maximum = $session->gameRound->number === 1 ? ($usage->position === 1 ? 334 : 333) : self::CORRECT_POINTS;
@@ -280,7 +312,6 @@ final class MiniGameEngine
     private function presentNext(GameSession $game, MiniGameSession $session): void
     {
         $usedInGame = GameContentUsage::query()->where('game_session_id', $game->id)->select('mini_game_content_id');
-        $recentAcrossGames = GameContentUsage::query()->latest('id')->limit(120)->pluck('mini_game_content_id');
         $base = MiniGameContent::query()
             ->where('mini_game_type_id', $session->mini_game_type_id)
             ->where('active', true)
@@ -293,15 +324,13 @@ final class MiniGameEngine
                 $base->whereNotIn('metadata->logic_category', $usedCategories);
             }
         }
-        $available = (clone $base)->whereNotIn('id', $recentAcrossGames)->get();
-        if ($available->isEmpty()) {
-            $available = $base->get();
-        }
+        $available = $base->withMax('usages', 'id')->get();
         if ($available->isEmpty()) {
             throw ValidationException::withMessages(['mini_game' => 'Aucun contenu inédit ne reste pour cette partie.']);
         }
-
-        $content = $available->values()->get(random_int(0, $available->count() - 1));
+        $oldestUsage = $available->min(fn (MiniGameContent $content) => (int) ($content->usages_max_id ?? 0));
+        $rotationPool = $available->filter(fn (MiniGameContent $content) => (int) ($content->usages_max_id ?? 0) === $oldestUsage)->values();
+        $content = $rotationPool->get(random_int(0, $rotationPool->count() - 1));
         $position = $session->current_position + 1;
         $session->usages()->create([
             'game_session_id' => $game->id,
@@ -317,6 +346,8 @@ final class MiniGameEngine
             'royal_pyramid' => $session->started_at->copy()->addSeconds(180),
             'royal_baccalaureate' => now()->addSeconds(60),
             'extreme_wheel' => now()->addSeconds(180),
+            'rock_paper_scissors' => now()->addSeconds(10),
+            'word_scramble' => now()->addSeconds(45),
             default => now()->addSeconds($game->settings->question_duration_seconds),
         };
         $game->update(['phase_deadline_at' => $deadline]);
@@ -390,5 +421,99 @@ final class MiniGameEngine
     private function plainWord(string $value): string
     {
         return mb_strtolower(Str::ascii(trim($value)), 'UTF-8');
+    }
+
+    /** @return array{complete: bool, position: int} */
+    private function resolveRockPaperScissors(GameSession $game, MiniGameSession $session, GameContentUsage $usage): array
+    {
+        $answers = Answer::query()
+            ->where('mini_game_session_id', $session->id)
+            ->where('mini_game_content_id', $usage->mini_game_content_id)
+            ->orderBy('id')
+            ->get();
+        $first = $answers->get(0);
+        $second = $answers->get(1);
+        $firstChoice = $first ? $this->canonical($first->answer) : null;
+        $secondChoice = $second ? $this->canonical($second->answer) : null;
+        $winner = $this->rpsWinner($firstChoice, $secondChoice);
+
+        foreach ($answers as $answer) {
+            $session->scores()->where('team_id', $answer->team_id)->increment(
+                'response_time_ms',
+                max(0, (int) $usage->presented_at->diffInMilliseconds($answer->submitted_at)),
+            );
+        }
+        if ($winner === 1 && $first) {
+            $session->scores()->where('team_id', $first->team_id)->increment('score');
+            $session->scores()->where('team_id', $first->team_id)->increment('correct_answers');
+        } elseif ($winner === 2 && $second) {
+            $session->scores()->where('team_id', $second->team_id)->increment('score');
+            $session->scores()->where('team_id', $second->team_id)->increment('correct_answers');
+        } else {
+            $session->increment('question_count');
+        }
+
+        $usage->update(['resolved_at' => now()]);
+        $winningScore = (int) $session->scores()->max('score');
+        $complete = $winningScore >= 3;
+        if ($complete) {
+            $winnerScore = $session->scores()->with('team')->orderByDesc('score')->orderBy('response_time_ms')->firstOrFail();
+            $session->update(['status' => MiniGameStatus::Completed, 'completed_at' => now()]);
+            $award = $session->gameRound->number === 1 ? 1000 : 300;
+            $this->points->handle(
+                $winnerScore->team,
+                $award,
+                'rock_paper_scissors_victory',
+                "rps-victory:{$session->id}",
+                'mini_game_session',
+                $session->id,
+            );
+        } else {
+            $this->presentNext($game, $session->fresh());
+        }
+        $this->events->record($game, 'mini_game.rps_round_resolved', [
+            'mini_game_session_id' => $session->id,
+            'position' => $usage->position,
+            'winner' => $winner,
+            'complete' => $complete,
+        ]);
+
+        return ['complete' => $complete, 'position' => $usage->position];
+    }
+
+    /** @return array{found: int, placed: int, errors: int, elapsed: int} */
+    private function parseWordPerformance(string $value): array
+    {
+        $parts = [];
+        foreach (explode(';', $value) as $part) {
+            [$key, $number] = array_pad(explode(':', $part, 2), 2, 0);
+            $parts[$key] = (int) $number;
+        }
+
+        return [
+            'found' => min(1, max(0, $parts['found'] ?? 0)),
+            'placed' => max(0, $parts['placed'] ?? 0),
+            'errors' => max(0, $parts['errors'] ?? 0),
+            'elapsed' => max(0, $parts['elapsed'] ?? 0),
+        ];
+    }
+
+    private function rpsWinner(?string $first, ?string $second): int
+    {
+        if (! $first && ! $second) {
+            return 0;
+        }
+        if (! $first) {
+            return 2;
+        }
+        if (! $second) {
+            return 1;
+        }
+        if ($first === $second) {
+            return 0;
+        }
+        $wins = ['value:pierre' => 'value:ciseaux', 'value:feuille' => 'value:pierre', 'value:ciseaux' => 'value:feuille'];
+
+        return ($wins[$first] ?? null) === $second ? 1 : 2;
     }
 }

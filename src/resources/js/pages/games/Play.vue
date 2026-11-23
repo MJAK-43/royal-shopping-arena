@@ -29,6 +29,8 @@ import PlayerAvatar from '@/components/PlayerAvatar.vue';
 import ExtremeWheelGame from '@/components/ExtremeWheelGame.vue';
 import RoyalBaccalaureateGame, { type BaccalaureateMetadata } from '@/components/RoyalBaccalaureateGame.vue';
 import RoyalPyramidGame, { type PyramidMetadata } from '@/components/RoyalPyramidGame.vue';
+import RpsDuelGame, { type RpsPlayer, type RpsReveal } from '@/components/RpsDuelGame.vue';
+import LettersInFolieGame, { type WordScrambleMetadata, type WordScrambleState } from '@/components/LettersInFolieGame.vue';
 
 type Team = {
     id: number;
@@ -58,7 +60,12 @@ type MiniGame = {
         id: number;
         prompt: string;
         options: string[] | null;
-        metadata?: ({ image?: string; min?: number; max?: number } & LogicPuzzleMetadata & PyramidMetadata & BaccalaureateMetadata) | null;
+        metadata?:
+            | ({ image?: string; min?: number; max?: number; segments?: (number | '*2' | '/2')[] } & LogicPuzzleMetadata &
+                  PyramidMetadata &
+                  BaccalaureateMetadata &
+                  WordScrambleMetadata)
+            | null;
     } | null;
     answer_count: number;
     participant_count: number;
@@ -76,6 +83,8 @@ type MiniGame = {
         duration_ms: number | null;
         completed: boolean;
     }[];
+    word?: WordScrambleState | null;
+    rps?: { players: RpsPlayer[]; scores: Record<number, number>; reveal: RpsReveal[] } | null;
 };
 type Ranking = { id: number; team_id: number; score: number; correct_answers: number; error_count: number; response_time_ms: number; team: Team };
 type PhaseData = {
@@ -142,6 +151,10 @@ type PhaseData = {
         participant_count: number;
         has_answered: boolean;
         is_duelist: boolean;
+        can_play: boolean;
+        duel_mode?: string | null;
+        rps_players?: RpsPlayer[];
+        rps_reveal?: RpsReveal[];
         can_choose: boolean;
         eligible_teams: Team[];
     };
@@ -297,6 +310,15 @@ const continuePyramid = () => {
     busy.value = true;
     router.post(
         route('games.pyramid.continue', { game: props.game.code }),
+        { expected_version: props.game.state_version, idempotency_key: key() },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+
+const continueRps = (scope: 'inauguration' | 'liquidation') => {
+    busy.value = true;
+    router.post(
+        route(scope === 'inauguration' ? 'games.rps.continue' : 'games.liquidation.rps.continue', { game: props.game.code }),
         { expected_version: props.game.state_version, idempotency_key: key() },
         { preserveScroll: true, onFinish: () => (busy.value = false) },
     );
@@ -803,7 +825,11 @@ onBeforeUnmount(() => {
                                                           ? 'Trouver un mot valide dans chacune des 5 catégories.'
                                                           : phase_data.mini_game.type.slug === 'extreme_wheel'
                                                             ? 'Cumuler la valeur la plus élevée en 3 tours.'
-                                                            : 'Cumuler le plus de bonnes réponses.'
+                                                            : phase_data.mini_game.type.slug === 'rock_paper_scissors'
+                                                              ? 'Être le premier joueur à remporter 3 manches.'
+                                                              : phase_data.mini_game.type.slug === 'word_scramble'
+                                                                ? 'Reconstituer 3 mots aux lettres mélangées.'
+                                                                : 'Cumuler le plus de bonnes réponses.'
                                             }}
                                         </p>
                                     </div>
@@ -815,7 +841,11 @@ onBeforeUnmount(() => {
                                                     ? '180 secondes pour les 3 niveaux.'
                                                     : phase_data.mini_game.type.slug === 'royal_baccalaureate'
                                                       ? '60 secondes par manche.'
-                                                      : 'Le chrono démarre au lancement de l’épreuve.'
+                                                      : phase_data.mini_game.type.slug === 'rock_paper_scissors'
+                                                        ? '10 secondes pour verrouiller chaque choix.'
+                                                        : phase_data.mini_game.type.slug === 'word_scramble'
+                                                          ? '45 secondes par mot.'
+                                                          : 'Le chrono démarre au lancement de l’épreuve.'
                                             }}
                                         </p>
                                     </div>
@@ -833,7 +863,11 @@ onBeforeUnmount(() => {
                                                           ? 'Mots valides, puis rapidité.'
                                                           : phase_data.mini_game.type.slug === 'extreme_wheel'
                                                             ? 'La plus grande valeur totale gagne.'
-                                                            : "Score, puis rapidité médiane de l'équipe."
+                                                            : phase_data.mini_game.type.slug === 'rock_paper_scissors'
+                                                              ? 'Les égalités sont rejouées et ne donnent aucun point.'
+                                                              : phase_data.mini_game.type.slug === 'word_scramble'
+                                                                ? 'Mots, lettres bien placées, erreurs, puis temps.'
+                                                                : "Score, puis rapidité médiane de l'équipe."
                                             }}
                                         </p>
                                     </div>
@@ -870,7 +904,11 @@ onBeforeUnmount(() => {
                                         ? 'Un mot par catégorie'
                                         : phase_data.mini_game.type.slug === 'extreme_wheel'
                                           ? 'Trois tours pour gagner'
-                                          : phase_data.mini_game.question?.prompt
+                                          : phase_data.mini_game.type.slug === 'rock_paper_scissors'
+                                            ? 'Duel secret · premier à 3'
+                                            : phase_data.mini_game.type.slug === 'word_scramble'
+                                              ? 'Remettez les lettres dans le bon ordre !'
+                                              : phase_data.mini_game.question?.prompt
                             }}
                         </h2>
 
@@ -967,17 +1005,56 @@ onBeforeUnmount(() => {
                         >
                             <ExtremeWheelGame
                                 v-model="answer"
+                                :segments="phase_data.mini_game.question.metadata?.segments"
                                 :disabled="busy || viewer.is_staff || phase_data.mini_game.has_answered || questionExpired"
                                 @submit="submitAnswer"
                             />
                         </div>
 
+                        <RpsDuelGame
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug === 'rock_paper_scissors' &&
+                                phase_data.mini_game.rps
+                            "
+                            v-model="answer"
+                            class="mt-7"
+                            :players="phase_data.mini_game.rps.players"
+                            :scores="phase_data.mini_game.rps.scores"
+                            :reveal="phase_data.mini_game.rps.reveal"
+                            :viewer-participant-id="viewer.participant_id"
+                            :all-answered="phase_data.mini_game.all_answered"
+                            :can-continue="!viewer.is_staff"
+                            :disabled="busy || viewer.is_staff || phase_data.mini_game.has_answered || questionExpired"
+                            @submit="submitAnswer"
+                            @continue="continueRps('inauguration')"
+                        />
+
+                        <LettersInFolieGame
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug === 'word_scramble' &&
+                                phase_data.mini_game.question
+                            "
+                            class="mt-7"
+                            :metadata="phase_data.mini_game.question.metadata ?? {}"
+                            :state="phase_data.mini_game.word"
+                            :remaining-seconds="remainingSeconds"
+                            :attempt-url="route('games.letters.attempt', { game: game.code })"
+                            :disabled="viewer.is_staff || phase_data.mini_game.has_answered"
+                        />
+
                         <div
                             v-if="
                                 phase_data.mini_game.status === 'active' &&
-                                !['visual_memory', 'royal_pyramid', 'royal_baccalaureate', 'extreme_wheel'].includes(
-                                    phase_data.mini_game.type.slug,
-                                ) &&
+                                ![
+                                    'visual_memory',
+                                    'royal_pyramid',
+                                    'royal_baccalaureate',
+                                    'extreme_wheel',
+                                    'rock_paper_scissors',
+                                    'word_scramble',
+                                ].includes(phase_data.mini_game.type.slug) &&
                                 !viewer.is_staff &&
                                 !phase_data.mini_game.has_answered
                             "
@@ -1017,7 +1094,9 @@ onBeforeUnmount(() => {
                         <div
                             v-else-if="
                                 phase_data.mini_game.status === 'active' &&
-                                !['visual_memory', 'royal_pyramid'].includes(phase_data.mini_game.type.slug) &&
+                                !['visual_memory', 'royal_pyramid', 'rock_paper_scissors', 'word_scramble'].includes(
+                                    phase_data.mini_game.type.slug,
+                                ) &&
                                 phase_data.mini_game.has_answered
                             "
                             class="mt-7 flex items-center gap-3 rounded-2xl border border-emerald-300/20 bg-emerald-300/10 p-5 text-emerald-200"
@@ -1090,6 +1169,16 @@ onBeforeUnmount(() => {
                                     >paires · {{ entry.error_count }} erreur{{ entry.error_count > 1 ? 's' : '' }} ·
                                     {{ (entry.response_time_ms / 1000).toFixed(1) }} s</small
                                 >
+                            </span>
+                            <span v-else-if="phase_data.mini_game_slug === 'word_scramble'" class="text-right">
+                                <b class="text-xl text-amber-200">{{ entry.correct_answers }}/3 mots</b>
+                                <small class="ml-1 text-violet-100/40"
+                                    >· {{ entry.error_count }} erreur{{ entry.error_count > 1 ? 's' : '' }} ·
+                                    {{ (entry.response_time_ms / 1000).toFixed(1) }} s</small
+                                >
+                            </span>
+                            <span v-else-if="phase_data.mini_game_slug === 'rock_paper_scissors'" class="text-right">
+                                <b class="text-xl text-amber-200">{{ entry.score }} victoire{{ entry.score > 1 ? 's' : '' }}</b>
                             </span>
                             <span v-else class="text-right"
                                 ><b class="text-xl text-amber-200">{{ entry.score }}</b
@@ -1366,8 +1455,32 @@ onBeforeUnmount(() => {
                                 >{{ phase_data.liquidation.position }}/{{ phase_data.liquidation.question_count }}</span
                             >
                         </div>
-                        <h2 class="mt-8 text-2xl font-black leading-tight sm:text-4xl">{{ phase_data.liquidation.question?.prompt }}</h2>
-                        <div v-if="phase_data.liquidation.is_duelist && !phase_data.liquidation.has_answered" class="mt-7">
+                        <RpsDuelGame
+                            v-if="phase_data.liquidation.duel_mode === 'rps' && phase_data.liquidation.rps_players"
+                            v-model="answer"
+                            class="mt-7"
+                            :players="phase_data.liquidation.rps_players"
+                            :scores="{
+                                [phase_data.liquidation.first_team?.id ?? 0]: phase_data.liquidation.first_score,
+                                [phase_data.liquidation.second_team?.id ?? 0]: phase_data.liquidation.second_score,
+                            }"
+                            :reveal="phase_data.liquidation.rps_reveal ?? []"
+                            :viewer-participant-id="viewer.participant_id"
+                            :all-answered="phase_data.liquidation.answer_count >= 2"
+                            :can-continue="phase_data.liquidation.can_play"
+                            :disabled="busy || !phase_data.liquidation.can_play || phase_data.liquidation.has_answered || questionExpired"
+                            @submit="submitLiquidationAnswer"
+                            @continue="continueRps('liquidation')"
+                        />
+                        <h2 v-else class="mt-8 text-2xl font-black leading-tight sm:text-4xl">{{ phase_data.liquidation.question?.prompt }}</h2>
+                        <div
+                            v-if="
+                                phase_data.liquidation.duel_mode !== 'rps' &&
+                                phase_data.liquidation.is_duelist &&
+                                !phase_data.liquidation.has_answered
+                            "
+                            class="mt-7"
+                        >
                             <MiniGameInteraction
                                 v-if="phase_data.liquidation.question"
                                 v-model="answer"
@@ -1393,7 +1506,7 @@ onBeforeUnmount(() => {
                             </p>
                         </div>
                         <div
-                            v-else-if="phase_data.liquidation.has_answered"
+                            v-else-if="phase_data.liquidation.duel_mode !== 'rps' && phase_data.liquidation.has_answered"
                             class="mt-7 rounded-2xl border border-emerald-300/20 bg-emerald-300/10 p-5 font-bold text-emerald-200"
                         >
                             Réponse enregistrée.

@@ -19,6 +19,7 @@ use App\Models\Participant;
 use App\Models\ShopVisit;
 use App\Models\StoreDistributionBatch;
 use App\Models\SurpriseEvent;
+use App\Models\WordGameAttempt;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -116,6 +117,29 @@ class GamePlayController extends Controller
                     ->mapWithKeys(fn (int $level, string $item) => [$item => ($submitted[$item] ?? null) === $level])
                     ->all();
             }
+            $wordAttempts = $miniGame->type->slug === 'word_scramble' && $participant && $usage
+                ? WordGameAttempt::query()
+                    ->where('mini_game_session_id', $miniGame->id)
+                    ->where('mini_game_content_id', $usage->mini_game_content_id)
+                    ->where('participant_id', $participant->id)
+                    ->orderBy('attempt_number')
+                    ->get()
+                : collect();
+            $rpsPlayers = $miniGame->type->slug === 'rock_paper_scissors'
+                ? $game->participants()->whereIn('team_id', $miniGame->scores()->pluck('team_id'))
+                    ->orderBy('id')->get(['id', 'nickname', 'avatar', 'team_id'])
+                : collect();
+            $rpsReveal = $miniGame->type->slug === 'rock_paper_scissors' && $answerCount >= 2 && $usage
+                ? Answer::query()
+                    ->where('mini_game_session_id', $miniGame->id)
+                    ->where('mini_game_content_id', $usage->mini_game_content_id)
+                    ->with('participant:id,nickname,avatar,team_id')
+                    ->get()
+                    ->map(fn (Answer $answer) => [
+                        'participant' => $answer->participant,
+                        'choice' => (string) data_get($answer->answer, 'value', ''),
+                    ])
+                : collect();
             $phaseData = [
                 'mini_game' => [
                     'id' => $miniGame->id,
@@ -132,6 +156,21 @@ class GamePlayController extends Controller
                         : (bool) $ownAnswer,
                     'own_answer' => $ownAnswer ? (string) data_get($ownAnswer->answer, 'value', '') : null,
                     'pyramid_feedback' => $pyramidFeedback,
+                    'word' => $miniGame->type->slug === 'word_scramble' ? [
+                        'attempt_count' => $wordAttempts->count(),
+                        'error_count' => $wordAttempts->where('is_correct', false)->count(),
+                        'best_well_placed' => $wordAttempts->max('well_placed') ?? 0,
+                        'attempts' => $wordAttempts->map(fn (WordGameAttempt $attempt) => [
+                            'word' => $attempt->submitted_word,
+                            'well_placed' => $attempt->well_placed,
+                            'is_correct' => $attempt->is_correct,
+                        ])->values(),
+                    ] : null,
+                    'rps' => $miniGame->type->slug === 'rock_paper_scissors' ? [
+                        'players' => $rpsPlayers,
+                        'scores' => $miniGame->scores()->pluck('score', 'team_id'),
+                        'reveal' => $rpsReveal,
+                    ] : null,
                     'ready_count' => $miniGame->readiness()->count(),
                     'is_ready' => (bool) ($participant && $miniGame->readiness()->where('participant_id', $participant->id)->exists()),
                     'memory' => $isMemory ? $memoryDecks->state($memoryAttempt) : null,
@@ -143,11 +182,13 @@ class GamePlayController extends Controller
         if ($miniGame && $game->current_phase === GamePhaseType::Ranking) {
             $phaseData = [
                 'ranking' => $miniGame->scores()->with('team:id,name,color')
-                    ->when(
-                        $miniGame->type->slug === 'visual_memory',
-                        fn ($query) => $query->orderByDesc('correct_answers')->orderBy('error_count')->orderBy('response_time_ms'),
-                        fn ($query) => $query->orderByDesc('score')->orderBy('response_time_ms'),
-                    )->orderBy('id')->get(),
+                    ->when($miniGame->type->slug === 'visual_memory', fn ($query) => $query
+                        ->orderByDesc('correct_answers')->orderBy('error_count')->orderBy('response_time_ms'))
+                    ->when($miniGame->type->slug === 'word_scramble', fn ($query) => $query
+                        ->orderByDesc('correct_answers')->orderByDesc('score')->orderBy('error_count')->orderBy('response_time_ms'))
+                    ->when(! in_array($miniGame->type->slug, ['visual_memory', 'word_scramble'], true), fn ($query) => $query
+                        ->orderByDesc('score')->orderBy('response_time_ms'))
+                    ->orderBy('id')->get(),
                 'mini_game_name' => $miniGame->type->name,
                 'mini_game_slug' => $miniGame->type->slug,
             ];
@@ -214,10 +255,24 @@ class GamePlayController extends Controller
                 $question = $game->current_phase === GamePhaseType::Liquidation
                     ? $match->questions()->whereNull('resolved_at')->with('content:id,prompt,options')->latest('position')->first()
                     : null;
+                $liquidationAnswerCount = $question?->answers()->count() ?? 0;
+                $isRpsDuel = $match->duel_mode === 'rps';
+                $rpsPlayers = $isRpsDuel && $match->first_team_id && $match->second_team_id
+                    ? $game->participants()->whereIn('team_id', [$match->first_team_id, $match->second_team_id])
+                        ->where('is_captain', true)->orderBy('id')->get(['id', 'nickname', 'avatar', 'team_id'])
+                    : collect();
+                $rpsReveal = $isRpsDuel && $liquidationAnswerCount >= 2 && $question
+                    ? $question->answers()->with('participant:id,nickname,avatar,team_id')->get()
+                        ->map(fn (Answer $answer) => [
+                            'participant' => $answer->participant,
+                            'choice' => (string) data_get($answer->answer, 'value', ''),
+                        ])
+                    : collect();
                 $phaseData = ['liquidation' => [
                     'id' => $match->id,
                     'status' => $match->status->value,
                     'type' => $match->type,
+                    'duel_mode' => $match->duel_mode,
                     'selector' => $match->selector,
                     'first_team' => $match->firstTeam,
                     'second_team' => $match->secondTeam,
@@ -234,12 +289,17 @@ class GamePlayController extends Controller
                         'prompt' => $question->override_prompt ?? $question->content->prompt,
                         'options' => $question->override_options ?? $question->content->options,
                     ] : null,
-                    'answer_count' => $question?->answers()->count() ?? 0,
+                    'answer_count' => $liquidationAnswerCount,
                     'participant_count' => $match->first_team_id && $match->second_team_id
-                        ? $game->participants()->whereIn('team_id', [$match->first_team_id, $match->second_team_id])->count()
+                        ? $game->participants()->whereIn('team_id', [$match->first_team_id, $match->second_team_id])
+                            ->when($isRpsDuel, fn ($query) => $query->where('is_captain', true))->count()
                         : 0,
                     'has_answered' => (bool) ($participant && $question && $question->answers()->where('participant_id', $participant->id)->exists()),
                     'is_duelist' => (bool) ($participant && in_array($participant->team_id, [$match->first_team_id, $match->second_team_id], true)),
+                    'can_play' => (bool) ($participant && in_array($participant->team_id, [$match->first_team_id, $match->second_team_id], true)
+                        && (! $isRpsDuel || $participant->is_captain)),
+                    'rps_players' => $rpsPlayers,
+                    'rps_reveal' => $rpsReveal,
                     'can_choose' => (bool) ($participant?->is_captain && $participant->team_id === $chooserId),
                     'eligible_teams' => $eligible,
                 ]];

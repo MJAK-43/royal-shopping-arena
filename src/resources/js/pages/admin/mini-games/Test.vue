@@ -8,6 +8,8 @@ import MiniGameInteraction from '@/components/MiniGameInteraction.vue';
 import ExtremeWheelGame from '@/components/ExtremeWheelGame.vue';
 import RoyalBaccalaureateGame, { type BaccalaureateMetadata } from '@/components/RoyalBaccalaureateGame.vue';
 import RoyalPyramidGame, { type PyramidMetadata } from '@/components/RoyalPyramidGame.vue';
+import RpsDuelGame, { type RpsReveal } from '@/components/RpsDuelGame.vue';
+import LettersInFolieGame, { type WordScrambleMetadata } from '@/components/LettersInFolieGame.vue';
 
 type Question = {
     id: number;
@@ -15,7 +17,12 @@ type Question = {
     options: string[] | null;
     correct_answer: string;
     difficulty: number;
-    metadata: ({ image?: string; min?: number; max?: number } & LogicPuzzleMetadata & PyramidMetadata & BaccalaureateMetadata) | null;
+    metadata:
+        | ({ image?: string; min?: number; max?: number; segments?: (number | '*2' | '/2')[]; memory_images?: string[] } & LogicPuzzleMetadata &
+              PyramidMetadata &
+              BaccalaureateMetadata &
+              WordScrambleMetadata)
+        | null;
 };
 
 type MiniGame = {
@@ -40,6 +47,12 @@ const completed = ref(false);
 const memoryResult = ref<MemoryGameState | null>(null);
 const memoryRun = ref(0);
 const baccalaureateRoundCount = ref<3 | 5>(3);
+const rpsScores = ref<Record<number, number>>({ 1: 0, 2: 0 });
+const rpsReveal = ref<RpsReveal[]>([]);
+const rpsPlayers = [
+    { id: 1, nickname: 'Administrateur', team_id: 1 },
+    { id: 2, nickname: 'Adversaire test', team_id: 2 },
+];
 const activeQuestions = computed(() =>
     props.mini_game.slug === 'royal_baccalaureate' ? props.questions.slice(0, baccalaureateRoundCount.value) : props.questions,
 );
@@ -59,6 +72,27 @@ const baccalaureateScore = computed(() => {
 
 const validate = () => {
     if ((!hasAnswer.value && props.mini_game.slug !== 'royal_baccalaureate') || revealed.value) return;
+    if (props.mini_game.slug === 'rock_paper_scissors') {
+        const options = ['Pierre', 'Feuille', 'Ciseaux'];
+        const opponent = options[Math.floor(Math.random() * options.length)];
+        const player = String(answer.value);
+        const wins =
+            (player === 'Pierre' && opponent === 'Ciseaux') ||
+            (player === 'Feuille' && opponent === 'Pierre') ||
+            (player === 'Ciseaux' && opponent === 'Feuille');
+        const loses =
+            (opponent === 'Pierre' && player === 'Ciseaux') ||
+            (opponent === 'Feuille' && player === 'Pierre') ||
+            (opponent === 'Ciseaux' && player === 'Feuille');
+        if (wins) rpsScores.value[1] += 1;
+        if (loses) rpsScores.value[2] += 1;
+        rpsReveal.value = [
+            { participant: rpsPlayers[0], choice: player },
+            { participant: rpsPlayers[1], choice: opponent },
+        ];
+        revealed.value = true;
+        return;
+    }
     revealed.value = true;
     if (props.mini_game.slug === 'royal_baccalaureate') score.value += baccalaureateScore.value;
     else if (props.mini_game.slug === 'extreme_wheel') score.value = Number(answer.value);
@@ -77,6 +111,22 @@ const next = () => {
     revealed.value = false;
 };
 
+const nextRps = () => {
+    if (Math.max(...Object.values(rpsScores.value)) >= 3) {
+        score.value = rpsScores.value[1];
+        completed.value = true;
+        return;
+    }
+    answer.value = '';
+    revealed.value = false;
+    rpsReveal.value = [];
+};
+
+const completeWord = (found: boolean) => {
+    if (found) score.value += 1;
+    revealed.value = true;
+};
+
 const restart = () => {
     currentIndex.value = 0;
     answer.value = '';
@@ -85,6 +135,8 @@ const restart = () => {
     completed.value = false;
     memoryResult.value = null;
     memoryRun.value += 1;
+    rpsScores.value = { 1: 0, 2: 0 };
+    rpsReveal.value = [];
 };
 
 const completeMemory = (state: MemoryGameState) => {
@@ -146,7 +198,11 @@ const completeMemory = (state: MemoryGameState) => {
                               ? `${score} / ${activeQuestions.length * 5} mots`
                               : mini_game.slug === 'extreme_wheel'
                                 ? `${score} points`
-                                : `${score} / ${activeQuestions.length}`
+                                : mini_game.slug === 'rock_paper_scissors'
+                                  ? `${rpsScores[1]} — ${rpsScores[2]}`
+                                  : mini_game.slug === 'word_scramble'
+                                    ? `${score} / 3 mots trouvés`
+                                    : `${score} / ${activeQuestions.length}`
                     }}
                 </h2>
                 <p v-if="memoryResult" class="mt-3 font-bold text-amber-200">
@@ -170,7 +226,7 @@ const completeMemory = (state: MemoryGameState) => {
                         </div>
                         <span class="rounded-full bg-white/5 px-4 py-2 text-sm text-violet-100/60">Photos réelles · classement chronométré</span>
                     </div>
-                    <MemoryPairsGame :key="memoryRun" demo @completed="completeMemory" />
+                    <MemoryPairsGame :key="memoryRun" demo :demo-photos="currentQuestion.metadata?.memory_images" @completed="completeMemory" />
                 </div>
                 <template v-else>
                     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-6 py-4">
@@ -202,9 +258,29 @@ const completeMemory = (state: MemoryGameState) => {
                             <ExtremeWheelGame
                                 v-else-if="mini_game.slug === 'extreme_wheel'"
                                 v-model="answer"
+                                :segments="currentQuestion.metadata?.segments"
                                 :revealed="revealed"
                                 demo
                                 @submit="validate"
+                            />
+                            <RpsDuelGame
+                                v-else-if="mini_game.slug === 'rock_paper_scissors'"
+                                v-model="answer"
+                                :players="rpsPlayers"
+                                :scores="rpsScores"
+                                :reveal="rpsReveal"
+                                :all-answered="revealed"
+                                can-continue
+                                @submit="validate"
+                                @continue="nextRps"
+                            />
+                            <LettersInFolieGame
+                                v-else-if="mini_game.slug === 'word_scramble'"
+                                :key="currentQuestion.id"
+                                :metadata="currentQuestion.metadata ?? {}"
+                                :demo-answer="currentQuestion.correct_answer"
+                                :remaining-seconds="45"
+                                @completed="completeWord"
                             />
                             <LogicPuzzleInteraction
                                 v-else-if="mini_game.slug === 'logic'"
@@ -226,7 +302,12 @@ const completeMemory = (state: MemoryGameState) => {
                         </div>
 
                         <div
-                            v-if="revealed && !['royal_pyramid', 'royal_baccalaureate', 'extreme_wheel'].includes(mini_game.slug)"
+                            v-if="
+                                revealed &&
+                                !['royal_pyramid', 'royal_baccalaureate', 'extreme_wheel', 'rock_paper_scissors', 'word_scramble'].includes(
+                                    mini_game.slug,
+                                )
+                            "
                             class="mt-6 rounded-2xl border p-4"
                             :class="isCorrect ? 'border-emerald-300/30 bg-emerald-400/10' : 'border-rose-300/30 bg-rose-400/10'"
                         >
@@ -240,7 +321,7 @@ const completeMemory = (state: MemoryGameState) => {
                             </p>
                         </div>
 
-                        <div class="mt-7 flex justify-end">
+                        <div v-if="!['rock_paper_scissors', 'word_scramble'].includes(mini_game.slug)" class="mt-7 flex justify-end">
                             <button
                                 v-if="!revealed"
                                 type="button"
@@ -270,6 +351,12 @@ const completeMemory = (state: MemoryGameState) => {
                                           ? 'Défi suivant'
                                           : 'Question suivante'
                                 }}
+                                <ChevronRight class="h-4 w-4" />
+                            </button>
+                        </div>
+                        <div v-else-if="mini_game.slug === 'word_scramble' && revealed" class="mt-7 flex justify-end">
+                            <button type="button" class="royal-button royal-button--gold" @click="next">
+                                {{ currentIndex === activeQuestions.length - 1 ? 'Voir le résultat' : 'Mot suivant' }}
                                 <ChevronRight class="h-4 w-4" />
                             </button>
                         </div>

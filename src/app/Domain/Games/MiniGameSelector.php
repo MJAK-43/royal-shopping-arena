@@ -20,12 +20,14 @@ final class MiniGameSelector
         $usedContentIds = $game->miniGameSessions()
             ->join('game_content_usage', 'mini_game_sessions.id', '=', 'game_content_usage.mini_game_session_id')
             ->pluck('game_content_usage.mini_game_content_id');
+        $participantCount = $game->participants()->count();
 
         $eligible = MiniGameType::query()
             ->where('active', true)
             ->whereIn('gameplay_scope', ['inauguration', 'both'])
             ->when($lastTypeId, fn ($query) => $query->whereKeyNot($lastTypeId))
             ->when($globalLastTypeId && $globalLastTypeId !== $lastTypeId, fn ($query) => $query->whereKeyNot($globalLastTypeId))
+            ->when($participantCount !== 2, fn ($query) => $query->where('slug', '!=', 'rock_paper_scissors'))
             ->whereHas(
                 'contents',
                 fn ($query) => $query->where('active', true)->whereNotIn('id', $usedContentIds),

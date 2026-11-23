@@ -26,6 +26,7 @@ use App\Http\Requests\SubmitStoreDistributionRequest;
 use App\Http\Requests\SurpriseVoteRequest;
 use App\Models\CardActivation;
 use App\Models\GameSession;
+use App\Models\LiquidationMatch;
 use App\Models\MiniGameSession;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -134,7 +135,8 @@ class GameActionController extends Controller
         $participant = $sessions->resolve($request, $game);
         abort_unless($participant, 403);
         $result = $liquidations->submitAnswer($game, $participant, $request->validated('answer'), $request->validated('idempotency_key'));
-        if ($result['all_answered']) {
+        $deferRpsAdvance = LiquidationMatch::query()->whereKey($result['answer']->liquidation_match_id)->where('duel_mode', 'rps')->exists();
+        if ($result['all_answered'] && ! $deferRpsAdvance) {
             $advance->handle($game->fresh(), $result['state_version'], "liquidation-all-answered:{$result['answer']->liquidation_question_id}");
         }
 
@@ -166,9 +168,9 @@ class GameActionController extends Controller
             $request->validated('idempotency_key'),
         );
 
-        $deferPyramidAdvance = MiniGameSession::query()->whereKey($result['answer']->mini_game_session_id)
-            ->whereHas('type', fn ($query) => $query->where('slug', 'royal_pyramid'))->exists();
-        if ($result['all_answered'] && ! $deferPyramidAdvance) {
+        $deferReveal = MiniGameSession::query()->whereKey($result['answer']->mini_game_session_id)
+            ->whereHas('type', fn ($query) => $query->whereIn('slug', ['royal_pyramid', 'rock_paper_scissors']))->exists();
+        if ($result['all_answered'] && ! $deferReveal) {
             $advance->handle(
                 $game->fresh(),
                 $result['state_version'],

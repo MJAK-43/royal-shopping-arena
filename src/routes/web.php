@@ -12,6 +12,8 @@ use App\Http\Controllers\LobbyController;
 use App\Http\Controllers\MemoryGameController;
 use App\Http\Controllers\ParticipantPresenceController;
 use App\Http\Controllers\PyramidGameController;
+use App\Http\Controllers\RpsGameController;
+use App\Http\Controllers\WordGameController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -41,6 +43,9 @@ Route::post('games/{game}/ready', [ParticipantPresenceController::class, 'ready'
 Route::post('games/{game}/mini-game/ready', [ParticipantPresenceController::class, 'miniGameReady'])->middleware('throttle:30,1')->name('games.mini-game.ready');
 Route::post('games/{game}/memory/flip', [MemoryGameController::class, 'flip'])->middleware('throttle:120,1')->name('games.memory.flip');
 Route::post('games/{game}/pyramid/continue', [PyramidGameController::class, 'continue'])->middleware('throttle:30,1')->name('games.pyramid.continue');
+Route::post('games/{game}/letters/attempt', [WordGameController::class, 'attempt'])->middleware('throttle:60,1')->name('games.letters.attempt');
+Route::post('games/{game}/rps/continue', [RpsGameController::class, 'continueInauguration'])->middleware('throttle:30,1')->name('games.rps.continue');
+Route::post('games/{game}/liquidation/rps/continue', [RpsGameController::class, 'continueLiquidation'])->middleware('throttle:30,1')->name('games.liquidation.rps.continue');
 Route::post('games/{game}/presence', [ParticipantPresenceController::class, 'touch'])->middleware('throttle:30,1')->name('games.presence');
 
 Route::middleware('auth')->group(function () {

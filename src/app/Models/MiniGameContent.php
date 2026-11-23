@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class MiniGameContent extends Model
 {
@@ -24,5 +25,15 @@ class MiniGameContent extends Model
     public function type(): BelongsTo
     {
         return $this->belongsTo(MiniGameType::class, 'mini_game_type_id');
+    }
+
+    public function usages(): HasMany
+    {
+        return $this->hasMany(GameContentUsage::class);
+    }
+
+    public function liquidationQuestions(): HasMany
+    {
+        return $this->hasMany(LiquidationQuestion::class);
     }
 }

@@ -21,21 +21,27 @@ final class InaugurationRankingResolver
             return $session;
         }
 
-        $isMemory = $session->type()->value('slug') === 'visual_memory';
+        $slug = $session->type()->value('slug');
+        $isMemory = $slug === 'visual_memory';
+        $isWordScramble = $slug === 'word_scramble';
         $scores = $session->scores()
-            ->when(
-                $isMemory,
-                fn ($query) => $query->orderByDesc('correct_answers')->orderBy('error_count')->orderBy('response_time_ms'),
-                fn ($query) => $query->orderByDesc('score')->orderBy('response_time_ms'),
-            )
+            ->when($isMemory, fn ($query) => $query
+                ->orderByDesc('correct_answers')->orderBy('error_count')->orderBy('response_time_ms'))
+            ->when($isWordScramble, fn ($query) => $query
+                ->orderByDesc('correct_answers')->orderByDesc('score')->orderBy('error_count')->orderBy('response_time_ms'))
+            ->when(! $isMemory && ! $isWordScramble, fn ($query) => $query
+                ->orderByDesc('score')->orderBy('response_time_ms'))
             ->orderBy('team_id')->get();
         if ($scores->isEmpty()) {
             throw ValidationException::withMessages(['ranking' => 'Le classement ne contient aucune équipe.']);
         }
-        $leaders = $isMemory
+        $leaders = ($isMemory || $isWordScramble)
             ? $scores->where('correct_answers', $scores->max('correct_answers'))->values()
             : $scores->where('score', $scores->max('score'))->values();
-        if ($isMemory) {
+        if ($isWordScramble) {
+            $leaders = $leaders->where('score', $leaders->max('score'))->values();
+        }
+        if ($isMemory || $isWordScramble) {
             $leaders = $leaders->where('error_count', $leaders->min('error_count'))->values();
         }
         $leaders = $leaders->where('response_time_ms', $leaders->min('response_time_ms'))->values();

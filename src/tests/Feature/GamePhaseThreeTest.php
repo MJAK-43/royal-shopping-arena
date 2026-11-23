@@ -102,8 +102,8 @@ class GamePhaseThreeTest extends TestCase
 
     public function test_catalog_contains_diverse_types_and_a_testable_content_bank(): void
     {
-        $this->assertDatabaseCount('mini_game_types', 25);
-        $this->assertDatabaseCount('mini_game_contents', 173);
+        $this->assertDatabaseCount('mini_game_types', 27);
+        $this->assertDatabaseCount('mini_game_contents', 244);
         $this->assertDatabaseCount('auction_advantages', 6);
         $this->assertSame(2, AuctionAdvantage::query()->where('active', true)->count());
     }
@@ -474,6 +474,81 @@ class GamePhaseThreeTest extends TestCase
         $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
     }
 
+    public function test_rock_paper_scissors_reveals_both_choices_and_replays_draws_until_three_wins(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame();
+        $this->start($game, $organizer);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        AuctionResult::query()->firstOrFail()->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'rock_paper_scissors')->value('id'),
+        ]);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        $game = $this->launchMiniGame($game, $organizer, 'launch-rps');
+        $session = MiniGameSession::query()->firstOrFail();
+        $this->assertTrue($game->phase_deadline_at->between(now()->addSeconds(8), now()->addSeconds(11)));
+
+        foreach ([['Pierre', 'Pierre'], ['Pierre', 'Ciseaux'], ['Feuille', 'Pierre'], ['Ciseaux', 'Feuille']] as $round => $choices) {
+            foreach ($participants as $index => $participant) {
+                $this->withCookie('rsa_reconnect', $participant['token'])->post(route('games.answer', $game), [
+                    'answer' => $choices[$index],
+                    'idempotency_key' => "rps-{$round}-{$index}",
+                ])->assertRedirect()->assertSessionHasNoErrors();
+            }
+            $this->assertSame(GamePhaseType::Inauguration, $game->fresh()->current_phase);
+            $this->withCookie('rsa_reconnect', $participants[0]['token'])->get(route('games.play', $game))
+                ->assertOk()->assertInertia(fn ($page) => $page
+                ->where('phase_data.mini_game.all_answered', true)
+                ->has('phase_data.mini_game.rps.reveal', 2));
+            $game->refresh();
+            $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.rps.continue', $game), [
+                'expected_version' => $game->state_version,
+                'idempotency_key' => "rps-continue-{$round}",
+            ])->assertRedirect()->assertSessionHasNoErrors();
+        }
+
+        $this->assertSame(6, $session->fresh()->question_count);
+        $this->assertSame([3, 0], $session->scores()->orderBy('team_id')->pluck('score')->all());
+        $this->assertSame([1000, 0], $game->teams()->whereHas('participants')->orderBy('id')->pluck('points')->all());
+        $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
+    }
+
+    public function test_letters_in_folie_tracks_attempts_and_uses_official_tie_break_order(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame();
+        $this->start($game, $organizer);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        AuctionResult::query()->firstOrFail()->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'word_scramble')->value('id'),
+        ]);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        $game = $this->launchMiniGame($game, $organizer, 'launch-letters');
+        $session = MiniGameSession::query()->firstOrFail();
+        $this->assertTrue($game->phase_deadline_at->between(now()->addSeconds(43), now()->addSeconds(46)));
+
+        for ($position = 1; $position <= 3; $position++) {
+            $usage = $session->usages()->whereNull('resolved_at')->with('content')->firstOrFail();
+            $correct = $usage->content->correct_answer['value'];
+            $wrong = strrev($correct);
+            $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.letters.attempt', $game), [
+                'word' => $wrong,
+                'idempotency_key' => "letters-wrong-{$position}",
+            ], ['Accept' => 'application/json'])->assertOk()->assertJson(['correct' => false, 'error_count' => 1, 'complete' => false]);
+            foreach ($participants as $index => $participant) {
+                $this->withCookie('rsa_reconnect', $participant['token'])->post(route('games.letters.attempt', $game), [
+                    'word' => $correct,
+                    'idempotency_key' => "letters-correct-{$position}-{$index}",
+                ], ['Accept' => 'application/json'])->assertOk()->assertJson(['correct' => true, 'complete' => true]);
+            }
+        }
+
+        $scores = $session->scores()->orderBy('team_id')->get();
+        $this->assertSame([3, 3], $scores->pluck('correct_answers')->all());
+        $this->assertSame([3, 0], $scores->pluck('error_count')->all());
+        app(InaugurationRankingResolver::class)->resolve($game->fresh());
+        $this->assertSame($scores[1]->team_id, $session->fresh()->winner_team_id);
+        $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
+    }
+
     public function test_inauguration_ranking_uses_response_time_after_score(): void
     {
         ['game' => $game, 'organizer' => $organizer] = $this->createGame();
@@ -547,6 +622,9 @@ class GamePhaseThreeTest extends TestCase
         $this->start($game, $organizer);
         $this->artisan('games:advance-expired')->assertSuccessful();
         $this->artisan('games:advance-expired')->assertSuccessful();
+        AuctionResult::query()->latest('id')->firstOrFail()->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'general_knowledge')->value('id'),
+        ]);
         $game = $this->launchMiniGame($game, $organizer, 'launch-content-test');
 
         for ($index = 0; $index < 10; $index++) {
@@ -621,6 +699,7 @@ class GamePhaseThreeTest extends TestCase
         AuctionResult::query()->firstOrFail()->update([
             'winner_team_id' => $winner->id,
             'auction_advantage_id' => $advantage->id,
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'general_knowledge')->value('id'),
         ]);
         $this->artisan('games:advance-expired')->assertSuccessful();
         $game = $this->launchMiniGame($game, $organizer, 'launch-double-score-test');
