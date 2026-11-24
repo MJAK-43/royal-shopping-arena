@@ -26,6 +26,8 @@ final class InaugurationRankingResolver
         $isWordScramble = $slug === 'word_scramble';
         $isCountWords = $slug === 'count_words';
         $isMysteryTimer = $slug === 'mystery_timer';
+        $isRoyalPuzzle = $slug === 'royal_puzzle';
+        $isClickRoyal = $slug === 'click_royal';
         $scores = $session->scores()
             ->when($isMemory, fn ($query) => $query
                 ->orderByDesc('correct_answers')->orderBy('error_count')->orderBy('response_time_ms'))
@@ -35,24 +37,33 @@ final class InaugurationRankingResolver
                 ->orderByDesc('correct_answers')->orderByDesc('score')->orderBy('error_count')->orderBy('response_time_ms'))
             ->when($isMysteryTimer, fn ($query) => $query
                 ->orderBy('error_count')->orderBy('response_time_ms'))
-            ->when(! $isMemory && ! $isWordScramble && ! $isCountWords && ! $isMysteryTimer, fn ($query) => $query
+            ->when($isRoyalPuzzle, fn ($query) => $query
+                ->orderByDesc('correct_answers')->orderBy('error_count')->orderBy('response_time_ms')->orderBy('moves_count'))
+            ->when($isClickRoyal, fn ($query) => $query
+                ->orderByDesc('score')->orderByDesc('tie_break_score'))
+            ->when(! $isMemory && ! $isWordScramble && ! $isCountWords && ! $isMysteryTimer && ! $isRoyalPuzzle && ! $isClickRoyal, fn ($query) => $query
                 ->orderByDesc('score')->orderBy('response_time_ms'))
             ->orderBy('team_id')->get();
         if ($scores->isEmpty()) {
             throw ValidationException::withMessages(['ranking' => 'Le classement ne contient aucune équipe.']);
         }
-        $leaders = ($isMemory || $isWordScramble || $isCountWords)
+        $leaders = ($isMemory || $isWordScramble || $isCountWords || $isRoyalPuzzle)
             ? $scores->where('correct_answers', $scores->max('correct_answers'))->values()
             : ($isMysteryTimer
                 ? $scores->where('error_count', $scores->min('error_count'))->values()
                 : $scores->where('score', $scores->max('score'))->values());
-        if ($isWordScramble || $isCountWords) {
+        if ($isWordScramble || $isCountWords || $isClickRoyal) {
             $leaders = $leaders->where('score', $leaders->max('score'))->values();
         }
-        if ($isMemory || $isWordScramble || $isCountWords) {
+        if ($isMemory || $isWordScramble || $isCountWords || $isRoyalPuzzle) {
             $leaders = $leaders->where('error_count', $leaders->min('error_count'))->values();
         }
-        if (! $isMysteryTimer) {
+        if ($isRoyalPuzzle) {
+            $leaders = $leaders->where('response_time_ms', $leaders->min('response_time_ms'))->values();
+            $leaders = $leaders->where('moves_count', $leaders->min('moves_count'))->values();
+        } elseif ($isClickRoyal) {
+            $leaders = $leaders->where('tie_break_score', $leaders->max('tie_break_score'))->values();
+        } elseif (! $isMysteryTimer) {
             $leaders = $leaders->where('response_time_ms', $leaders->min('response_time_ms'))->values();
         }
         $tieBreak = null;

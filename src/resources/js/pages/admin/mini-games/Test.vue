@@ -12,6 +12,8 @@ import RpsDuelGame, { type RpsReveal } from '@/components/RpsDuelGame.vue';
 import LettersInFolieGame, { type WordScrambleMetadata } from '@/components/LettersInFolieGame.vue';
 import CountWordsRoyalGame, { type CountWordsMetadata } from '@/components/CountWordsRoyalGame.vue';
 import MysteryTimerGame, { type MysteryTimerMetadata } from '@/components/MysteryTimerGame.vue';
+import RoyalPuzzleGame, { type RoyalPuzzleMetadata } from '@/components/RoyalPuzzleGame.vue';
+import ClickRoyalGame, { type ClickRoyalMetadata } from '@/components/ClickRoyalGame.vue';
 
 type Question = {
     id: number;
@@ -25,7 +27,9 @@ type Question = {
               BaccalaureateMetadata &
               WordScrambleMetadata &
               CountWordsMetadata &
-              MysteryTimerMetadata)
+              MysteryTimerMetadata &
+              RoyalPuzzleMetadata &
+              ClickRoyalMetadata)
         | null;
 };
 
@@ -310,6 +314,18 @@ const completeMemory = (state: MemoryGameState) => {
                                 demo
                                 :can-continue="false"
                             />
+                            <RoyalPuzzleGame
+                                v-else-if="mini_game.slug === 'royal_puzzle'"
+                                :metadata="currentQuestion.metadata ?? {}"
+                                demo
+                                :can-continue="false"
+                            />
+                            <ClickRoyalGame
+                                v-else-if="mini_game.slug === 'click_royal'"
+                                :metadata="currentQuestion.metadata ?? {}"
+                                demo
+                                :can-continue="false"
+                            />
                             <LogicPuzzleInteraction
                                 v-else-if="mini_game.slug === 'logic'"
                                 v-model="answer"
@@ -340,6 +356,8 @@ const completeMemory = (state: MemoryGameState) => {
                                     'word_scramble',
                                     'count_words',
                                     'mystery_timer',
+                                    'royal_puzzle',
+                                    'click_royal',
                                 ].includes(mini_game.slug)
                             "
                             class="mt-6 rounded-2xl border p-4"
@@ -356,7 +374,11 @@ const completeMemory = (state: MemoryGameState) => {
                         </div>
 
                         <div
-                            v-if="!['rock_paper_scissors', 'word_scramble', 'count_words', 'mystery_timer'].includes(mini_game.slug)"
+                            v-if="
+                                !['rock_paper_scissors', 'word_scramble', 'count_words', 'mystery_timer', 'royal_puzzle', 'click_royal'].includes(
+                                    mini_game.slug,
+                                )
+                            "
                             class="mt-7 flex justify-end"
                         >
                             <button

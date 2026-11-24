@@ -109,6 +109,17 @@ class GamePlayController extends Controller
                 ? MemoryGameAttempt::query()->where('mini_game_session_id', $miniGame->id)->whereNotNull('completed_at')->count()
                 : ($usage ? Answer::query()->where('mini_game_session_id', $miniGame->id)->where('mini_game_content_id', $usage->mini_game_content_id)->count() : 0);
             $participantCount = $game->participants()->whereIn('team_id', $miniGame->scores()->pluck('team_id'))->count();
+            $clickEligibleTeamIds = collect();
+            $clickEligible = true;
+            if ($miniGame->type->slug === 'click_royal' && $usage) {
+                $clickEligibleTeamIds = $miniGame->scores()->pluck('team_id');
+                if ($usage->position === 2) {
+                    $maximum = (int) $miniGame->scores()->max('score');
+                    $clickEligibleTeamIds = $miniGame->scores()->where('score', $maximum)->pluck('team_id');
+                }
+                $participantCount = $game->participants()->whereIn('team_id', $clickEligibleTeamIds)->count();
+                $clickEligible = ! $participant || $clickEligibleTeamIds->contains($participant->team_id);
+            }
             $pyramidFeedback = null;
             if ($miniGame->type->slug === 'royal_pyramid' && $ownAnswer && $usage) {
                 $submitted = $this->parsePyramidPlacements((string) data_get($ownAnswer->answer, 'value', ''));
@@ -172,6 +183,39 @@ class GamePlayController extends Controller
                         'difference_ms' => abs((int) data_get($entry->answer, 'value', 0) - $targetMs),
                     ])->sortBy('difference_ms')->values();
             }
+            $puzzleReveal = collect();
+            if ($miniGame->type->slug === 'royal_puzzle' && $answerCount >= $participantCount && $usage) {
+                $puzzleReveal = Answer::query()->where('mini_game_session_id', $miniGame->id)
+                    ->where('mini_game_content_id', $usage->mini_game_content_id)
+                    ->with('participant:id,nickname,avatar,team_id')->get()
+                    ->map(function (Answer $entry) {
+                        $metrics = $this->parseMetricPayload((string) data_get($entry->answer, 'value', ''));
+
+                        return ['participant' => $entry->participant] + $metrics;
+                    })->sort(fn (array $left, array $right) => [
+                        -($left['complete'] ?? 0), -($left['correct'] ?? 0),
+                        $left['elapsed'] ?? PHP_INT_MAX, $left['moves'] ?? PHP_INT_MAX,
+                    ] <=> [
+                        -($right['complete'] ?? 0), -($right['correct'] ?? 0),
+                        $right['elapsed'] ?? PHP_INT_MAX, $right['moves'] ?? PHP_INT_MAX,
+                    ])->values();
+            }
+            $clickReveal = collect();
+            if ($miniGame->type->slug === 'click_royal' && $answerCount >= $participantCount && $usage) {
+                $clickReveal = Answer::query()->where('mini_game_session_id', $miniGame->id)
+                    ->where('mini_game_content_id', $usage->mini_game_content_id)
+                    ->with('participant:id,nickname,avatar,team_id')->get()
+                    ->map(function (Answer $entry) use ($usage) {
+                        $metrics = $this->parseMetricPayload((string) data_get($entry->answer, 'value', ''));
+                        $seconds = max(1, (int) data_get($usage->content->metadata, 'seconds', 30));
+
+                        return [
+                            'participant' => $entry->participant,
+                            'clicks' => (int) ($metrics['clicks'] ?? 0),
+                            'clicks_per_second' => round((int) ($metrics['clicks'] ?? 0) / $seconds, 2),
+                        ];
+                    })->sortByDesc('clicks')->values();
+            }
             $phaseData = [
                 'mini_game' => [
                     'id' => $miniGame->id,
@@ -186,7 +230,7 @@ class GamePlayController extends Controller
                     'all_answered' => $participantCount > 0 && $answerCount >= $participantCount,
                     'has_answered' => $isMemory
                         ? (bool) $memoryAttempt?->completed_at
-                        : (bool) $ownAnswer,
+                        : ((bool) $ownAnswer || ($miniGame->type->slug === 'click_royal' && ! $clickEligible)),
                     'own_answer' => $ownAnswer ? (string) data_get($ownAnswer->answer, 'value', '') : null,
                     'pyramid_feedback' => $pyramidFeedback,
                     'word' => $miniGame->type->slug === 'word_scramble' ? [
@@ -213,6 +257,14 @@ class GamePlayController extends Controller
                         'countdown_seconds' => (int) data_get($usage?->content?->metadata, 'countdown_seconds', 3),
                         'results' => $timerReveal,
                     ] : null,
+                    'royal_puzzle' => $miniGame->type->slug === 'royal_puzzle' ? [
+                        'results' => $puzzleReveal,
+                    ] : null,
+                    'click_royal' => $miniGame->type->slug === 'click_royal' ? [
+                        'eligible' => $clickEligible,
+                        'eligible_team_ids' => $clickEligibleTeamIds,
+                        'results' => $clickReveal,
+                    ] : null,
                     'ready_count' => $miniGame->readiness()->count(),
                     'is_ready' => (bool) ($participant && $miniGame->readiness()->where('participant_id', $participant->id)->exists()),
                     'memory' => $isMemory ? $memoryDecks->state($memoryAttempt) : null,
@@ -232,7 +284,11 @@ class GamePlayController extends Controller
                         ->orderByDesc('correct_answers')->orderByDesc('score')->orderBy('error_count')->orderBy('response_time_ms'))
                     ->when($miniGame->type->slug === 'mystery_timer', fn ($query) => $query
                         ->orderBy('error_count')->orderBy('id'))
-                    ->when(! in_array($miniGame->type->slug, ['visual_memory', 'word_scramble', 'count_words', 'mystery_timer'], true), fn ($query) => $query
+                    ->when($miniGame->type->slug === 'royal_puzzle', fn ($query) => $query
+                        ->orderByDesc('correct_answers')->orderBy('error_count')->orderBy('response_time_ms')->orderBy('moves_count'))
+                    ->when($miniGame->type->slug === 'click_royal', fn ($query) => $query
+                        ->orderByDesc('score')->orderByDesc('tie_break_score'))
+                    ->when(! in_array($miniGame->type->slug, ['visual_memory', 'word_scramble', 'count_words', 'mystery_timer', 'royal_puzzle', 'click_royal'], true), fn ($query) => $query
                         ->orderByDesc('score')->orderBy('response_time_ms'))
                     ->orderBy('id')->get(),
                 'mini_game_name' => $miniGame->type->name,
@@ -599,6 +655,18 @@ class GamePlayController extends Controller
         return ($teamId && isset($teamPlayerNames[$teamId]))
             ? $teamPlayerNames[$teamId]
             : (data_get($team, 'name') ?: $fallback);
+    }
+
+    /** @return array<string, int> */
+    private function parseMetricPayload(string $value): array
+    {
+        $metrics = [];
+        foreach (explode(';', $value) as $part) {
+            [$key, $number] = array_pad(explode(':', $part, 2), 2, 0);
+            $metrics[$key] = max(0, (int) $number);
+        }
+
+        return $metrics;
     }
 
     /** @return array<string, int> */

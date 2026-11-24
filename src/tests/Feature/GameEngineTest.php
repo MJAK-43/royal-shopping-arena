@@ -12,7 +12,9 @@ use App\Enums\GameStatus;
 use App\Enums\StoreStatus;
 use App\Enums\TeamStatus;
 use App\Events\GameStateChanged;
+use App\Models\AuctionResult;
 use App\Models\GameSession;
+use App\Models\MiniGameType;
 use App\Models\Participant;
 use App\Models\ShopVisit;
 use App\Models\User;
@@ -167,6 +169,10 @@ class GameEngineTest extends TestCase
         $this->assertSame(GamePhaseType::AdvantageReveal, $game->current_phase);
         $this->assertSame(2, $game->state_version);
         $this->assertSame(2, $game->phases()->count());
+
+        AuctionResult::query()->firstOrFail()->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'general_knowledge')->value('id'),
+        ]);
 
         $this->post(route('games.advance', $game), [
             'expected_version' => 1,

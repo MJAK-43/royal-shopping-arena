@@ -47,7 +47,7 @@ final class MiniGameEngine
             throw ValidationException::withMessages(['mini_game' => 'Pierre, Feuille, Ciseaux nécessite exactement deux joueurs.']);
         }
         $questionCount = match ($auction->miniGameType->slug) {
-            'visual_memory', 'extreme_wheel', 'mystery_timer' => 1,
+            'visual_memory', 'extreme_wheel', 'mystery_timer', 'royal_puzzle', 'click_royal' => 1,
             'logic', 'royal_pyramid', 'royal_baccalaureate', 'word_scramble', 'count_words' => 3,
             'rock_paper_scissors' => 5,
             default => $round->number === 1 ? 10 : min(3, $availableCount),
@@ -190,6 +190,48 @@ final class MiniGameEngine
 
                 continue;
             }
+            if ($typeSlug === 'royal_puzzle') {
+                $performance = $answers->map(fn (Answer $answer) => $this->parseMetricPayload((string) data_get($answer->answer, 'value', '')))
+                    ->sort(fn (array $left, array $right) => [
+                        -($left['complete'] ?? 0),
+                        -($left['correct'] ?? 0),
+                        $left['elapsed'] ?? PHP_INT_MAX,
+                        $left['moves'] ?? PHP_INT_MAX,
+                    ] <=> [
+                        -($right['complete'] ?? 0),
+                        -($right['correct'] ?? 0),
+                        $right['elapsed'] ?? PHP_INT_MAX,
+                        $right['moves'] ?? PHP_INT_MAX,
+                    ])->first() ?? ['complete' => 0, 'correct' => 0, 'elapsed' => 180000, 'moves' => 500];
+                $points = ($performance['complete'] ?? 0) === 1
+                    ? 1000
+                    : (int) round(min(16, $performance['correct'] ?? 0) / 16 * 800);
+                $score->update([
+                    'score' => $points,
+                    'correct_answers' => (int) ($performance['complete'] ?? 0),
+                    'error_count' => max(0, 16 - (int) ($performance['correct'] ?? 0)),
+                    'moves_count' => max(0, (int) ($performance['moves'] ?? 0)),
+                    'response_time_ms' => max(0, (int) ($performance['elapsed'] ?? 180000)),
+                ]);
+                if ($points > 0) {
+                    $this->points->handle($score->team, $points, 'royal_puzzle_performance', "royal-puzzle:{$session->id}:{$score->team_id}", 'mini_game_session', $session->id);
+                }
+
+                continue;
+            }
+            if ($typeSlug === 'click_royal') {
+                $clicks = (int) ($answers->map(fn (Answer $answer) => $this->parseMetricPayload((string) data_get($answer->answer, 'value', ''))['clicks'] ?? 0)->max() ?? 0);
+                if ($usage->position === 1) {
+                    $score->update(['score' => $clicks, 'response_time_ms' => 30000]);
+                    if ($clicks > 0) {
+                        $this->points->handle($score->team, min(1000, $clicks), 'click_royal_score', "click-royal:{$session->id}:{$score->team_id}", 'mini_game_session', $session->id);
+                    }
+                } elseif ($answers->isNotEmpty()) {
+                    $score->update(['tie_break_score' => $clicks]);
+                }
+
+                continue;
+            }
             if ($typeSlug === 'word_scramble') {
                 $performances = $answers->map(fn (Answer $answer) => $this->parseWordPerformance((string) ($answer->answer['value'] ?? '')));
                 $found = (int) round($performances->avg('found') ?? 0);
@@ -315,6 +357,13 @@ final class MiniGameEngine
             }
         }
 
+        if ($typeSlug === 'click_royal' && $usage->position === 1) {
+            $maximum = (int) $session->scores()->max('score');
+            if ($session->scores()->where('score', $maximum)->count() > 1) {
+                $session->update(['question_count' => 2]);
+            }
+        }
+
         $usage->update(['resolved_at' => now()]);
         $complete = $session->current_position >= $session->question_count;
 
@@ -368,6 +417,9 @@ final class MiniGameEngine
         if ($session->type()->value('slug') === 'count_words') {
             $base->where('metadata->round', $session->current_position + 1);
         }
+        if ($session->type()->value('slug') === 'click_royal') {
+            $base->where('metadata->round', $session->current_position + 1);
+        }
         $available = $base->withMax('usages', 'id')->get();
         if ($available->isEmpty()) {
             throw ValidationException::withMessages(['mini_game' => 'Aucun contenu inédit ne reste pour cette partie.']);
@@ -394,6 +446,15 @@ final class MiniGameEngine
             'word_scramble' => now()->addSeconds(45),
             'count_words' => now()->addSeconds((int) data_get($content->metadata, 'seconds', 45)),
             'mystery_timer' => now()->addMilliseconds((int) data_get($content->metadata, 'target_ms', 30000) + 33000),
+            'royal_puzzle' => now()->addSeconds(
+                (int) data_get($content->metadata, 'preview_seconds', 5)
+                + (int) data_get($content->metadata, 'countdown_seconds', 3)
+                + (int) data_get($content->metadata, 'seconds', 180),
+            ),
+            'click_royal' => now()->addSeconds(
+                (int) data_get($content->metadata, 'countdown_seconds', 3)
+                + (int) data_get($content->metadata, 'seconds', 30),
+            ),
             default => now()->addSeconds($game->settings->question_duration_seconds),
         };
         $game->update(['phase_deadline_at' => $deadline]);
@@ -560,6 +621,18 @@ final class MiniGameEngine
             'errors' => max(0, $parts['errors'] ?? 0),
             'elapsed' => max(0, $parts['elapsed'] ?? 0),
         ];
+    }
+
+    /** @return array<string, int> */
+    private function parseMetricPayload(string $value): array
+    {
+        $metrics = [];
+        foreach (explode(';', $value) as $part) {
+            [$key, $number] = array_pad(explode(':', $part, 2), 2, 0);
+            $metrics[$key] = max(0, (int) $number);
+        }
+
+        return $metrics;
     }
 
     private function rpsWinner(?string $first, ?string $second): int

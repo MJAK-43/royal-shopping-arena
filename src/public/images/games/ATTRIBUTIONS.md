@@ -22,4 +22,23 @@ Photographies téléchargées depuis Unsplash et conservées localement pour gar
 - `pyramid-bike.webp` — photo Unsplash `1485965120184-e220f721d03e`
 - `pyramid-crown.webp` — photo de bague Unsplash `1605100804763-247f67b3557e`
 
+## Puzzle Royal
+
+- `puzzles/puzzle-01.webp` — Unsplash `1752386452582-5f84109a73e0`
+- `puzzles/puzzle-02.webp` — Unsplash `1568696338256-2c00e1e11318`
+- `puzzles/puzzle-03.webp` — Unsplash `1643841370871-146b51aa4cca`
+- `puzzles/puzzle-04.webp` — Unsplash `1741482529225-47d8b870898e`
+- `puzzles/puzzle-05.webp` — Unsplash `1752386452861-83fef7b991a6`
+- `puzzles/puzzle-06.webp` — Unsplash `1582574586078-7715b134edba`
+- `puzzles/puzzle-07.webp` — Unsplash `1741482529138-8e0500985243`
+- `puzzles/puzzle-08.webp` — Unsplash `1649779453603-630d30c425db`
+- `puzzles/puzzle-09.webp` — Unsplash `1765097832273-44f67483b65c`
+- `puzzles/puzzle-10.webp` — Unsplash `1618128587777-c472aa97d836`
+- `puzzles/puzzle-11.webp` — Unsplash `1639488013074-dcd13020150b`
+- `puzzles/puzzle-12.webp` — Unsplash `1702360373582-968d932ac789`
+- `puzzles/puzzle-13.webp` — Unsplash `1549374723-abe80e74062f`
+- `puzzles/puzzle-14.webp` — Unsplash `1632335479115-1e3db2cdd262`
+- `puzzles/puzzle-15.webp` — Unsplash `1486666188991-b5be4844c800`
+- `puzzles/puzzle-16.webp` — Unsplash `1693051177382-c7025192175f`
+
 Les images ne sont pas générées ni simulées : il s’agit de photographies réelles.

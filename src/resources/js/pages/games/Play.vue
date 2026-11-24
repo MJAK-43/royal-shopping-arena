@@ -33,6 +33,8 @@ import RpsDuelGame, { type RpsPlayer, type RpsReveal } from '@/components/RpsDue
 import LettersInFolieGame, { type WordScrambleMetadata, type WordScrambleState } from '@/components/LettersInFolieGame.vue';
 import CountWordsRoyalGame, { type CountWordsMetadata, type CountWordsResult } from '@/components/CountWordsRoyalGame.vue';
 import MysteryTimerGame, { type MysteryTimerMetadata, type MysteryTimerResult } from '@/components/MysteryTimerGame.vue';
+import RoyalPuzzleGame, { type RoyalPuzzleMetadata, type RoyalPuzzleResult } from '@/components/RoyalPuzzleGame.vue';
+import ClickRoyalGame, { type ClickRoyalMetadata, type ClickRoyalResult } from '@/components/ClickRoyalGame.vue';
 
 type Team = {
     id: number;
@@ -68,7 +70,9 @@ type MiniGame = {
                   BaccalaureateMetadata &
                   WordScrambleMetadata &
                   CountWordsMetadata &
-                  MysteryTimerMetadata)
+                  MysteryTimerMetadata &
+                  RoyalPuzzleMetadata &
+                  ClickRoyalMetadata)
             | null;
     } | null;
     answer_count: number;
@@ -92,8 +96,20 @@ type MiniGame = {
     presented_at?: string | null;
     count_words?: { correct_count: number | null; results: CountWordsResult[] } | null;
     mystery_timer?: { target_ms: number; countdown_seconds: number; results: MysteryTimerResult[] } | null;
+    royal_puzzle?: { results: RoyalPuzzleResult[] } | null;
+    click_royal?: { eligible: boolean; eligible_team_ids: number[]; results: ClickRoyalResult[] } | null;
 };
-type Ranking = { id: number; team_id: number; score: number; correct_answers: number; error_count: number; response_time_ms: number; team: Team };
+type Ranking = {
+    id: number;
+    team_id: number;
+    score: number;
+    correct_answers: number;
+    error_count: number;
+    response_time_ms: number;
+    moves_count: number;
+    tie_break_score: number;
+    team: Team;
+};
 type PhaseData = {
     bid_count?: number;
     eligible_team_count?: number;
@@ -331,12 +347,38 @@ const continueRps = (scope: 'inauguration' | 'liquidation') => {
     );
 };
 
-const continueRevealGame = (gameType: 'count-words' | 'mystery-timer') => {
+const continueRevealGame = (gameType: 'count-words' | 'mystery-timer' | 'royal-puzzle' | 'click-royal') => {
     busy.value = true;
     router.post(
         route(`games.${gameType}.continue`, { game: props.game.code }),
         { expected_version: props.game.state_version, idempotency_key: key() },
         { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+
+const finishRoyalPuzzle = (actions: number[][]) => {
+    busy.value = true;
+    router.post(
+        route('games.royal-puzzle.finish', { game: props.game.code }),
+        { actions, idempotency_key: key() },
+        {
+            preserveScroll: true,
+            onError: (errors) => (actionError.value = errors.puzzle ?? 'Le puzzle n’a pas pu être enregistré.'),
+            onFinish: () => (busy.value = false),
+        },
+    );
+};
+
+const finishClickRoyal = (clicks: number[]) => {
+    busy.value = true;
+    router.post(
+        route('games.click-royal.finish', { game: props.game.code }),
+        { clicks, idempotency_key: key() },
+        {
+            preserveScroll: true,
+            onError: (errors) => (actionError.value = errors.clicks ?? 'La performance n’a pas pu être enregistrée.'),
+            onFinish: () => (busy.value = false),
+        },
     );
 };
 
@@ -858,7 +900,11 @@ onBeforeUnmount(() => {
                                                                   ? 'Compter le mot doré dans 3 textes de difficulté croissante.'
                                                                   : phase_data.mini_game.type.slug === 'mystery_timer'
                                                                     ? 'Arrêter le temps invisible au plus près de la cible.'
-                                                                    : 'Cumuler le plus de bonnes réponses.'
+                                                                    : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                                      ? 'Reconstituer une photographie réelle découpée en 16 pièces.'
+                                                                      : phase_data.mini_game.type.slug === 'click_royal'
+                                                                        ? 'Réaliser le plus de clics valides pendant le défi.'
+                                                                        : 'Cumuler le plus de bonnes réponses.'
                                             }}
                                         </p>
                                     </div>
@@ -878,7 +924,11 @@ onBeforeUnmount(() => {
                                                             ? '45, 60 puis 75 secondes.'
                                                             : phase_data.mini_game.type.slug === 'mystery_timer'
                                                               ? '3 secondes de départ, puis aucun temps visible.'
-                                                              : 'Le chrono démarre au lancement de l’épreuve.'
+                                                              : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                                ? '5 secondes d’observation, 3 secondes de départ, puis 180 secondes.'
+                                                                : phase_data.mini_game.type.slug === 'click_royal'
+                                                                  ? '3 secondes de départ, puis 30 secondes de clics.'
+                                                                  : 'Le chrono démarre au lancement de l’épreuve.'
                                             }}
                                         </p>
                                     </div>
@@ -904,7 +954,11 @@ onBeforeUnmount(() => {
                                                                   ? 'Réponses exactes, score, écart cumulé, puis temps.'
                                                                   : phase_data.mini_game.type.slug === 'mystery_timer'
                                                                     ? 'Le plus petit écart absolu gagne.'
-                                                                    : "Score, puis rapidité médiane de l'équipe."
+                                                                    : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                                      ? 'Puzzle terminé, pièces placées, temps, puis déplacements.'
+                                                                      : phase_data.mini_game.type.slug === 'click_royal'
+                                                                        ? 'Plus de clics ; égalité départagée par un duel de 10 secondes.'
+                                                                        : "Score, puis rapidité médiane de l'équipe."
                                             }}
                                         </p>
                                     </div>
@@ -949,7 +1003,13 @@ onBeforeUnmount(() => {
                                                 ? '3 textes · 3 défis · un seul vainqueur !'
                                                 : phase_data.mini_game.type.slug === 'mystery_timer'
                                                   ? 'Arrêtez le temps au plus près !'
-                                                  : phase_data.mini_game.question?.prompt
+                                                  : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                    ? 'Remettez les 16 pièces dans le bon ordre !'
+                                                    : phase_data.mini_game.type.slug === 'click_royal'
+                                                      ? phase_data.mini_game.position === 2
+                                                          ? 'Duel de départage · 10 secondes !'
+                                                          : '30 secondes pour un maximum de clics !'
+                                                      : phase_data.mini_game.question?.prompt
                             }}
                         </h2>
 
@@ -1132,6 +1192,43 @@ onBeforeUnmount(() => {
                             @continue="continueRevealGame('mystery-timer')"
                         />
 
+                        <RoyalPuzzleGame
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug === 'royal_puzzle' &&
+                                phase_data.mini_game.question
+                            "
+                            class="mt-7"
+                            :metadata="phase_data.mini_game.question.metadata ?? {}"
+                            :presented-at="phase_data.mini_game.presented_at"
+                            :has-answered="phase_data.mini_game.has_answered"
+                            :all-answered="phase_data.mini_game.all_answered"
+                            :results="phase_data.mini_game.royal_puzzle?.results ?? []"
+                            :disabled="viewer.is_staff"
+                            :can-continue="!viewer.is_staff"
+                            @finish="finishRoyalPuzzle"
+                            @continue="continueRevealGame('royal-puzzle')"
+                        />
+
+                        <ClickRoyalGame
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug === 'click_royal' &&
+                                phase_data.mini_game.question
+                            "
+                            class="mt-7"
+                            :metadata="phase_data.mini_game.question.metadata ?? {}"
+                            :presented-at="phase_data.mini_game.presented_at"
+                            :has-answered="phase_data.mini_game.has_answered"
+                            :all-answered="phase_data.mini_game.all_answered"
+                            :eligible="phase_data.mini_game.click_royal?.eligible ?? true"
+                            :results="phase_data.mini_game.click_royal?.results ?? []"
+                            :disabled="viewer.is_staff"
+                            :can-continue="!viewer.is_staff"
+                            @finish="finishClickRoyal"
+                            @continue="continueRevealGame('click-royal')"
+                        />
+
                         <div
                             v-if="
                                 phase_data.mini_game.status === 'active' &&
@@ -1144,6 +1241,8 @@ onBeforeUnmount(() => {
                                     'word_scramble',
                                     'count_words',
                                     'mystery_timer',
+                                    'royal_puzzle',
+                                    'click_royal',
                                 ].includes(phase_data.mini_game.type.slug) &&
                                 !viewer.is_staff &&
                                 !phase_data.mini_game.has_answered
@@ -1184,9 +1283,16 @@ onBeforeUnmount(() => {
                         <div
                             v-else-if="
                                 phase_data.mini_game.status === 'active' &&
-                                !['visual_memory', 'royal_pyramid', 'rock_paper_scissors', 'word_scramble', 'count_words', 'mystery_timer'].includes(
-                                    phase_data.mini_game.type.slug,
-                                ) &&
+                                ![
+                                    'visual_memory',
+                                    'royal_pyramid',
+                                    'rock_paper_scissors',
+                                    'word_scramble',
+                                    'count_words',
+                                    'mystery_timer',
+                                    'royal_puzzle',
+                                    'click_royal',
+                                ].includes(phase_data.mini_game.type.slug) &&
                                 phase_data.mini_game.has_answered
                             "
                             class="mt-7 flex items-center gap-3 rounded-2xl border border-emerald-300/20 bg-emerald-300/10 p-5 text-emerald-200"
@@ -1279,6 +1385,16 @@ onBeforeUnmount(() => {
                             <span v-else-if="phase_data.mini_game_slug === 'mystery_timer'" class="text-right">
                                 <b class="text-xl text-amber-200">écart {{ (entry.error_count / 1000).toFixed(2) }} s</b>
                                 <small class="ml-1 text-violet-100/40">arrêt à {{ (entry.response_time_ms / 1000).toFixed(2) }} s</small>
+                            </span>
+                            <span v-else-if="phase_data.mini_game_slug === 'royal_puzzle'" class="text-right">
+                                <b class="text-xl text-amber-200">{{ 16 - entry.error_count }}/16 pièces · {{ entry.score }} pts</b>
+                                <small class="ml-1 text-violet-100/40"
+                                    >{{ (entry.response_time_ms / 1000).toFixed(1) }} s · {{ entry.moves_count }} déplacements</small
+                                >
+                            </span>
+                            <span v-else-if="phase_data.mini_game_slug === 'click_royal'" class="text-right">
+                                <b class="text-xl text-amber-200">{{ entry.score }} clics</b>
+                                <small v-if="entry.tie_break_score" class="ml-1 text-violet-100/40">duel : {{ entry.tie_break_score }} clics</small>
                             </span>
                             <span v-else class="text-right"
                                 ><b class="text-xl text-amber-200">{{ entry.score }}</b

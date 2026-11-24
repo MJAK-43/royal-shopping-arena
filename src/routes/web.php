@@ -13,6 +13,7 @@ use App\Http\Controllers\MemoryGameController;
 use App\Http\Controllers\ParticipantPresenceController;
 use App\Http\Controllers\PyramidGameController;
 use App\Http\Controllers\RpsGameController;
+use App\Http\Controllers\SkillChallengeController;
 use App\Http\Controllers\TimedObservationController;
 use App\Http\Controllers\WordGameController;
 use Illuminate\Support\Facades\Route;
@@ -50,6 +51,10 @@ Route::post('games/{game}/liquidation/rps/continue', [RpsGameController::class, 
 Route::post('games/{game}/count-words/continue', [TimedObservationController::class, 'continueCountWords'])->middleware('throttle:30,1')->name('games.count-words.continue');
 Route::post('games/{game}/mystery-timer/stop', [TimedObservationController::class, 'stopTimer'])->middleware('throttle:30,1')->name('games.mystery-timer.stop');
 Route::post('games/{game}/mystery-timer/continue', [TimedObservationController::class, 'continueTimer'])->middleware('throttle:30,1')->name('games.mystery-timer.continue');
+Route::post('games/{game}/royal-puzzle/finish', [SkillChallengeController::class, 'finishPuzzle'])->middleware('throttle:20,1')->name('games.royal-puzzle.finish');
+Route::post('games/{game}/royal-puzzle/continue', [SkillChallengeController::class, 'continuePuzzle'])->middleware('throttle:20,1')->name('games.royal-puzzle.continue');
+Route::post('games/{game}/click-royal/finish', [SkillChallengeController::class, 'finishClicks'])->middleware('throttle:20,1')->name('games.click-royal.finish');
+Route::post('games/{game}/click-royal/continue', [SkillChallengeController::class, 'continueClicks'])->middleware('throttle:20,1')->name('games.click-royal.continue');
 Route::post('games/{game}/presence', [ParticipantPresenceController::class, 'touch'])->middleware('throttle:30,1')->name('games.presence');
 
 Route::middleware('auth')->group(function () {

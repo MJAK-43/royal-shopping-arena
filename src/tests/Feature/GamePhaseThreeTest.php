@@ -102,8 +102,8 @@ class GamePhaseThreeTest extends TestCase
 
     public function test_catalog_contains_diverse_types_and_a_testable_content_bank(): void
     {
-        $this->assertDatabaseCount('mini_game_types', 29);
-        $this->assertDatabaseCount('mini_game_contents', 294);
+        $this->assertDatabaseCount('mini_game_types', 31);
+        $this->assertDatabaseCount('mini_game_contents', 312);
         $this->assertDatabaseCount('auction_advantages', 6);
         $this->assertSame(2, AuctionAdvantage::query()->where('active', true)->count());
     }
@@ -129,8 +129,9 @@ class GamePhaseThreeTest extends TestCase
         $miniGame = MiniGameSession::query()->with('type')->firstOrFail();
         $this->assertContains($miniGame->type->gameplay_scope, ['inauguration', 'both']);
         $this->assertSame(match ($miniGame->type->slug) {
-            'visual_memory', 'extreme_wheel', 'mystery_timer' => 1,
-            'logic', 'royal_pyramid', 'royal_baccalaureate', 'count_words' => 3,
+            'visual_memory', 'extreme_wheel', 'mystery_timer', 'royal_puzzle', 'click_royal' => 1,
+            'logic', 'royal_pyramid', 'royal_baccalaureate', 'word_scramble', 'count_words' => 3,
+            'rock_paper_scissors' => 5,
             default => 10,
         }, $miniGame->question_count);
         $this->assertSame(0, $miniGame->current_position);
@@ -142,8 +143,12 @@ class GamePhaseThreeTest extends TestCase
         $expectedSeconds = match ($miniGame->type->slug) {
             'royal_pyramid', 'extreme_wheel' => 180,
             'royal_baccalaureate' => 60,
+            'rock_paper_scissors' => 10,
+            'word_scramble' => 45,
             'count_words' => (int) data_get($miniGame->usages()->with('content')->firstOrFail()->content->metadata, 'seconds', 45),
             'mystery_timer' => (int) ceil(data_get($miniGame->usages()->with('content')->firstOrFail()->content->metadata, 'target_ms', 30000) / 1000) + 33,
+            'royal_puzzle' => 188,
+            'click_royal' => 33,
             default => 23,
         };
         $this->assertTrue($game->phase_deadline_at->between(now()->addSeconds($expectedSeconds - 2), now()->addSeconds($expectedSeconds + 1)));
@@ -651,11 +656,146 @@ class GamePhaseThreeTest extends TestCase
         $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
     }
 
+    public function test_royal_puzzle_replays_swaps_and_ranks_completion_pieces_time_then_moves(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame();
+        $this->start($game, $organizer);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        AuctionResult::query()->firstOrFail()->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'royal_puzzle')->value('id'),
+        ]);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        $game = $this->launchMiniGame($game, $organizer, 'launch-royal-puzzle');
+        $session = MiniGameSession::query()->firstOrFail();
+        $usage = $session->usages()->whereNull('resolved_at')->with('content')->firstOrFail();
+        $this->assertTrue($game->phase_deadline_at->between(now()->addSeconds(186), now()->addSeconds(189)));
+        $this->assertFileExists(public_path(ltrim($usage->content->metadata['image'], '/')));
+
+        $order = array_map('intval', $usage->content->metadata['initial_order']);
+        $actions = [];
+        for ($position = 0; $position < 16; $position++) {
+            if ($order[$position] === $position) {
+                continue;
+            }
+            $other = array_search($position, $order, true);
+            $actions[] = [$position, $other];
+            [$order[$position], $order[$other]] = [$order[$other], $order[$position]];
+        }
+        $startedAt = $usage->presented_at->copy()->addSeconds(8);
+
+        try {
+            Carbon::setTestNow($startedAt->copy()->addSeconds(20));
+            $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.royal-puzzle.finish', $game), [
+                'actions' => $actions,
+                'idempotency_key' => 'puzzle-complete',
+            ])->assertRedirect()->assertSessionHasNoErrors();
+
+            Carbon::setTestNow($startedAt->copy()->addSeconds(180));
+            $this->withCookie('rsa_reconnect', $participants[1]['token'])->post(route('games.royal-puzzle.finish', $game), [
+                'actions' => [],
+                'idempotency_key' => 'puzzle-timeout',
+            ])->assertRedirect()->assertSessionHasNoErrors();
+
+            $this->withCookie('rsa_reconnect', $participants[0]['token'])->get(route('games.play', $game))
+                ->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->where('phase_data.mini_game.all_answered', true)
+                ->has('phase_data.mini_game.royal_puzzle.results', 2)
+                ->where('phase_data.mini_game.royal_puzzle.results.0.complete', 1)
+                ->where('phase_data.mini_game.royal_puzzle.results.0.correct', 16));
+
+            $game->refresh();
+            $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.royal-puzzle.continue', $game), [
+                'expected_version' => $game->state_version,
+                'idempotency_key' => 'puzzle-continue',
+            ])->assertRedirect()->assertSessionHasNoErrors();
+        } finally {
+            Carbon::setTestNow();
+        }
+
+        $scores = $session->scores()->orderBy('team_id')->get();
+        $this->assertSame([1, 0], $scores->pluck('correct_answers')->all());
+        $this->assertSame([0, 16], $scores->pluck('error_count')->all());
+        $this->assertSame(1000, $scores[0]->score);
+        app(InaugurationRankingResolver::class)->resolve($game->fresh());
+        $this->assertSame($scores[0]->team_id, $session->fresh()->winner_team_id);
+        $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
+    }
+
+    public function test_click_royal_validates_click_rhythm_and_opens_a_ten_second_tie_break(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame();
+        $this->start($game, $organizer);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        AuctionResult::query()->firstOrFail()->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'click_royal')->value('id'),
+        ]);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        $game = $this->launchMiniGame($game, $organizer, 'launch-click-royal');
+        $session = MiniGameSession::query()->firstOrFail();
+        $usage = $session->usages()->whereNull('resolved_at')->with('content')->firstOrFail();
+        $this->assertSame(30, $usage->content->metadata['seconds']);
+        $clicks = range(100, 10000, 100);
+
+        try {
+            Carbon::setTestNow($usage->presented_at->copy()->addSeconds(33));
+            $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.click-royal.finish', $game), [
+                'clicks' => range(0, 99),
+                'idempotency_key' => 'click-bot-rejected',
+            ])->assertSessionHasErrors('clicks');
+
+            foreach ($participants as $index => $participant) {
+                $this->withCookie('rsa_reconnect', $participant['token'])->post(route('games.click-royal.finish', $game), [
+                    'clicks' => $clicks,
+                    'idempotency_key' => "click-main-{$index}",
+                ])->assertRedirect()->assertSessionHasNoErrors();
+            }
+
+            $game->refresh();
+            $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.click-royal.continue', $game), [
+                'expected_version' => $game->state_version,
+                'idempotency_key' => 'click-main-continue',
+            ])->assertRedirect()->assertSessionHasNoErrors();
+
+            $game->refresh();
+            $session->refresh();
+            $tieUsage = $session->usages()->whereNull('resolved_at')->with('content')->firstOrFail();
+            $this->assertSame(2, $session->question_count);
+            $this->assertSame(10, $tieUsage->content->metadata['seconds']);
+            $this->assertTrue($game->phase_deadline_at->between(now()->addSeconds(12), now()->addSeconds(14)));
+
+            Carbon::setTestNow($tieUsage->presented_at->copy()->addSeconds(13));
+            foreach ([80, 70] as $index => $count) {
+                $this->withCookie('rsa_reconnect', $participants[$index]['token'])->post(route('games.click-royal.finish', $game), [
+                    'clicks' => range(100, $count * 100, 100),
+                    'idempotency_key' => "click-duel-{$index}",
+                ])->assertRedirect()->assertSessionHasNoErrors();
+            }
+
+            $game->refresh();
+            $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.click-royal.continue', $game), [
+                'expected_version' => $game->state_version,
+                'idempotency_key' => 'click-duel-continue',
+            ])->assertRedirect()->assertSessionHasNoErrors();
+        } finally {
+            Carbon::setTestNow();
+        }
+
+        $scores = $session->scores()->orderBy('team_id')->get();
+        $this->assertSame([100, 100], $scores->pluck('score')->all());
+        $this->assertSame([80, 70], $scores->pluck('tie_break_score')->all());
+        app(InaugurationRankingResolver::class)->resolve($game->fresh());
+        $this->assertSame($scores[0]->team_id, $session->fresh()->winner_team_id);
+        $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
+    }
+
     public function test_inauguration_ranking_uses_response_time_after_score(): void
     {
         ['game' => $game, 'organizer' => $organizer] = $this->createGame();
         $this->start($game, $organizer);
         $this->artisan('games:advance-expired')->assertSuccessful();
+        AuctionResult::query()->firstOrFail()->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'general_knowledge')->value('id'),
+        ]);
         $this->artisan('games:advance-expired')->assertSuccessful();
         $this->launchMiniGame($game, $organizer, 'launch-time-ranking');
         $session = MiniGameSession::query()->firstOrFail();
@@ -741,7 +881,7 @@ class GamePhaseThreeTest extends TestCase
         $this->assertSame(10, GameContentUsage::query()->distinct()->count('mini_game_content_id'));
 
         $firstTypeId = MiniGameSession::query()->firstOrFail()->mini_game_type_id;
-        for ($index = 0; $game->fresh()->current_round === 1 && $index < 20; $index++) {
+        for ($index = 0; $game->fresh()->current_round === 1 && $index < 50; $index++) {
             $game->refresh();
             if ($game->current_phase === GamePhaseType::StoreDistribution) {
                 $batch = $game->distributions()->with('allocations')->firstOrFail();
@@ -775,6 +915,11 @@ class GamePhaseThreeTest extends TestCase
                 $target = $game->teams()->where('status', TeamStatus::Active->value)->where('is_immune', false)->whereKeyNot($match->first_team_id)->firstOrFail();
                 app(LiquidationSelectionEngine::class)->selectOpponent($game, $captain, $target->id, 'phase-three-opponent');
                 $game->refresh();
+            }
+            if ($game->current_phase === GamePhaseType::Liquidation) {
+                $game->liquidationMatches()->whereNull('mini_game_type_id')->update([
+                    'mini_game_type_id' => MiniGameType::query()->where('slug', 'general_knowledge')->value('id'),
+                ]);
             }
             $this->post(route('games.advance', $game), [
                 'expected_version' => $game->state_version,

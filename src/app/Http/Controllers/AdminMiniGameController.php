@@ -63,6 +63,15 @@ class AdminMiniGameController extends Controller
         if ($miniGame->slug === 'mystery_timer') {
             $contents = $contents->shuffle()->take(1)->values();
         }
+        if ($miniGame->slug === 'royal_puzzle') {
+            $contents = $contents->shuffle()->take(1)->values();
+        }
+        if ($miniGame->slug === 'click_royal') {
+            $contents = $contents
+                ->filter(fn ($content) => (int) ($content->metadata['round'] ?? 0) === 1)
+                ->take(1)
+                ->values();
+        }
 
         $questions = $contents->map(fn ($content) => [
             'id' => $content->id,

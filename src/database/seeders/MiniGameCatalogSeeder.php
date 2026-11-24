@@ -25,6 +25,8 @@ class MiniGameCatalogSeeder extends Seeder
             ['word_scramble', 'Lettres en Folie', 'text', 'letter-scramble', 'inauguration', 'Reconstituez trois mots en 45 secondes chacun. Après une erreur, seul le nombre de lettres bien placées est indiqué.', '/images/games/pyramid-phone.webp'],
             ['count_words', 'Compte-Mots Royal', 'number', 'count-word-observation', 'inauguration', 'Comptez les occurrences exactes du mot doré dans trois paragraphes de difficulté croissante. Une seule réponse définitive est autorisée par manche.', '/images/games/mall.webp'],
             ['mystery_timer', 'Chrono Mystère', 'number', 'invisible-timer', 'inauguration', 'Après un compte à rebours commun, arrêtez le chronomètre invisible au plus près du temps cible. Le temps est mesuré côté serveur en millisecondes.', '/images/games/watch.webp'],
+            ['royal_puzzle', 'Puzzle Royal', 'text', 'royal-image-puzzle', 'inauguration', 'Observez une photographie réelle pendant 5 secondes, puis replacez ses 16 pièces avant la fin des 3 minutes.', '/images/games/puzzles/puzzle-01.webp'],
+            ['click_royal', 'Click Royal', 'number', 'server-click-challenge', 'inauguration', 'Après un départ commun, réalisez le plus de clics valides possible en 30 secondes. Une égalité déclenche un duel de 10 secondes.', '/images/games/pyramid-crown.webp'],
             ['ranking', 'Ordre Royal', 'choice', 'order-board', 'inauguration', 'Reconstituez le bon ordre du premier au dernier.', '/images/games/watch.webp'],
             ['mystery_word', 'Mot Mystère', 'text', 'word-reveal', 'inauguration', 'Retrouvez le mot caché grâce aux indices révélés.', '/images/games/camera.webp'],
             ['sequence', 'Suite Éclair', 'text', 'sequence-board', 'both', 'Trouvez l’élément qui complète la suite visuelle ou numérique.', '/images/games/watch.webp'],
@@ -145,6 +147,8 @@ class MiniGameCatalogSeeder extends Seeder
         $this->seedWordScrambles();
         $this->seedCountWords();
         $this->seedMysteryTimers();
+        $this->seedRoyalPuzzles();
+        $this->seedClickRoyal();
 
         $this->content('ranking', 'rank-sizes', 'Quel ordre va du plus petit au plus grand ?', ['Fourmi, chat, éléphant', 'Chat, fourmi, éléphant', 'Éléphant, chat, fourmi', 'Fourmi, éléphant, chat'], 'Fourmi, chat, éléphant');
         $this->content('ranking', 'rank-time', 'Quel ordre chronologique est correct ?', ['Matin, midi, soir', 'Soir, matin, midi', 'Midi, matin, soir', 'Matin, soir, midi'], 'Matin, midi, soir');
@@ -494,6 +498,52 @@ class MiniGameCatalogSeeder extends Seeder
                 'variant' => $index + 1,
             ]);
         }
+    }
+
+    private function seedRoyalPuzzles(): void
+    {
+        $titles = [
+            'La galerie de verre', 'L’atrium royal', 'La promenade lumineuse', 'Le palais commercial',
+            'Les balcons dorés', 'La grande galerie', 'Le cœur du centre', 'Le marché aux lumières',
+            'La fête d’hiver', 'Le palais de Jaipur', 'Le marché vu du ciel', 'Le lac des montagnes',
+            'Les montgolfières royales', 'Le miroir alpin', 'Le lac turquoise', 'Les sommets enneigés',
+        ];
+
+        foreach ($titles as $index => $title) {
+            $pieces = range(0, 15);
+            $shift = (($index * 5) + 3) % 15 + 1;
+            $order = array_merge(array_slice($pieces, $shift), array_slice($pieces, 0, $shift));
+            if ($index % 2 === 1) {
+                $order = array_merge(array_slice($order, 8), array_slice($order, 0, 8));
+            }
+
+            $number = $index + 1;
+            $this->content('royal_puzzle', "royal-puzzle-{$number}", "Reconstituez : {$title}.", null, 'completed', [
+                'image' => '/images/games/puzzles/puzzle-'.str_pad((string) $number, 2, '0', STR_PAD_LEFT).'.webp',
+                'title' => $title,
+                'grid' => 4,
+                'initial_order' => $order,
+                'preview_seconds' => 5,
+                'countdown_seconds' => 3,
+                'seconds' => 180,
+            ]);
+        }
+    }
+
+    private function seedClickRoyal(): void
+    {
+        $this->content('click_royal', 'click-royal-main', 'Cliquez le plus de fois possible en 30 secondes.', null, '0', [
+            'round' => 1,
+            'seconds' => 30,
+            'countdown_seconds' => 3,
+            'tie_break' => false,
+        ]);
+        $this->content('click_royal', 'click-royal-tie-break', 'Duel de départage : cliquez le plus de fois possible en 10 secondes.', null, '0', [
+            'round' => 2,
+            'seconds' => 10,
+            'countdown_seconds' => 3,
+            'tie_break' => true,
+        ]);
     }
 
     private function observationParagraph(string $theme, string $word, int $length, int $occurrences, int $offset): string
