@@ -10,6 +10,8 @@ import RoyalBaccalaureateGame, { type BaccalaureateMetadata } from '@/components
 import RoyalPyramidGame, { type PyramidMetadata } from '@/components/RoyalPyramidGame.vue';
 import RpsDuelGame, { type RpsReveal } from '@/components/RpsDuelGame.vue';
 import LettersInFolieGame, { type WordScrambleMetadata } from '@/components/LettersInFolieGame.vue';
+import CountWordsRoyalGame, { type CountWordsMetadata } from '@/components/CountWordsRoyalGame.vue';
+import MysteryTimerGame, { type MysteryTimerMetadata } from '@/components/MysteryTimerGame.vue';
 
 type Question = {
     id: number;
@@ -21,7 +23,9 @@ type Question = {
         | ({ image?: string; min?: number; max?: number; segments?: (number | '*2' | '/2')[]; memory_images?: string[] } & LogicPuzzleMetadata &
               PyramidMetadata &
               BaccalaureateMetadata &
-              WordScrambleMetadata)
+              WordScrambleMetadata &
+              CountWordsMetadata &
+              MysteryTimerMetadata)
         | null;
 };
 
@@ -90,6 +94,13 @@ const validate = () => {
             { participant: rpsPlayers[0], choice: player },
             { participant: rpsPlayers[1], choice: opponent },
         ];
+        revealed.value = true;
+        return;
+    }
+    if (props.mini_game.slug === 'count_words') {
+        const difference = Math.abs(Number(answer.value) - Number(currentQuestion.value?.correct_answer ?? 0));
+        const base = difference === 0 ? 100 : difference === 1 ? 70 : difference === 2 ? 40 : difference === 3 ? 20 : 0;
+        score.value += base + (difference === 0 ? 50 : 0);
         revealed.value = true;
         return;
     }
@@ -202,7 +213,9 @@ const completeMemory = (state: MemoryGameState) => {
                                   ? `${rpsScores[1]} — ${rpsScores[2]}`
                                   : mini_game.slug === 'word_scramble'
                                     ? `${score} / 3 mots trouvés`
-                                    : `${score} / ${activeQuestions.length}`
+                                    : mini_game.slug === 'count_words'
+                                      ? `${score} / 450 points`
+                                      : `${score} / ${activeQuestions.length}`
                     }}
                 </h2>
                 <p v-if="memoryResult" class="mt-3 font-bold text-amber-200">
@@ -282,6 +295,21 @@ const completeMemory = (state: MemoryGameState) => {
                                 :remaining-seconds="45"
                                 @completed="completeWord"
                             />
+                            <CountWordsRoyalGame
+                                v-else-if="mini_game.slug === 'count_words'"
+                                v-model="answer"
+                                :metadata="currentQuestion.metadata ?? {}"
+                                :remaining-seconds="currentQuestion.metadata?.seconds"
+                                :revealed="revealed"
+                                :correct-count="Number(currentQuestion.correct_answer)"
+                                @submit="validate"
+                            />
+                            <MysteryTimerGame
+                                v-else-if="mini_game.slug === 'mystery_timer'"
+                                :metadata="currentQuestion.metadata ?? {}"
+                                demo
+                                :can-continue="false"
+                            />
                             <LogicPuzzleInteraction
                                 v-else-if="mini_game.slug === 'logic'"
                                 v-model="answer"
@@ -304,9 +332,15 @@ const completeMemory = (state: MemoryGameState) => {
                         <div
                             v-if="
                                 revealed &&
-                                !['royal_pyramid', 'royal_baccalaureate', 'extreme_wheel', 'rock_paper_scissors', 'word_scramble'].includes(
-                                    mini_game.slug,
-                                )
+                                ![
+                                    'royal_pyramid',
+                                    'royal_baccalaureate',
+                                    'extreme_wheel',
+                                    'rock_paper_scissors',
+                                    'word_scramble',
+                                    'count_words',
+                                    'mystery_timer',
+                                ].includes(mini_game.slug)
                             "
                             class="mt-6 rounded-2xl border p-4"
                             :class="isCorrect ? 'border-emerald-300/30 bg-emerald-400/10' : 'border-rose-300/30 bg-rose-400/10'"
@@ -321,7 +355,10 @@ const completeMemory = (state: MemoryGameState) => {
                             </p>
                         </div>
 
-                        <div v-if="!['rock_paper_scissors', 'word_scramble'].includes(mini_game.slug)" class="mt-7 flex justify-end">
+                        <div
+                            v-if="!['rock_paper_scissors', 'word_scramble', 'count_words', 'mystery_timer'].includes(mini_game.slug)"
+                            class="mt-7 flex justify-end"
+                        >
                             <button
                                 v-if="!revealed"
                                 type="button"
@@ -354,9 +391,15 @@ const completeMemory = (state: MemoryGameState) => {
                                 <ChevronRight class="h-4 w-4" />
                             </button>
                         </div>
-                        <div v-else-if="mini_game.slug === 'word_scramble' && revealed" class="mt-7 flex justify-end">
+                        <div v-else-if="['word_scramble', 'count_words'].includes(mini_game.slug) && revealed" class="mt-7 flex justify-end">
                             <button type="button" class="royal-button royal-button--gold" @click="next">
-                                {{ currentIndex === activeQuestions.length - 1 ? 'Voir le résultat' : 'Mot suivant' }}
+                                {{
+                                    currentIndex === activeQuestions.length - 1
+                                        ? 'Voir le résultat'
+                                        : mini_game.slug === 'count_words'
+                                          ? 'Texte suivant'
+                                          : 'Mot suivant'
+                                }}
                                 <ChevronRight class="h-4 w-4" />
                             </button>
                         </div>

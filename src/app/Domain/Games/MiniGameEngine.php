@@ -47,8 +47,8 @@ final class MiniGameEngine
             throw ValidationException::withMessages(['mini_game' => 'Pierre, Feuille, Ciseaux nécessite exactement deux joueurs.']);
         }
         $questionCount = match ($auction->miniGameType->slug) {
-            'visual_memory', 'extreme_wheel' => 1,
-            'logic', 'royal_pyramid', 'royal_baccalaureate', 'word_scramble' => 3,
+            'visual_memory', 'extreme_wheel', 'mystery_timer' => 1,
+            'logic', 'royal_pyramid', 'royal_baccalaureate', 'word_scramble', 'count_words' => 3,
             'rock_paper_scissors' => 5,
             default => $round->number === 1 ? 10 : min(3, $availableCount),
         };
@@ -149,6 +149,47 @@ final class MiniGameEngine
                 ->where('team_id', $score->team_id)
                 ->with('participant')
                 ->get();
+            if ($typeSlug === 'count_words') {
+                $correctCount = (int) data_get($usage->content->correct_answer, 'value', 0);
+                $limitMs = ((int) data_get($usage->content->metadata, 'seconds', 45)) * 1000;
+                $performances = $answers->map(function (Answer $answer) use ($correctCount, $limitMs, $usage) {
+                    $submitted = (int) data_get($answer->answer, 'value', 0);
+                    $difference = abs($submitted - $correctCount);
+                    $base = match ($difference) {
+                        0 => 100, 1 => 70, 2 => 40, 3 => 20, default => 0
+                    };
+                    $elapsed = max(0, (int) $usage->presented_at->diffInMilliseconds($answer->submitted_at));
+                    $speedBonus = $difference === 0 ? max(0, min(50, (int) round(50 * (1 - $elapsed / max(1, $limitMs))))) : 0;
+
+                    return ['points' => $base + $speedBonus, 'exact' => $difference === 0 ? 1 : 0, 'difference' => $difference, 'elapsed' => $elapsed];
+                });
+                $roundPoints = (int) round($performances->avg('points') ?? 0);
+                $score->increment('score', $roundPoints);
+                $score->increment('correct_answers', (int) round($performances->avg('exact') ?? 0));
+                $score->increment('error_count', (int) round($performances->avg('difference') ?? 0));
+                $score->increment('response_time_ms', (int) round($performances->avg('elapsed') ?? 0));
+                if ($roundPoints > 0) {
+                    $this->points->handle($score->team, $roundPoints, 'count_words_performance', "count-words:{$session->id}:{$usage->id}:{$score->team_id}", 'game_content_usage', $usage->id);
+                }
+
+                continue;
+            }
+            if ($typeSlug === 'mystery_timer') {
+                $targetMs = (int) data_get($usage->content->metadata, 'target_ms', data_get($usage->content->correct_answer, 'value', 0));
+                $elapsedValues = $answers->map(fn (Answer $answer) => max(0, (int) data_get($answer->answer, 'value', 0)))->sort()->values();
+                $elapsed = $elapsedValues->isEmpty() ? $targetMs + 30000 : (int) $elapsedValues->get(intdiv($elapsedValues->count(), 2));
+                $difference = abs($elapsed - $targetMs);
+                $timerScore = max(0, 1000 - (int) ceil($difference / 100));
+                $score->increment('score', $timerScore);
+                $score->increment('correct_answers', $difference === 0 ? 1 : 0);
+                $score->increment('error_count', $difference);
+                $score->increment('response_time_ms', $elapsed);
+                if ($timerScore > 0) {
+                    $this->points->handle($score->team, $timerScore, 'mystery_timer_precision', "mystery-timer:{$session->id}:{$score->team_id}", 'mini_game_session', $session->id);
+                }
+
+                continue;
+            }
             if ($typeSlug === 'word_scramble') {
                 $performances = $answers->map(fn (Answer $answer) => $this->parseWordPerformance((string) ($answer->answer['value'] ?? '')));
                 $found = (int) round($performances->avg('found') ?? 0);
@@ -324,6 +365,9 @@ final class MiniGameEngine
                 $base->whereNotIn('metadata->logic_category', $usedCategories);
             }
         }
+        if ($session->type()->value('slug') === 'count_words') {
+            $base->where('metadata->round', $session->current_position + 1);
+        }
         $available = $base->withMax('usages', 'id')->get();
         if ($available->isEmpty()) {
             throw ValidationException::withMessages(['mini_game' => 'Aucun contenu inédit ne reste pour cette partie.']);
@@ -348,6 +392,8 @@ final class MiniGameEngine
             'extreme_wheel' => now()->addSeconds(180),
             'rock_paper_scissors' => now()->addSeconds(10),
             'word_scramble' => now()->addSeconds(45),
+            'count_words' => now()->addSeconds((int) data_get($content->metadata, 'seconds', 45)),
+            'mystery_timer' => now()->addMilliseconds((int) data_get($content->metadata, 'target_ms', 30000) + 33000),
             default => now()->addSeconds($game->settings->question_duration_seconds),
         };
         $game->update(['phase_deadline_at' => $deadline]);
@@ -436,6 +482,24 @@ final class MiniGameEngine
         $firstChoice = $first ? $this->canonical($first->answer) : null;
         $secondChoice = $second ? $this->canonical($second->answer) : null;
         $winner = $this->rpsWinner($firstChoice, $secondChoice);
+
+        if (! $first && ! $second) {
+            $usage->update(['resolved_at' => now()]);
+            $session->update([
+                'status' => MiniGameStatus::Completed,
+                'completed_at' => now(),
+                'question_count' => $usage->position,
+            ]);
+            $this->events->record($game, 'mini_game.rps_round_resolved', [
+                'mini_game_session_id' => $session->id,
+                'position' => $usage->position,
+                'winner' => 0,
+                'complete' => true,
+                'reason' => 'double_timeout',
+            ]);
+
+            return ['complete' => true, 'position' => $usage->position];
+        }
 
         foreach ($answers as $answer) {
             $session->scores()->where('team_id', $answer->team_id)->increment(

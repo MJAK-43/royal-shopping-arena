@@ -169,7 +169,7 @@ class GameActionController extends Controller
         );
 
         $deferReveal = MiniGameSession::query()->whereKey($result['answer']->mini_game_session_id)
-            ->whereHas('type', fn ($query) => $query->whereIn('slug', ['royal_pyramid', 'rock_paper_scissors']))->exists();
+            ->whereHas('type', fn ($query) => $query->whereIn('slug', ['royal_pyramid', 'rock_paper_scissors', 'count_words']))->exists();
         if ($result['all_answered'] && ! $deferReveal) {
             $advance->handle(
                 $game->fresh(),

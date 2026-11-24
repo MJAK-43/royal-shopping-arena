@@ -31,6 +31,8 @@ import RoyalBaccalaureateGame, { type BaccalaureateMetadata } from '@/components
 import RoyalPyramidGame, { type PyramidMetadata } from '@/components/RoyalPyramidGame.vue';
 import RpsDuelGame, { type RpsPlayer, type RpsReveal } from '@/components/RpsDuelGame.vue';
 import LettersInFolieGame, { type WordScrambleMetadata, type WordScrambleState } from '@/components/LettersInFolieGame.vue';
+import CountWordsRoyalGame, { type CountWordsMetadata, type CountWordsResult } from '@/components/CountWordsRoyalGame.vue';
+import MysteryTimerGame, { type MysteryTimerMetadata, type MysteryTimerResult } from '@/components/MysteryTimerGame.vue';
 
 type Team = {
     id: number;
@@ -64,7 +66,9 @@ type MiniGame = {
             | ({ image?: string; min?: number; max?: number; segments?: (number | '*2' | '/2')[] } & LogicPuzzleMetadata &
                   PyramidMetadata &
                   BaccalaureateMetadata &
-                  WordScrambleMetadata)
+                  WordScrambleMetadata &
+                  CountWordsMetadata &
+                  MysteryTimerMetadata)
             | null;
     } | null;
     answer_count: number;
@@ -85,6 +89,9 @@ type MiniGame = {
     }[];
     word?: WordScrambleState | null;
     rps?: { players: RpsPlayer[]; scores: Record<number, number>; reveal: RpsReveal[] } | null;
+    presented_at?: string | null;
+    count_words?: { correct_count: number | null; results: CountWordsResult[] } | null;
+    mystery_timer?: { target_ms: number; countdown_seconds: number; results: MysteryTimerResult[] } | null;
 };
 type Ranking = { id: number; team_id: number; score: number; correct_answers: number; error_count: number; response_time_ms: number; team: Team };
 type PhaseData = {
@@ -320,6 +327,24 @@ const continueRps = (scope: 'inauguration' | 'liquidation') => {
     router.post(
         route(scope === 'inauguration' ? 'games.rps.continue' : 'games.liquidation.rps.continue', { game: props.game.code }),
         { expected_version: props.game.state_version, idempotency_key: key() },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+
+const continueRevealGame = (gameType: 'count-words' | 'mystery-timer') => {
+    busy.value = true;
+    router.post(
+        route(`games.${gameType}.continue`, { game: props.game.code }),
+        { expected_version: props.game.state_version, idempotency_key: key() },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+
+const stopMysteryTimer = () => {
+    busy.value = true;
+    router.post(
+        route('games.mystery-timer.stop', { game: props.game.code }),
+        { idempotency_key: key() },
         { preserveScroll: true, onFinish: () => (busy.value = false) },
     );
 };
@@ -829,7 +854,11 @@ onBeforeUnmount(() => {
                                                               ? 'Être le premier joueur à remporter 3 manches.'
                                                               : phase_data.mini_game.type.slug === 'word_scramble'
                                                                 ? 'Reconstituer 3 mots aux lettres mélangées.'
-                                                                : 'Cumuler le plus de bonnes réponses.'
+                                                                : phase_data.mini_game.type.slug === 'count_words'
+                                                                  ? 'Compter le mot doré dans 3 textes de difficulté croissante.'
+                                                                  : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                                    ? 'Arrêter le temps invisible au plus près de la cible.'
+                                                                    : 'Cumuler le plus de bonnes réponses.'
                                             }}
                                         </p>
                                     </div>
@@ -845,7 +874,11 @@ onBeforeUnmount(() => {
                                                         ? '10 secondes pour verrouiller chaque choix.'
                                                         : phase_data.mini_game.type.slug === 'word_scramble'
                                                           ? '45 secondes par mot.'
-                                                          : 'Le chrono démarre au lancement de l’épreuve.'
+                                                          : phase_data.mini_game.type.slug === 'count_words'
+                                                            ? '45, 60 puis 75 secondes.'
+                                                            : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                              ? '3 secondes de départ, puis aucun temps visible.'
+                                                              : 'Le chrono démarre au lancement de l’épreuve.'
                                             }}
                                         </p>
                                     </div>
@@ -867,7 +900,11 @@ onBeforeUnmount(() => {
                                                               ? 'Les égalités sont rejouées et ne donnent aucun point.'
                                                               : phase_data.mini_game.type.slug === 'word_scramble'
                                                                 ? 'Mots, lettres bien placées, erreurs, puis temps.'
-                                                                : "Score, puis rapidité médiane de l'équipe."
+                                                                : phase_data.mini_game.type.slug === 'count_words'
+                                                                  ? 'Réponses exactes, score, écart cumulé, puis temps.'
+                                                                  : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                                    ? 'Le plus petit écart absolu gagne.'
+                                                                    : "Score, puis rapidité médiane de l'équipe."
                                             }}
                                         </p>
                                     </div>
@@ -908,7 +945,11 @@ onBeforeUnmount(() => {
                                             ? 'Duel secret · premier à 3'
                                             : phase_data.mini_game.type.slug === 'word_scramble'
                                               ? 'Remettez les lettres dans le bon ordre !'
-                                              : phase_data.mini_game.question?.prompt
+                                              : phase_data.mini_game.type.slug === 'count_words'
+                                                ? '3 textes · 3 défis · un seul vainqueur !'
+                                                : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                  ? 'Arrêtez le temps au plus près !'
+                                                  : phase_data.mini_game.question?.prompt
                             }}
                         </h2>
 
@@ -1047,6 +1088,53 @@ onBeforeUnmount(() => {
                         <div
                             v-if="
                                 phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug === 'count_words' &&
+                                phase_data.mini_game.question
+                            "
+                            class="mt-7"
+                        >
+                            <CountWordsRoyalGame
+                                v-model="answer"
+                                :metadata="phase_data.mini_game.question.metadata ?? {}"
+                                :remaining-seconds="remainingSeconds"
+                                :disabled="busy || viewer.is_staff || phase_data.mini_game.has_answered || questionExpired"
+                                :revealed="phase_data.mini_game.all_answered"
+                                :correct-count="phase_data.mini_game.count_words?.correct_count"
+                                :results="phase_data.mini_game.count_words?.results ?? []"
+                                @submit="submitAnswer"
+                            />
+                            <button
+                                v-if="phase_data.mini_game.all_answered && !viewer.is_staff"
+                                type="button"
+                                class="royal-button royal-button--gold mt-5 w-full"
+                                :disabled="busy"
+                                @click="continueRevealGame('count-words')"
+                            >
+                                {{ phase_data.mini_game.position === 3 ? 'Voir le classement final' : 'Manche suivante' }}
+                            </button>
+                        </div>
+
+                        <MysteryTimerGame
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug === 'mystery_timer' &&
+                                phase_data.mini_game.question
+                            "
+                            class="mt-7"
+                            :metadata="phase_data.mini_game.question.metadata ?? {}"
+                            :presented-at="phase_data.mini_game.presented_at"
+                            :has-stopped="phase_data.mini_game.has_answered"
+                            :all-answered="phase_data.mini_game.all_answered"
+                            :results="phase_data.mini_game.mystery_timer?.results ?? []"
+                            :disabled="busy || viewer.is_staff || questionExpired"
+                            :can-continue="!viewer.is_staff"
+                            @stop="stopMysteryTimer"
+                            @continue="continueRevealGame('mystery-timer')"
+                        />
+
+                        <div
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
                                 ![
                                     'visual_memory',
                                     'royal_pyramid',
@@ -1054,6 +1142,8 @@ onBeforeUnmount(() => {
                                     'extreme_wheel',
                                     'rock_paper_scissors',
                                     'word_scramble',
+                                    'count_words',
+                                    'mystery_timer',
                                 ].includes(phase_data.mini_game.type.slug) &&
                                 !viewer.is_staff &&
                                 !phase_data.mini_game.has_answered
@@ -1094,7 +1184,7 @@ onBeforeUnmount(() => {
                         <div
                             v-else-if="
                                 phase_data.mini_game.status === 'active' &&
-                                !['visual_memory', 'royal_pyramid', 'rock_paper_scissors', 'word_scramble'].includes(
+                                !['visual_memory', 'royal_pyramid', 'rock_paper_scissors', 'word_scramble', 'count_words', 'mystery_timer'].includes(
                                     phase_data.mini_game.type.slug,
                                 ) &&
                                 phase_data.mini_game.has_answered
@@ -1179,6 +1269,16 @@ onBeforeUnmount(() => {
                             </span>
                             <span v-else-if="phase_data.mini_game_slug === 'rock_paper_scissors'" class="text-right">
                                 <b class="text-xl text-amber-200">{{ entry.score }} victoire{{ entry.score > 1 ? 's' : '' }}</b>
+                            </span>
+                            <span v-else-if="phase_data.mini_game_slug === 'count_words'" class="text-right">
+                                <b class="text-xl text-amber-200">{{ entry.correct_answers }}/3 exactes · {{ entry.score }} pts</b>
+                                <small class="ml-1 text-violet-100/40"
+                                    >écart cumulé {{ entry.error_count }} · {{ (entry.response_time_ms / 1000).toFixed(1) }} s</small
+                                >
+                            </span>
+                            <span v-else-if="phase_data.mini_game_slug === 'mystery_timer'" class="text-right">
+                                <b class="text-xl text-amber-200">écart {{ (entry.error_count / 1000).toFixed(2) }} s</b>
+                                <small class="ml-1 text-violet-100/40">arrêt à {{ (entry.response_time_ms / 1000).toFixed(2) }} s</small>
                             </span>
                             <span v-else class="text-right"
                                 ><b class="text-xl text-amber-200">{{ entry.score }}</b

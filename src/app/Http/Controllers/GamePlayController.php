@@ -140,6 +140,38 @@ class GamePlayController extends Controller
                         'choice' => (string) data_get($answer->answer, 'value', ''),
                     ])
                 : collect();
+            $countWordsReveal = collect();
+            $countWordsCorrect = null;
+            if ($miniGame->type->slug === 'count_words' && $answerCount >= $participantCount && $usage) {
+                $countWordsCorrect = (int) data_get($usage->content->correct_answer, 'value', 0);
+                $limitMs = ((int) data_get($usage->content->metadata, 'seconds', 45)) * 1000;
+                $countWordsReveal = Answer::query()->where('mini_game_session_id', $miniGame->id)
+                    ->where('mini_game_content_id', $usage->mini_game_content_id)
+                    ->with('participant:id,nickname,avatar,team_id')->get()
+                    ->map(function (Answer $entry) use ($countWordsCorrect, $limitMs, $usage) {
+                        $submitted = (int) data_get($entry->answer, 'value', 0);
+                        $difference = abs($submitted - $countWordsCorrect);
+                        $base = match ($difference) {
+                            0 => 100, 1 => 70, 2 => 40, 3 => 20, default => 0
+                        };
+                        $elapsedMs = max(0, (int) $usage->presented_at->diffInMilliseconds($entry->submitted_at));
+                        $bonus = $difference === 0 ? max(0, min(50, (int) round(50 * (1 - $elapsedMs / max(1, $limitMs))))) : 0;
+
+                        return ['participant' => $entry->participant, 'answer' => $submitted, 'difference' => $difference, 'points' => $base + $bonus, 'elapsed_ms' => $elapsedMs];
+                    })->sortBy([['difference', 'asc'], ['elapsed_ms', 'asc']])->values();
+            }
+            $timerReveal = collect();
+            if ($miniGame->type->slug === 'mystery_timer' && $answerCount >= $participantCount && $usage) {
+                $targetMs = (int) data_get($usage->content->metadata, 'target_ms', 0);
+                $timerReveal = Answer::query()->where('mini_game_session_id', $miniGame->id)
+                    ->where('mini_game_content_id', $usage->mini_game_content_id)
+                    ->with('participant:id,nickname,avatar,team_id')->get()
+                    ->map(fn (Answer $entry) => [
+                        'participant' => $entry->participant,
+                        'elapsed_ms' => (int) data_get($entry->answer, 'value', 0),
+                        'difference_ms' => abs((int) data_get($entry->answer, 'value', 0) - $targetMs),
+                    ])->sortBy('difference_ms')->values();
+            }
             $phaseData = [
                 'mini_game' => [
                     'id' => $miniGame->id,
@@ -148,6 +180,7 @@ class GamePlayController extends Controller
                     'position' => $miniGame->current_position,
                     'question_count' => $miniGame->question_count,
                     'question' => $usage?->content,
+                    'presented_at' => $usage?->presented_at?->toIso8601String(),
                     'answer_count' => $answerCount,
                     'participant_count' => $participantCount,
                     'all_answered' => $participantCount > 0 && $answerCount >= $participantCount,
@@ -171,6 +204,15 @@ class GamePlayController extends Controller
                         'scores' => $miniGame->scores()->pluck('score', 'team_id'),
                         'reveal' => $rpsReveal,
                     ] : null,
+                    'count_words' => $miniGame->type->slug === 'count_words' ? [
+                        'correct_count' => $countWordsCorrect,
+                        'results' => $countWordsReveal,
+                    ] : null,
+                    'mystery_timer' => $miniGame->type->slug === 'mystery_timer' ? [
+                        'target_ms' => (int) data_get($usage?->content?->metadata, 'target_ms', 0),
+                        'countdown_seconds' => (int) data_get($usage?->content?->metadata, 'countdown_seconds', 3),
+                        'results' => $timerReveal,
+                    ] : null,
                     'ready_count' => $miniGame->readiness()->count(),
                     'is_ready' => (bool) ($participant && $miniGame->readiness()->where('participant_id', $participant->id)->exists()),
                     'memory' => $isMemory ? $memoryDecks->state($memoryAttempt) : null,
@@ -186,7 +228,11 @@ class GamePlayController extends Controller
                         ->orderByDesc('correct_answers')->orderBy('error_count')->orderBy('response_time_ms'))
                     ->when($miniGame->type->slug === 'word_scramble', fn ($query) => $query
                         ->orderByDesc('correct_answers')->orderByDesc('score')->orderBy('error_count')->orderBy('response_time_ms'))
-                    ->when(! in_array($miniGame->type->slug, ['visual_memory', 'word_scramble'], true), fn ($query) => $query
+                    ->when($miniGame->type->slug === 'count_words', fn ($query) => $query
+                        ->orderByDesc('correct_answers')->orderByDesc('score')->orderBy('error_count')->orderBy('response_time_ms'))
+                    ->when($miniGame->type->slug === 'mystery_timer', fn ($query) => $query
+                        ->orderBy('error_count')->orderBy('id'))
+                    ->when(! in_array($miniGame->type->slug, ['visual_memory', 'word_scramble', 'count_words', 'mystery_timer'], true), fn ($query) => $query
                         ->orderByDesc('score')->orderBy('response_time_ms'))
                     ->orderBy('id')->get(),
                 'mini_game_name' => $miniGame->type->name,

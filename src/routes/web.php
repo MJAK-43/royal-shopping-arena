@@ -13,6 +13,7 @@ use App\Http\Controllers\MemoryGameController;
 use App\Http\Controllers\ParticipantPresenceController;
 use App\Http\Controllers\PyramidGameController;
 use App\Http\Controllers\RpsGameController;
+use App\Http\Controllers\TimedObservationController;
 use App\Http\Controllers\WordGameController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -46,6 +47,9 @@ Route::post('games/{game}/pyramid/continue', [PyramidGameController::class, 'con
 Route::post('games/{game}/letters/attempt', [WordGameController::class, 'attempt'])->middleware('throttle:60,1')->name('games.letters.attempt');
 Route::post('games/{game}/rps/continue', [RpsGameController::class, 'continueInauguration'])->middleware('throttle:30,1')->name('games.rps.continue');
 Route::post('games/{game}/liquidation/rps/continue', [RpsGameController::class, 'continueLiquidation'])->middleware('throttle:30,1')->name('games.liquidation.rps.continue');
+Route::post('games/{game}/count-words/continue', [TimedObservationController::class, 'continueCountWords'])->middleware('throttle:30,1')->name('games.count-words.continue');
+Route::post('games/{game}/mystery-timer/stop', [TimedObservationController::class, 'stopTimer'])->middleware('throttle:30,1')->name('games.mystery-timer.stop');
+Route::post('games/{game}/mystery-timer/continue', [TimedObservationController::class, 'continueTimer'])->middleware('throttle:30,1')->name('games.mystery-timer.continue');
 Route::post('games/{game}/presence', [ParticipantPresenceController::class, 'touch'])->middleware('throttle:30,1')->name('games.presence');
 
 Route::middleware('auth')->group(function () {

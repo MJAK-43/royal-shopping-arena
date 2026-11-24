@@ -23,6 +23,8 @@ class MiniGameCatalogSeeder extends Seeder
             ['extreme_wheel', 'La Roue Extrême', 'number', 'extreme-wheel', 'inauguration', 'Tournez la roue trois fois. Les effets ×2 et ÷2 déclenchent une relance et se cumulent jusqu’à obtenir une valeur.', '/images/games/pyramid-crown.webp'],
             ['rock_paper_scissors', 'Pierre, Feuille, Ciseaux', 'choice', 'secret-rps-duel', 'both', 'Deux capitaines choisissent secrètement leur symbole en 10 secondes. Les choix sont révélés ensemble et le premier à 3 victoires remporte le duel.', '/images/games/pyramid-crown.webp'],
             ['word_scramble', 'Lettres en Folie', 'text', 'letter-scramble', 'inauguration', 'Reconstituez trois mots en 45 secondes chacun. Après une erreur, seul le nombre de lettres bien placées est indiqué.', '/images/games/pyramid-phone.webp'],
+            ['count_words', 'Compte-Mots Royal', 'number', 'count-word-observation', 'inauguration', 'Comptez les occurrences exactes du mot doré dans trois paragraphes de difficulté croissante. Une seule réponse définitive est autorisée par manche.', '/images/games/mall.webp'],
+            ['mystery_timer', 'Chrono Mystère', 'number', 'invisible-timer', 'inauguration', 'Après un compte à rebours commun, arrêtez le chronomètre invisible au plus près du temps cible. Le temps est mesuré côté serveur en millisecondes.', '/images/games/watch.webp'],
             ['ranking', 'Ordre Royal', 'choice', 'order-board', 'inauguration', 'Reconstituez le bon ordre du premier au dernier.', '/images/games/watch.webp'],
             ['mystery_word', 'Mot Mystère', 'text', 'word-reveal', 'inauguration', 'Retrouvez le mot caché grâce aux indices révélés.', '/images/games/camera.webp'],
             ['sequence', 'Suite Éclair', 'text', 'sequence-board', 'both', 'Trouvez l’élément qui complète la suite visuelle ou numérique.', '/images/games/watch.webp'],
@@ -141,6 +143,8 @@ class MiniGameCatalogSeeder extends Seeder
         $this->seedExtremeWheel();
         $this->seedRockPaperScissors();
         $this->seedWordScrambles();
+        $this->seedCountWords();
+        $this->seedMysteryTimers();
 
         $this->content('ranking', 'rank-sizes', 'Quel ordre va du plus petit au plus grand ?', ['Fourmi, chat, éléphant', 'Chat, fourmi, éléphant', 'Éléphant, chat, fourmi', 'Fourmi, éléphant, chat'], 'Fourmi, chat, éléphant');
         $this->content('ranking', 'rank-time', 'Quel ordre chronologique est correct ?', ['Matin, midi, soir', 'Soir, matin, midi', 'Midi, matin, soir', 'Matin, soir, midi'], 'Matin, midi, soir');
@@ -447,5 +451,65 @@ class MiniGameCatalogSeeder extends Seeder
                 'pack' => intdiv($index, 3) + 1,
             ]);
         }
+    }
+
+    private function seedCountWords(): void
+    {
+        $packs = [
+            ['roi', 'galerie centrale'], ['boutique', 'passage des lumières'], ['couronne', 'grand atrium'],
+            ['trésor', 'jardin intérieur'], ['marché', 'place festive'], ['équipe', 'salon des défis'],
+            ['cadeau', 'allée hivernale'], ['vitrine', 'promenade dorée'], ['client', 'hall des artisans'],
+            ['palais', 'terrasse royale'],
+        ];
+        $lengths = [90, 135, 200];
+        $seconds = [45, 60, 75];
+        $difficulties = ['Facile', 'Moyen', 'Difficile'];
+
+        foreach ($packs as $packIndex => [$word, $theme]) {
+            foreach ([1, 2, 3] as $round) {
+                $occurrences = 3 + (($packIndex + $round * 2) % 7);
+                $paragraph = $this->observationParagraph($theme, $word, $lengths[$round - 1], $occurrences, $packIndex + $round);
+                $this->content('count_words', 'count-words-'.($packIndex + 1)."-{$round}", "Combien de fois le mot « {$word} » apparaît-il dans ce texte ?", null, (string) $occurrences, [
+                    'pack' => $packIndex + 1,
+                    'round' => $round,
+                    'difficulty' => $difficulties[$round - 1],
+                    'seconds' => $seconds[$round - 1],
+                    'search_word' => mb_strtoupper($word),
+                    'paragraph' => $paragraph,
+                    'word_count' => $lengths[$round - 1],
+                ]);
+            }
+        }
+    }
+
+    private function seedMysteryTimers(): void
+    {
+        $targets = [18.50, 22.00, 27.30, 31.75, 36.00, 42.40, 47.00, 52.60, 58.25, 63.00, 67.80, 70.00, 74.50, 79.20, 83.00, 88.75, 94.00, 101.30, 108.00, 115.50];
+        foreach ($targets as $index => $seconds) {
+            $targetMs = (int) round($seconds * 1000);
+            $this->content('mystery_timer', 'mystery-timer-'.($index + 1), 'Arrêtez le chronomètre invisible au plus près de l’objectif.', null, (string) $targetMs, [
+                'target_ms' => $targetMs,
+                'countdown_seconds' => 3,
+                'safety_seconds' => 30,
+                'variant' => $index + 1,
+            ]);
+        }
+    }
+
+    private function observationParagraph(string $theme, string $word, int $length, int $occurrences, int $offset): string
+    {
+        $source = "Dans le {$theme}, les visiteurs avancent calmement entre les espaces décorés. Une lumière douce accompagne le parcours tandis que les animateurs présentent les nouveautés avec précision. Chacun observe les détails, compare les couleurs et écoute les explications avant de poursuivre sa promenade. Plus loin, une musique discrète crée une ambiance chaleureuse et invite les familles à prendre leur temps. Les artisans préparent leurs démonstrations, rangent soigneusement le matériel et accueillent les curieux avec le sourire. Au centre, un panneau raconte une histoire surprenante que beaucoup relisent attentivement. La journée continue dans une atmosphère joyeuse, organisée et pleine de découvertes.";
+        $tokens = preg_split('/\s+/u', trim($source)) ?: [];
+        $tokens = array_values(array_filter($tokens, fn (string $token) => mb_strtolower(trim($token, '.,;:!?«»'), 'UTF-8') !== mb_strtolower($word, 'UTF-8')));
+        $result = [];
+        for ($index = 0; $index < $length; $index++) {
+            $result[] = trim($tokens[($index + $offset * 7) % count($tokens)], '.,;:!?«»');
+        }
+        for ($index = 1; $index <= $occurrences; $index++) {
+            $position = min($length - 1, (int) floor($index * $length / ($occurrences + 1)));
+            $result[$position] = $word;
+        }
+
+        return collect(array_chunk($result, 18))->map(fn (array $chunk) => ucfirst(implode(' ', $chunk)).'.')->implode(' ');
     }
 }

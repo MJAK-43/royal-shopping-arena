@@ -24,27 +24,37 @@ final class InaugurationRankingResolver
         $slug = $session->type()->value('slug');
         $isMemory = $slug === 'visual_memory';
         $isWordScramble = $slug === 'word_scramble';
+        $isCountWords = $slug === 'count_words';
+        $isMysteryTimer = $slug === 'mystery_timer';
         $scores = $session->scores()
             ->when($isMemory, fn ($query) => $query
                 ->orderByDesc('correct_answers')->orderBy('error_count')->orderBy('response_time_ms'))
             ->when($isWordScramble, fn ($query) => $query
                 ->orderByDesc('correct_answers')->orderByDesc('score')->orderBy('error_count')->orderBy('response_time_ms'))
-            ->when(! $isMemory && ! $isWordScramble, fn ($query) => $query
+            ->when($isCountWords, fn ($query) => $query
+                ->orderByDesc('correct_answers')->orderByDesc('score')->orderBy('error_count')->orderBy('response_time_ms'))
+            ->when($isMysteryTimer, fn ($query) => $query
+                ->orderBy('error_count')->orderBy('response_time_ms'))
+            ->when(! $isMemory && ! $isWordScramble && ! $isCountWords && ! $isMysteryTimer, fn ($query) => $query
                 ->orderByDesc('score')->orderBy('response_time_ms'))
             ->orderBy('team_id')->get();
         if ($scores->isEmpty()) {
             throw ValidationException::withMessages(['ranking' => 'Le classement ne contient aucune équipe.']);
         }
-        $leaders = ($isMemory || $isWordScramble)
+        $leaders = ($isMemory || $isWordScramble || $isCountWords)
             ? $scores->where('correct_answers', $scores->max('correct_answers'))->values()
-            : $scores->where('score', $scores->max('score'))->values();
-        if ($isWordScramble) {
+            : ($isMysteryTimer
+                ? $scores->where('error_count', $scores->min('error_count'))->values()
+                : $scores->where('score', $scores->max('score'))->values());
+        if ($isWordScramble || $isCountWords) {
             $leaders = $leaders->where('score', $leaders->max('score'))->values();
         }
-        if ($isMemory || $isWordScramble) {
+        if ($isMemory || $isWordScramble || $isCountWords) {
             $leaders = $leaders->where('error_count', $leaders->min('error_count'))->values();
         }
-        $leaders = $leaders->where('response_time_ms', $leaders->min('response_time_ms'))->values();
+        if (! $isMysteryTimer) {
+            $leaders = $leaders->where('response_time_ms', $leaders->min('response_time_ms'))->values();
+        }
         $tieBreak = null;
         $winner = $leaders->first();
         if ($leaders->count() > 1) {
