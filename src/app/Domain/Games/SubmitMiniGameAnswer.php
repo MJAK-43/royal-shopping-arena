@@ -68,6 +68,17 @@ final class SubmitMiniGameAnswer
             if ($answer['value'] === '' || mb_strlen($answer['value']) > 200) {
                 throw ValidationException::withMessages(['answer' => 'La réponse est obligatoire et limitée à 200 caractères.']);
             }
+            if ($session->type()->value('slug') === 'royal_duel') {
+                $limits = ['Roi' => 1, 'Citoyen' => 3, 'Esclave' => 1];
+                $used = Answer::query()
+                    ->where('mini_game_session_id', $session->id)
+                    ->where('participant_id', $participant->id)
+                    ->get(['answer'])
+                    ->countBy(fn (Answer $entry) => (string) data_get($entry->answer, 'value', ''));
+                if (($used[$answer['value']] ?? 0) >= ($limits[$answer['value']] ?? 0)) {
+                    throw ValidationException::withMessages(['answer' => "Vous n'avez plus de carte {$answer['value']} disponible."]);
+                }
+            }
 
             $record = Answer::query()->create([
                 'game_session_id' => $game->id,

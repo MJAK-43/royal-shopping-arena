@@ -9,6 +9,7 @@ import ExtremeWheelGame from '@/components/ExtremeWheelGame.vue';
 import RoyalBaccalaureateGame, { type BaccalaureateMetadata } from '@/components/RoyalBaccalaureateGame.vue';
 import RoyalPyramidGame, { type PyramidMetadata } from '@/components/RoyalPyramidGame.vue';
 import RpsDuelGame, { type RpsReveal } from '@/components/RpsDuelGame.vue';
+import RoyalDuelGame, { type RoyalDuelReveal } from '@/components/RoyalDuelGame.vue';
 import LettersInFolieGame, { type WordScrambleMetadata } from '@/components/LettersInFolieGame.vue';
 import CountWordsRoyalGame, { type CountWordsMetadata } from '@/components/CountWordsRoyalGame.vue';
 import MysteryTimerGame, { type MysteryTimerMetadata } from '@/components/MysteryTimerGame.vue';
@@ -57,6 +58,12 @@ const memoryRun = ref(0);
 const baccalaureateRoundCount = ref<3 | 5>(3);
 const rpsScores = ref<Record<number, number>>({ 1: 0, 2: 0 });
 const rpsReveal = ref<RpsReveal[]>([]);
+const royalDuelScores = ref<Record<number, number>>({ 1: 0, 2: 0 });
+const royalDuelReveal = ref<RoyalDuelReveal[]>([]);
+const royalDuelInventory = ref({
+    1: { Roi: 1, Citoyen: 3, Esclave: 1 },
+    2: { Roi: 1, Citoyen: 3, Esclave: 1 },
+});
 const rpsPlayers = [
     { id: 1, nickname: 'Administrateur', team_id: 1 },
     { id: 2, nickname: 'Adversaire test', team_id: 2 },
@@ -101,6 +108,26 @@ const validate = () => {
         revealed.value = true;
         return;
     }
+    if (props.mini_game.slug === 'royal_duel') {
+        const player = String(answer.value) as 'Roi' | 'Citoyen' | 'Esclave';
+        if (royalDuelInventory.value[1][player] < 1) return;
+        const opponentCards = (['Roi', 'Citoyen', 'Esclave'] as const).flatMap((card) => Array(royalDuelInventory.value[2][card]).fill(card));
+        const opponent = opponentCards[Math.floor(Math.random() * opponentCards.length)];
+        royalDuelInventory.value[1][player] -= 1;
+        royalDuelInventory.value[2][opponent] -= 1;
+        const wins: Record<string, string> = { Roi: 'Citoyen', Citoyen: 'Esclave', Esclave: 'Roi' };
+        if (player === opponent) {
+            royalDuelScores.value[1] += 1;
+            royalDuelScores.value[2] += 1;
+        } else if (wins[player] === opponent) royalDuelScores.value[1] += 1;
+        else royalDuelScores.value[2] += 1;
+        royalDuelReveal.value = [
+            { participant: rpsPlayers[0], choice: player },
+            { participant: rpsPlayers[1], choice: opponent },
+        ];
+        revealed.value = true;
+        return;
+    }
     if (props.mini_game.slug === 'count_words') {
         const difference = Math.abs(Number(answer.value) - Number(currentQuestion.value?.correct_answer ?? 0));
         const base = difference === 0 ? 100 : difference === 1 ? 70 : difference === 2 ? 40 : difference === 3 ? 20 : 0;
@@ -137,6 +164,18 @@ const nextRps = () => {
     rpsReveal.value = [];
 };
 
+const nextRoyalDuel = () => {
+    if (currentIndex.value >= 4) {
+        score.value = royalDuelScores.value[1];
+        completed.value = true;
+        return;
+    }
+    currentIndex.value += 1;
+    answer.value = '';
+    revealed.value = false;
+    royalDuelReveal.value = [];
+};
+
 const completeWord = (found: boolean) => {
     if (found) score.value += 1;
     revealed.value = true;
@@ -152,6 +191,9 @@ const restart = () => {
     memoryRun.value += 1;
     rpsScores.value = { 1: 0, 2: 0 };
     rpsReveal.value = [];
+    royalDuelScores.value = { 1: 0, 2: 0 };
+    royalDuelReveal.value = [];
+    royalDuelInventory.value = { 1: { Roi: 1, Citoyen: 3, Esclave: 1 }, 2: { Roi: 1, Citoyen: 3, Esclave: 1 } };
 };
 
 const completeMemory = (state: MemoryGameState) => {
@@ -215,11 +257,13 @@ const completeMemory = (state: MemoryGameState) => {
                                 ? `${score} points`
                                 : mini_game.slug === 'rock_paper_scissors'
                                   ? `${rpsScores[1]} — ${rpsScores[2]}`
-                                  : mini_game.slug === 'word_scramble'
-                                    ? `${score} / 3 mots trouvés`
-                                    : mini_game.slug === 'count_words'
-                                      ? `${score} / 450 points`
-                                      : `${score} / ${activeQuestions.length}`
+                                  : mini_game.slug === 'royal_duel'
+                                    ? `${royalDuelScores[1]} — ${royalDuelScores[2]}`
+                                    : mini_game.slug === 'word_scramble'
+                                      ? `${score} / 3 mots trouvés`
+                                      : mini_game.slug === 'count_words'
+                                        ? `${score} / 450 points`
+                                        : `${score} / ${activeQuestions.length}`
                     }}
                 </h2>
                 <p v-if="memoryResult" class="mt-3 font-bold text-amber-200">
@@ -291,6 +335,21 @@ const completeMemory = (state: MemoryGameState) => {
                                 @submit="validate"
                                 @continue="nextRps"
                             />
+                            <RoyalDuelGame
+                                v-else-if="mini_game.slug === 'royal_duel'"
+                                v-model="answer"
+                                :players="rpsPlayers"
+                                :scores="royalDuelScores"
+                                :inventory="royalDuelInventory"
+                                :submitted-participant-ids="revealed ? [1, 2] : []"
+                                :reveal="royalDuelReveal"
+                                :viewer-participant-id="1"
+                                :round="currentIndex + 1"
+                                :all-answered="revealed"
+                                can-continue
+                                @submit="validate"
+                                @continue="nextRoyalDuel"
+                            />
                             <LettersInFolieGame
                                 v-else-if="mini_game.slug === 'word_scramble'"
                                 :key="currentQuestion.id"
@@ -353,6 +412,7 @@ const completeMemory = (state: MemoryGameState) => {
                                     'royal_baccalaureate',
                                     'extreme_wheel',
                                     'rock_paper_scissors',
+                                    'royal_duel',
                                     'word_scramble',
                                     'count_words',
                                     'mystery_timer',
@@ -375,9 +435,15 @@ const completeMemory = (state: MemoryGameState) => {
 
                         <div
                             v-if="
-                                !['rock_paper_scissors', 'word_scramble', 'count_words', 'mystery_timer', 'royal_puzzle', 'click_royal'].includes(
-                                    mini_game.slug,
-                                )
+                                ![
+                                    'rock_paper_scissors',
+                                    'royal_duel',
+                                    'word_scramble',
+                                    'count_words',
+                                    'mystery_timer',
+                                    'royal_puzzle',
+                                    'click_royal',
+                                ].includes(mini_game.slug)
                             "
                             class="mt-7 flex justify-end"
                         >

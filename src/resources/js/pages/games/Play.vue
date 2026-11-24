@@ -30,6 +30,7 @@ import ExtremeWheelGame from '@/components/ExtremeWheelGame.vue';
 import RoyalBaccalaureateGame, { type BaccalaureateMetadata } from '@/components/RoyalBaccalaureateGame.vue';
 import RoyalPyramidGame, { type PyramidMetadata } from '@/components/RoyalPyramidGame.vue';
 import RpsDuelGame, { type RpsPlayer, type RpsReveal } from '@/components/RpsDuelGame.vue';
+import RoyalDuelGame, { type RoyalDuelPlayer, type RoyalDuelReveal } from '@/components/RoyalDuelGame.vue';
 import LettersInFolieGame, { type WordScrambleMetadata, type WordScrambleState } from '@/components/LettersInFolieGame.vue';
 import CountWordsRoyalGame, { type CountWordsMetadata, type CountWordsResult } from '@/components/CountWordsRoyalGame.vue';
 import MysteryTimerGame, { type MysteryTimerMetadata, type MysteryTimerResult } from '@/components/MysteryTimerGame.vue';
@@ -93,6 +94,13 @@ type MiniGame = {
     }[];
     word?: WordScrambleState | null;
     rps?: { players: RpsPlayer[]; scores: Record<number, number>; reveal: RpsReveal[] } | null;
+    royal_duel?: {
+        players: RoyalDuelPlayer[];
+        scores: Record<number, number>;
+        submitted_participant_ids: number[];
+        reveal: RoyalDuelReveal[];
+        inventory: Record<number, Record<'Roi' | 'Citoyen' | 'Esclave', number>>;
+    } | null;
     presented_at?: string | null;
     count_words?: { correct_count: number | null; results: CountWordsResult[] } | null;
     mystery_timer?: { target_ms: number; countdown_seconds: number; results: MysteryTimerResult[] } | null;
@@ -342,6 +350,15 @@ const continueRps = (scope: 'inauguration' | 'liquidation') => {
     busy.value = true;
     router.post(
         route(scope === 'inauguration' ? 'games.rps.continue' : 'games.liquidation.rps.continue', { game: props.game.code }),
+        { expected_version: props.game.state_version, idempotency_key: key() },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+
+const continueRoyalDuel = () => {
+    busy.value = true;
+    router.post(
+        route('games.royal-duel.continue', { game: props.game.code }),
         { expected_version: props.game.state_version, idempotency_key: key() },
         { preserveScroll: true, onFinish: () => (busy.value = false) },
     );
@@ -894,17 +911,19 @@ onBeforeUnmount(() => {
                                                             ? 'Cumuler la valeur la plus élevée en 3 tours.'
                                                             : phase_data.mini_game.type.slug === 'rock_paper_scissors'
                                                               ? 'Être le premier joueur à remporter 3 manches.'
-                                                              : phase_data.mini_game.type.slug === 'word_scramble'
-                                                                ? 'Reconstituer 3 mots aux lettres mélangées.'
-                                                                : phase_data.mini_game.type.slug === 'count_words'
-                                                                  ? 'Compter le mot doré dans 3 textes de difficulté croissante.'
-                                                                  : phase_data.mini_game.type.slug === 'mystery_timer'
-                                                                    ? 'Arrêter le temps invisible au plus près de la cible.'
-                                                                    : phase_data.mini_game.type.slug === 'royal_puzzle'
-                                                                      ? 'Reconstituer une photographie réelle découpée en 16 pièces.'
-                                                                      : phase_data.mini_game.type.slug === 'click_royal'
-                                                                        ? 'Réaliser le plus de clics valides pendant le défi.'
-                                                                        : 'Cumuler le plus de bonnes réponses.'
+                                                              : phase_data.mini_game.type.slug === 'royal_duel'
+                                                                ? 'Gagner le plus de points pendant 5 confrontations stratégiques.'
+                                                                : phase_data.mini_game.type.slug === 'word_scramble'
+                                                                  ? 'Reconstituer 3 mots aux lettres mélangées.'
+                                                                  : phase_data.mini_game.type.slug === 'count_words'
+                                                                    ? 'Compter le mot doré dans 3 textes de difficulté croissante.'
+                                                                    : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                                      ? 'Arrêter le temps invisible au plus près de la cible.'
+                                                                      : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                                        ? 'Reconstituer une photographie réelle découpée en 16 pièces.'
+                                                                        : phase_data.mini_game.type.slug === 'click_royal'
+                                                                          ? 'Réaliser le plus de clics valides pendant le défi.'
+                                                                          : 'Cumuler le plus de bonnes réponses.'
                                             }}
                                         </p>
                                     </div>
@@ -918,17 +937,19 @@ onBeforeUnmount(() => {
                                                       ? '60 secondes par manche.'
                                                       : phase_data.mini_game.type.slug === 'rock_paper_scissors'
                                                         ? '10 secondes pour verrouiller chaque choix.'
-                                                        : phase_data.mini_game.type.slug === 'word_scramble'
-                                                          ? '45 secondes par mot.'
-                                                          : phase_data.mini_game.type.slug === 'count_words'
-                                                            ? '45, 60 puis 75 secondes.'
-                                                            : phase_data.mini_game.type.slug === 'mystery_timer'
-                                                              ? '3 secondes de départ, puis aucun temps visible.'
-                                                              : phase_data.mini_game.type.slug === 'royal_puzzle'
-                                                                ? '5 secondes d’observation, 3 secondes de départ, puis 180 secondes.'
-                                                                : phase_data.mini_game.type.slug === 'click_royal'
-                                                                  ? '3 secondes de départ, puis 30 secondes de clics.'
-                                                                  : 'Le chrono démarre au lancement de l’épreuve.'
+                                                        : phase_data.mini_game.type.slug === 'royal_duel'
+                                                          ? '30 secondes pour déposer chaque carte, puis révélation en 3 secondes.'
+                                                          : phase_data.mini_game.type.slug === 'word_scramble'
+                                                            ? '45 secondes par mot.'
+                                                            : phase_data.mini_game.type.slug === 'count_words'
+                                                              ? '45, 60 puis 75 secondes.'
+                                                              : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                                ? '3 secondes de départ, puis aucun temps visible.'
+                                                                : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                                  ? '5 secondes d’observation, 3 secondes de départ, puis 180 secondes.'
+                                                                  : phase_data.mini_game.type.slug === 'click_royal'
+                                                                    ? '3 secondes de départ, puis 30 secondes de clics.'
+                                                                    : 'Le chrono démarre au lancement de l’épreuve.'
                                             }}
                                         </p>
                                     </div>
@@ -948,17 +969,19 @@ onBeforeUnmount(() => {
                                                             ? 'La plus grande valeur totale gagne.'
                                                             : phase_data.mini_game.type.slug === 'rock_paper_scissors'
                                                               ? 'Les égalités sont rejouées et ne donnent aucun point.'
-                                                              : phase_data.mini_game.type.slug === 'word_scramble'
-                                                                ? 'Mots, lettres bien placées, erreurs, puis temps.'
-                                                                : phase_data.mini_game.type.slug === 'count_words'
-                                                                  ? 'Réponses exactes, score, écart cumulé, puis temps.'
-                                                                  : phase_data.mini_game.type.slug === 'mystery_timer'
-                                                                    ? 'Le plus petit écart absolu gagne.'
-                                                                    : phase_data.mini_game.type.slug === 'royal_puzzle'
-                                                                      ? 'Puzzle terminé, pièces placées, temps, puis déplacements.'
-                                                                      : phase_data.mini_game.type.slug === 'click_royal'
-                                                                        ? 'Plus de clics ; égalité départagée par un duel de 10 secondes.'
-                                                                        : "Score, puis rapidité médiane de l'équipe."
+                                                              : phase_data.mini_game.type.slug === 'royal_duel'
+                                                                ? '1 point au vainqueur ; en cas d’égalité, 1 point à chaque joueur.'
+                                                                : phase_data.mini_game.type.slug === 'word_scramble'
+                                                                  ? 'Mots, lettres bien placées, erreurs, puis temps.'
+                                                                  : phase_data.mini_game.type.slug === 'count_words'
+                                                                    ? 'Réponses exactes, score, écart cumulé, puis temps.'
+                                                                    : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                                      ? 'Le plus petit écart absolu gagne.'
+                                                                      : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                                        ? 'Puzzle terminé, pièces placées, temps, puis déplacements.'
+                                                                        : phase_data.mini_game.type.slug === 'click_royal'
+                                                                          ? 'Plus de clics ; égalité départagée par un duel de 10 secondes.'
+                                                                          : "Score, puis rapidité médiane de l'équipe."
                                             }}
                                         </p>
                                     </div>
@@ -997,19 +1020,21 @@ onBeforeUnmount(() => {
                                           ? 'Trois tours pour gagner'
                                           : phase_data.mini_game.type.slug === 'rock_paper_scissors'
                                             ? 'Duel secret · premier à 3'
-                                            : phase_data.mini_game.type.slug === 'word_scramble'
-                                              ? 'Remettez les lettres dans le bon ordre !'
-                                              : phase_data.mini_game.type.slug === 'count_words'
-                                                ? '3 textes · 3 défis · un seul vainqueur !'
-                                                : phase_data.mini_game.type.slug === 'mystery_timer'
-                                                  ? 'Arrêtez le temps au plus près !'
-                                                  : phase_data.mini_game.type.slug === 'royal_puzzle'
-                                                    ? 'Remettez les 16 pièces dans le bon ordre !'
-                                                    : phase_data.mini_game.type.slug === 'click_royal'
-                                                      ? phase_data.mini_game.position === 2
-                                                          ? 'Duel de départage · 10 secondes !'
-                                                          : '30 secondes pour un maximum de clics !'
-                                                      : phase_data.mini_game.question?.prompt
+                                            : phase_data.mini_game.type.slug === 'royal_duel'
+                                              ? 'Duel Royal · 5 confrontations secrètes'
+                                              : phase_data.mini_game.type.slug === 'word_scramble'
+                                                ? 'Remettez les lettres dans le bon ordre !'
+                                                : phase_data.mini_game.type.slug === 'count_words'
+                                                  ? '3 textes · 3 défis · un seul vainqueur !'
+                                                  : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                    ? 'Arrêtez le temps au plus près !'
+                                                    : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                      ? 'Remettez les 16 pièces dans le bon ordre !'
+                                                      : phase_data.mini_game.type.slug === 'click_royal'
+                                                        ? phase_data.mini_game.position === 2
+                                                            ? 'Duel de départage · 10 secondes !'
+                                                            : '30 secondes pour un maximum de clics !'
+                                                        : phase_data.mini_game.question?.prompt
                             }}
                         </h2>
 
@@ -1131,6 +1156,28 @@ onBeforeUnmount(() => {
                             @continue="continueRps('inauguration')"
                         />
 
+                        <RoyalDuelGame
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug === 'royal_duel' &&
+                                phase_data.mini_game.royal_duel
+                            "
+                            v-model="answer"
+                            class="mt-7"
+                            :players="phase_data.mini_game.royal_duel.players"
+                            :scores="phase_data.mini_game.royal_duel.scores"
+                            :inventory="phase_data.mini_game.royal_duel.inventory"
+                            :submitted-participant-ids="phase_data.mini_game.royal_duel.submitted_participant_ids"
+                            :reveal="phase_data.mini_game.royal_duel.reveal"
+                            :viewer-participant-id="viewer.participant_id"
+                            :round="phase_data.mini_game.position"
+                            :all-answered="phase_data.mini_game.all_answered"
+                            :can-continue="viewer.is_staff"
+                            :disabled="busy || viewer.is_staff || phase_data.mini_game.has_answered || questionExpired"
+                            @submit="submitAnswer"
+                            @continue="continueRoyalDuel"
+                        />
+
                         <LettersInFolieGame
                             v-if="
                                 phase_data.mini_game.status === 'active' &&
@@ -1238,6 +1285,7 @@ onBeforeUnmount(() => {
                                     'royal_baccalaureate',
                                     'extreme_wheel',
                                     'rock_paper_scissors',
+                                    'royal_duel',
                                     'word_scramble',
                                     'count_words',
                                     'mystery_timer',
@@ -1287,6 +1335,7 @@ onBeforeUnmount(() => {
                                     'visual_memory',
                                     'royal_pyramid',
                                     'rock_paper_scissors',
+                                    'royal_duel',
                                     'word_scramble',
                                     'count_words',
                                     'mystery_timer',
@@ -1340,7 +1389,9 @@ onBeforeUnmount(() => {
                                 {{
                                     phase_data.mini_game.status === 'briefing'
                                         ? "L'organisateur peut lancer l'épreuve même si tout le monde n'est pas prêt."
-                                        : "La majorité décide pour l'équipe. En cas d'égalité, la réponse du capitaine tranche."
+                                        : phase_data.mini_game.type.slug === 'royal_duel'
+                                          ? 'Les cartes restent secrètes jusqu’au dépôt des deux joueurs.'
+                                          : "La majorité décide pour l'équipe. En cas d'égalité, la réponse du capitaine tranche."
                                 }}
                             </p>
                         </template>
@@ -1375,6 +1426,10 @@ onBeforeUnmount(() => {
                             </span>
                             <span v-else-if="phase_data.mini_game_slug === 'rock_paper_scissors'" class="text-right">
                                 <b class="text-xl text-amber-200">{{ entry.score }} victoire{{ entry.score > 1 ? 's' : '' }}</b>
+                            </span>
+                            <span v-else-if="phase_data.mini_game_slug === 'royal_duel'" class="text-right">
+                                <b class="text-xl text-amber-200">{{ entry.score }} point{{ entry.score > 1 ? 's' : '' }} / 5</b>
+                                <small class="ml-1 text-violet-100/40">5 confrontations</small>
                             </span>
                             <span v-else-if="phase_data.mini_game_slug === 'count_words'" class="text-right">
                                 <b class="text-xl text-amber-200">{{ entry.correct_answers }}/3 exactes · {{ entry.score }} pts</b>

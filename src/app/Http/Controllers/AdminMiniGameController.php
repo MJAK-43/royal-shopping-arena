@@ -56,6 +56,9 @@ class AdminMiniGameController extends Controller
         if ($miniGame->slug === 'rock_paper_scissors') {
             $contents = $contents->shuffle()->take(1)->values();
         }
+        if ($miniGame->slug === 'royal_duel') {
+            $contents = $contents->shuffle()->take(5)->values();
+        }
         if ($miniGame->slug === 'count_words') {
             $contents = $contents->groupBy(fn ($content) => (int) ($content->metadata['round'] ?? 0))
                 ->sortKeys()->map(fn ($round) => $round->random())->values();

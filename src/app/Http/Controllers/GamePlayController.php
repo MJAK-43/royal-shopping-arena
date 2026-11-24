@@ -151,6 +151,38 @@ class GamePlayController extends Controller
                         'choice' => (string) data_get($answer->answer, 'value', ''),
                     ])
                 : collect();
+            $royalDuelPlayers = $miniGame->type->slug === 'royal_duel'
+                ? $game->participants()->whereIn('team_id', $miniGame->scores()->pluck('team_id'))
+                    ->orderBy('id')->get(['id', 'nickname', 'avatar', 'team_id'])
+                : collect();
+            $royalDuelAnswers = $miniGame->type->slug === 'royal_duel' && $usage
+                ? Answer::query()
+                    ->where('mini_game_session_id', $miniGame->id)
+                    ->where('mini_game_content_id', $usage->mini_game_content_id)
+                    ->with('participant:id,nickname,avatar,team_id')
+                    ->get()
+                : collect();
+            $royalDuelReveal = $answerCount >= 2
+                ? $royalDuelAnswers->map(fn (Answer $answer) => [
+                    'participant' => $answer->participant,
+                    'choice' => (string) data_get($answer->answer, 'value', ''),
+                ])->values()
+                : collect();
+            $royalDuelInventory = $miniGame->type->slug === 'royal_duel'
+                ? $royalDuelPlayers->mapWithKeys(function ($duelist) use ($miniGame) {
+                    $used = Answer::query()
+                        ->where('mini_game_session_id', $miniGame->id)
+                        ->where('participant_id', $duelist->id)
+                        ->get(['answer'])
+                        ->countBy(fn (Answer $answer) => (string) data_get($answer->answer, 'value', ''));
+
+                    return [$duelist->id => [
+                        'Roi' => max(0, 1 - (int) ($used['Roi'] ?? 0)),
+                        'Citoyen' => max(0, 3 - (int) ($used['Citoyen'] ?? 0)),
+                        'Esclave' => max(0, 1 - (int) ($used['Esclave'] ?? 0)),
+                    ]];
+                })
+                : collect();
             $countWordsReveal = collect();
             $countWordsCorrect = null;
             if ($miniGame->type->slug === 'count_words' && $answerCount >= $participantCount && $usage) {
@@ -247,6 +279,13 @@ class GamePlayController extends Controller
                         'players' => $rpsPlayers,
                         'scores' => $miniGame->scores()->pluck('score', 'team_id'),
                         'reveal' => $rpsReveal,
+                    ] : null,
+                    'royal_duel' => $miniGame->type->slug === 'royal_duel' ? [
+                        'players' => $royalDuelPlayers,
+                        'scores' => $miniGame->scores()->pluck('score', 'team_id'),
+                        'submitted_participant_ids' => $royalDuelAnswers->pluck('participant_id'),
+                        'reveal' => $royalDuelReveal,
+                        'inventory' => $royalDuelInventory,
                     ] : null,
                     'count_words' => $miniGame->type->slug === 'count_words' ? [
                         'correct_count' => $countWordsCorrect,

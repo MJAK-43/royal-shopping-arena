@@ -168,8 +168,13 @@ class GameActionController extends Controller
             $request->validated('idempotency_key'),
         );
 
-        $deferReveal = MiniGameSession::query()->whereKey($result['answer']->mini_game_session_id)
-            ->whereHas('type', fn ($query) => $query->whereIn('slug', ['royal_pyramid', 'rock_paper_scissors', 'count_words']))->exists();
+        $miniGameSlug = MiniGameSession::query()->whereKey($result['answer']->mini_game_session_id)->firstOrFail()->type()->value('slug');
+        $deferReveal = in_array($miniGameSlug, ['royal_pyramid', 'rock_paper_scissors', 'royal_duel', 'count_words'], true);
+        if ($result['all_answered'] && $miniGameSlug === 'royal_duel') {
+            $revealDeadline = now()->addSeconds(6);
+            $game->update(['phase_deadline_at' => $revealDeadline]);
+            $game->phases()->whereNull('completed_at')->latest('id')->first()?->update(['deadline_at' => $revealDeadline]);
+        }
         if ($result['all_answered'] && ! $deferReveal) {
             $advance->handle(
                 $game->fresh(),

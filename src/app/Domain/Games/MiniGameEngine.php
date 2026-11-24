@@ -43,13 +43,14 @@ final class MiniGameEngine
             ->where('active', true)
             ->whereNotIn('id', GameContentUsage::query()->where('game_session_id', $game->id)->select('mini_game_content_id'))
             ->count();
-        if ($auction->miniGameType->slug === 'rock_paper_scissors' && $game->participants()->count() !== 2) {
-            throw ValidationException::withMessages(['mini_game' => 'Pierre, Feuille, Ciseaux nécessite exactement deux joueurs.']);
+        if (in_array($auction->miniGameType->slug, ['rock_paper_scissors', 'royal_duel'], true) && $game->participants()->count() !== 2) {
+            throw ValidationException::withMessages(['mini_game' => 'Ce duel nécessite exactement deux joueurs.']);
         }
         $questionCount = match ($auction->miniGameType->slug) {
             'visual_memory', 'extreme_wheel', 'mystery_timer', 'royal_puzzle', 'click_royal' => 1,
             'logic', 'royal_pyramid', 'royal_baccalaureate', 'word_scramble', 'count_words' => 3,
             'rock_paper_scissors' => 5,
+            'royal_duel' => 5,
             default => $round->number === 1 ? 10 : min(3, $availableCount),
         };
         if ($availableCount < $questionCount || $questionCount === 0) {
@@ -112,6 +113,9 @@ final class MiniGameEngine
 
         if ($typeSlug === 'rock_paper_scissors') {
             return $this->resolveRockPaperScissors($game, $session, $usage);
+        }
+        if ($typeSlug === 'royal_duel') {
+            return $this->resolveRoyalDuel($game, $session, $usage);
         }
 
         foreach ($session->scores()->with('team')->lockForUpdate()->get() as $score) {
@@ -443,6 +447,7 @@ final class MiniGameEngine
             'royal_baccalaureate' => now()->addSeconds(60),
             'extreme_wheel' => now()->addSeconds(180),
             'rock_paper_scissors' => now()->addSeconds(10),
+            'royal_duel' => now()->addSeconds(30),
             'word_scramble' => now()->addSeconds(45),
             'count_words' => now()->addSeconds((int) data_get($content->metadata, 'seconds', 45)),
             'mystery_timer' => now()->addMilliseconds((int) data_get($content->metadata, 'target_ms', 30000) + 33000),
@@ -606,6 +611,66 @@ final class MiniGameEngine
         return ['complete' => $complete, 'position' => $usage->position];
     }
 
+    /** @return array{complete: bool, position: int} */
+    private function resolveRoyalDuel(GameSession $game, MiniGameSession $session, GameContentUsage $usage): array
+    {
+        $answers = Answer::query()
+            ->where('mini_game_session_id', $session->id)
+            ->where('mini_game_content_id', $usage->mini_game_content_id)
+            ->orderBy('id')
+            ->get();
+        $first = $answers->get(0);
+        $second = $answers->get(1);
+        $firstCard = $first ? $this->canonical($first->answer) : null;
+        $secondCard = $second ? $this->canonical($second->answer) : null;
+        $winner = $this->royalDuelWinner($firstCard, $secondCard);
+
+        foreach ($answers as $answer) {
+            $session->scores()->where('team_id', $answer->team_id)->increment(
+                'response_time_ms',
+                max(0, (int) $usage->presented_at->diffInMilliseconds($answer->submitted_at)),
+            );
+        }
+
+        if ($winner === 1 && $first) {
+            $session->scores()->where('team_id', $first->team_id)->increment('score');
+            $session->scores()->where('team_id', $first->team_id)->increment('correct_answers');
+        } elseif ($winner === 2 && $second) {
+            $session->scores()->where('team_id', $second->team_id)->increment('score');
+            $session->scores()->where('team_id', $second->team_id)->increment('correct_answers');
+        } elseif ($first && $second) {
+            $session->scores()->whereIn('team_id', [$first->team_id, $second->team_id])->increment('score');
+            $session->scores()->whereIn('team_id', [$first->team_id, $second->team_id])->increment('correct_answers');
+        }
+
+        $usage->update(['resolved_at' => now()]);
+        $complete = $usage->position >= 5;
+        if ($complete) {
+            $winnerScore = $session->scores()->with('team')->orderByDesc('score')->orderBy('response_time_ms')->firstOrFail();
+            $session->update(['status' => MiniGameStatus::Completed, 'completed_at' => now()]);
+            $award = $session->gameRound->number === 1 ? 1000 : 300;
+            $this->points->handle(
+                $winnerScore->team,
+                $award,
+                'royal_duel_victory',
+                "royal-duel-victory:{$session->id}",
+                'mini_game_session',
+                $session->id,
+            );
+        } else {
+            $this->presentNext($game, $session->fresh());
+        }
+
+        $this->events->record($game, 'mini_game.royal_duel_round_resolved', [
+            'mini_game_session_id' => $session->id,
+            'position' => $usage->position,
+            'winner' => $winner,
+            'complete' => $complete,
+        ]);
+
+        return ['complete' => $complete, 'position' => $usage->position];
+    }
+
     /** @return array{found: int, placed: int, errors: int, elapsed: int} */
     private function parseWordPerformance(string $value): array
     {
@@ -650,6 +715,26 @@ final class MiniGameEngine
             return 0;
         }
         $wins = ['value:pierre' => 'value:ciseaux', 'value:feuille' => 'value:pierre', 'value:ciseaux' => 'value:feuille'];
+
+        return ($wins[$first] ?? null) === $second ? 1 : 2;
+    }
+
+    private function royalDuelWinner(?string $first, ?string $second): int
+    {
+        if (! $first && ! $second) {
+            return 0;
+        }
+        if (! $first) {
+            return 2;
+        }
+        if (! $second) {
+            return 1;
+        }
+        if ($first === $second) {
+            return 0;
+        }
+
+        $wins = ['value:roi' => 'value:citoyen', 'value:citoyen' => 'value:esclave', 'value:esclave' => 'value:roi'];
 
         return ($wins[$first] ?? null) === $second ? 1 : 2;
     }

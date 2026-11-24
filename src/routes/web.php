@@ -12,6 +12,7 @@ use App\Http\Controllers\LobbyController;
 use App\Http\Controllers\MemoryGameController;
 use App\Http\Controllers\ParticipantPresenceController;
 use App\Http\Controllers\PyramidGameController;
+use App\Http\Controllers\RoyalDuelController;
 use App\Http\Controllers\RpsGameController;
 use App\Http\Controllers\SkillChallengeController;
 use App\Http\Controllers\TimedObservationController;
@@ -47,6 +48,7 @@ Route::post('games/{game}/memory/flip', [MemoryGameController::class, 'flip'])->
 Route::post('games/{game}/pyramid/continue', [PyramidGameController::class, 'continue'])->middleware('throttle:30,1')->name('games.pyramid.continue');
 Route::post('games/{game}/letters/attempt', [WordGameController::class, 'attempt'])->middleware('throttle:60,1')->name('games.letters.attempt');
 Route::post('games/{game}/rps/continue', [RpsGameController::class, 'continueInauguration'])->middleware('throttle:30,1')->name('games.rps.continue');
+Route::post('games/{game}/royal-duel/continue', [RoyalDuelController::class, 'continue'])->middleware('throttle:30,1')->name('games.royal-duel.continue');
 Route::post('games/{game}/liquidation/rps/continue', [RpsGameController::class, 'continueLiquidation'])->middleware('throttle:30,1')->name('games.liquidation.rps.continue');
 Route::post('games/{game}/count-words/continue', [TimedObservationController::class, 'continueCountWords'])->middleware('throttle:30,1')->name('games.count-words.continue');
 Route::post('games/{game}/mystery-timer/stop', [TimedObservationController::class, 'stopTimer'])->middleware('throttle:30,1')->name('games.mystery-timer.stop');

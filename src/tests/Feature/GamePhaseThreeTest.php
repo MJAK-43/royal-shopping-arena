@@ -102,8 +102,8 @@ class GamePhaseThreeTest extends TestCase
 
     public function test_catalog_contains_diverse_types_and_a_testable_content_bank(): void
     {
-        $this->assertDatabaseCount('mini_game_types', 31);
-        $this->assertDatabaseCount('mini_game_contents', 312);
+        $this->assertDatabaseCount('mini_game_types', 32);
+        $this->assertDatabaseCount('mini_game_contents', 322);
         $this->assertDatabaseCount('auction_advantages', 6);
         $this->assertSame(2, AuctionAdvantage::query()->where('active', true)->count());
     }
@@ -131,7 +131,7 @@ class GamePhaseThreeTest extends TestCase
         $this->assertSame(match ($miniGame->type->slug) {
             'visual_memory', 'extreme_wheel', 'mystery_timer', 'royal_puzzle', 'click_royal' => 1,
             'logic', 'royal_pyramid', 'royal_baccalaureate', 'word_scramble', 'count_words' => 3,
-            'rock_paper_scissors' => 5,
+            'rock_paper_scissors', 'royal_duel' => 5,
             default => 10,
         }, $miniGame->question_count);
         $this->assertSame(0, $miniGame->current_position);
@@ -144,6 +144,7 @@ class GamePhaseThreeTest extends TestCase
             'royal_pyramid', 'extreme_wheel' => 180,
             'royal_baccalaureate' => 60,
             'rock_paper_scissors' => 10,
+            'royal_duel' => 30,
             'word_scramble' => 45,
             'count_words' => (int) data_get($miniGame->usages()->with('content')->firstOrFail()->content->metadata, 'seconds', 45),
             'mystery_timer' => (int) ceil(data_get($miniGame->usages()->with('content')->firstOrFail()->content->metadata, 'target_ms', 30000) / 1000) + 33,
@@ -516,6 +517,68 @@ class GamePhaseThreeTest extends TestCase
         $this->assertSame(6, $session->fresh()->question_count);
         $this->assertSame([3, 0], $session->scores()->orderBy('team_id')->pluck('score')->all());
         $this->assertSame([1000, 0], $game->teams()->whereHas('participants')->orderBy('id')->pluck('points')->all());
+        $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
+    }
+
+    public function test_royal_duel_keeps_cards_secret_consumes_the_deck_and_scores_five_confrontations(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame();
+        $this->start($game, $organizer);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        AuctionResult::query()->firstOrFail()->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'royal_duel')->value('id'),
+        ]);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        $game = $this->launchMiniGame($game, $organizer, 'launch-royal-duel');
+        $session = MiniGameSession::query()->firstOrFail();
+        $this->assertTrue($game->phase_deadline_at->between(now()->addSeconds(28), now()->addSeconds(31)));
+
+        $decks = [
+            ['Roi', 'Citoyen', 'Citoyen', 'Citoyen', 'Esclave'],
+            ['Esclave', 'Roi', 'Citoyen', 'Citoyen', 'Citoyen'],
+        ];
+
+        for ($round = 0; $round < 5; $round++) {
+            $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.answer', $game), [
+                'answer' => $decks[0][$round],
+                'idempotency_key' => "royal-duel-{$round}-0",
+            ])->assertRedirect()->assertSessionHasNoErrors();
+
+            if ($round === 0) {
+                $this->actingAs($organizer)->get(route('games.play', $game))->assertOk()->assertInertia(fn (Assert $page) => $page
+                    ->where('phase_data.mini_game.all_answered', false)
+                    ->has('phase_data.mini_game.royal_duel.submitted_participant_ids', 1)
+                    ->has('phase_data.mini_game.royal_duel.reveal', 0)
+                    ->where("phase_data.mini_game.royal_duel.inventory.{$participants[0]['model']->id}.Roi", 0));
+            }
+
+            $this->withCookie('rsa_reconnect', $participants[1]['token'])->post(route('games.answer', $game), [
+                'answer' => $decks[1][$round],
+                'idempotency_key' => "royal-duel-{$round}-1",
+            ])->assertRedirect()->assertSessionHasNoErrors();
+
+            $this->actingAs($organizer)->get(route('games.play', $game))->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->where('phase_data.mini_game.all_answered', true)
+                ->has('phase_data.mini_game.royal_duel.reveal', 2));
+
+            $game->refresh();
+            $this->actingAs($organizer)->post(route('games.royal-duel.continue', $game), [
+                'expected_version' => $game->state_version,
+                'idempotency_key' => "royal-duel-continue-{$round}",
+            ])->assertRedirect()->assertSessionHasNoErrors();
+
+            if ($round === 0) {
+                $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.answer', $game), [
+                    'answer' => 'Roi',
+                    'idempotency_key' => 'royal-duel-reuse-king',
+                ])->assertRedirect()->assertSessionHasErrors('answer');
+            }
+        }
+
+        $this->assertSame(5, $session->fresh()->question_count);
+        $this->assertSame([2, 5], $session->scores()->orderBy('team_id')->pluck('score')->all());
+        $this->assertSame([0, 1000], $game->teams()->whereHas('participants')->orderBy('id')->pluck('points')->all());
+        $this->assertDatabaseCount('answers', 10);
         $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
     }
 
@@ -914,20 +977,18 @@ class GamePhaseThreeTest extends TestCase
                 $captain = $game->participants()->where('team_id', $match->first_team_id)->firstOrFail();
                 $target = $game->teams()->where('status', TeamStatus::Active->value)->where('is_immune', false)->whereKeyNot($match->first_team_id)->firstOrFail();
                 app(LiquidationSelectionEngine::class)->selectOpponent($game, $captain, $target->id, 'phase-three-opponent');
-                $game->refresh();
-            }
-            if ($game->current_phase === GamePhaseType::Liquidation) {
-                $game->liquidationMatches()->whereNull('mini_game_type_id')->update([
-                    'mini_game_type_id' => MiniGameType::query()->where('slug', 'general_knowledge')->value('id'),
+                $match->update([
+                    'mini_game_type_id' => MiniGameType::query()->where('slug', 'sequence')->value('id'),
                 ]);
+                $game->refresh();
             }
             $this->post(route('games.advance', $game), [
                 'expected_version' => $game->state_version,
                 'idempotency_key' => "finish-round-{$index}",
-            ])->assertRedirect();
+            ])->assertRedirect()->assertSessionHasNoErrors();
         }
         $game->refresh();
-        $this->assertSame(2, $game->current_round);
+        $this->assertSame(2, $game->current_round, 'La partie est restée en phase '.$game->current_phase->value);
         $this->post(route('games.advance', $game), [
             'expected_version' => $game->state_version,
             'idempotency_key' => 'resolve-round-two-auction',
