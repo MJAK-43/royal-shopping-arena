@@ -21,6 +21,7 @@ import QRCode from 'qrcode';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { echo } from '@/lib/echo';
 import PlayerAvatar from '@/components/PlayerAvatar.vue';
+import TeamAvatar from '@/components/TeamAvatar.vue';
 
 type Participant = {
     id: number;
@@ -52,6 +53,7 @@ const props = defineProps<{
 }>();
 
 // Organiser settings that stay editable until the game starts.
+const teamLeader = (team: Team) => team.participants.find((participant) => participant.is_captain) ?? team.participants[0] ?? null;
 const editingTeamId = ref<number | null>(null);
 const teamName = ref('');
 const settingsError = ref('');
@@ -484,11 +486,7 @@ onBeforeUnmount(() => {
                         >
                             <header class="mb-4 flex items-center justify-between">
                                 <div class="flex items-center gap-3">
-                                    <span
-                                        class="grid h-11 w-11 place-items-center rounded-2xl text-xl"
-                                        :style="{ backgroundColor: `${team.color}2a`, color: team.color }"
-                                        >♛</span
-                                    >
+                                    <TeamAvatar :avatar="teamLeader(team)?.avatar" :color="team.color" size="sm" />
                                     <div>
                                         <form v-if="editingTeamId === team.id" class="flex items-center gap-2" @submit.prevent="saveTeamName(team)">
                                             <input

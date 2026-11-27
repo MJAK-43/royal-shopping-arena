@@ -280,6 +280,10 @@ class GamePhaseFourTest extends TestCase
                     'idempotency_key' => "liquidation-rps-{$round}-{$index}",
                 ])->assertRedirect()->assertSessionHasNoErrors();
             }
+            // Both symbols are revealed on the game page before the duel continues.
+            $this->withCookie('rsa_reconnect', $players[1]['token'])->get(route('games.play', $game))->assertOk()
+                ->assertInertia(fn ($page) => $page->has('phase_data.liquidation.rps_reveal', 2)
+                    ->where('game.teams.0.avatar', fn ($avatar) => $avatar !== null));
             $game->refresh();
             $this->withCookie('rsa_reconnect', $players[1]['token'])->post(route('games.liquidation.rps.continue', $game), [
                 'expected_version' => $game->state_version,

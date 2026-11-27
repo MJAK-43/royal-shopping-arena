@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
-const props = withDefaults(defineProps<{ avatar?: string | null; size?: 'sm' | 'md' | 'lg'; selected?: boolean }>(), {
+const props = withDefaults(defineProps<{ avatar?: string | null; size?: 'xs' | 'sm' | 'md' | 'lg'; selected?: boolean }>(), {
     avatar: 'crown-fox',
     size: 'md',
     selected: false,
@@ -22,7 +22,7 @@ const avatars: Record<string, { emoji: string; gradient: string; label: string }
     robot: { emoji: '🤖', gradient: 'from-cyan-300 to-slate-700', label: 'Joueur ordinateur' },
 };
 const current = computed(() => avatars[props.avatar ?? ''] ?? avatars['crown-fox']);
-const sizes = { sm: 'h-10 w-10 text-xl', md: 'h-14 w-14 text-3xl', lg: 'h-20 w-20 text-5xl' };
+const sizes = { xs: 'h-7 w-7 text-base', sm: 'h-10 w-10 text-xl', md: 'h-14 w-14 text-3xl', lg: 'h-20 w-20 text-5xl' };
 </script>
 
 <template>
@@ -34,6 +34,6 @@ const sizes = { sm: 'h-10 w-10 text-xl', md: 'h-14 w-14 text-3xl', lg: 'h-20 w-2
         :aria-label="current.label"
     >
         <span class="drop-shadow-md">{{ current.emoji }}</span
-        ><span class="absolute -right-1 -top-1 text-sm">♛</span>
+        ><span v-if="size !== 'xs'" class="absolute -right-1 -top-1 text-sm">♛</span>
     </span>
 </template>

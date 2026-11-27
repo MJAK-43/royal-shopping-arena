@@ -44,12 +44,14 @@ import MysteryImagesGame, { type MysteryImagesMetadata, type MysteryImagesState 
 import RoyalReflexGame, { type RoyalReflexState } from '@/components/RoyalReflexGame.vue';
 import RoyalSequenceGame, { type RoyalSequenceState, type SequenceConfig } from '@/components/RoyalSequenceGame.vue';
 import RoyalMinefieldGame, { type RoyalMinefieldState } from '@/components/RoyalMinefieldGame.vue';
+import TeamAvatar from '@/components/TeamAvatar.vue';
 
 type Team = {
     id: number;
     name: string;
     display_name?: string;
     color: string;
+    avatar?: string | null;
     points: number | null;
     status?: string;
     is_immune?: boolean;
@@ -357,6 +359,8 @@ const colorDurationSeconds = ref(props.phase_data.mini_game?.color_war?.duration
 const reflexConfig = ref({
     ...(props.phase_data.mini_game?.royal_reflex?.config ?? { rounds: 5, first_points: 100, second_points: 50, false_start_penalty: 100 }),
 });
+const teamAvatar = (team: { id: number } | null | undefined) =>
+    team ? (props.game.teams.find((candidate) => candidate.id === team.id)?.avatar ?? null) : null;
 const currentTeam = computed(() => props.game.teams.find((team) => team.id === props.viewer.team_id));
 const teamLabel = (team: { id: number; name: string; display_name?: string } | null | undefined) =>
     team ? (props.game.teams.find((candidate) => candidate.id === team.id)?.display_name ?? team.display_name ?? team.name) : '—';
@@ -892,10 +896,13 @@ onBeforeUnmount(() => {
                         <p class="text-xs font-black uppercase tracking-[0.24em] text-amber-300">{{ game.name }} · {{ game.code }}</p>
                         <h1 class="royal-title mt-2 text-4xl font-black sm:text-6xl">{{ game.current_phase?.label ?? 'Partie terminée' }}</h1>
                     </div>
-                    <div v-if="currentTeam" class="rounded-2xl border border-white/10 bg-black/15 px-4 py-3 text-right">
-                        <p class="text-lg font-black" :style="{ color: currentTeam.color }">{{ viewer.nickname ?? teamLabel(currentTeam) }}</p>
-                        <p class="text-xs text-violet-100/45">{{ currentTeam.name }}</p>
-                        <p class="text-2xl font-black">{{ currentTeam.points ?? '—' }} <span class="text-xs text-violet-100/50">pts</span></p>
+                    <div v-if="currentTeam" class="flex items-center gap-4 rounded-2xl border border-white/10 bg-black/15 px-4 py-3 text-right">
+                        <TeamAvatar :avatar="currentTeam.avatar" :color="currentTeam.color" size="md" />
+                        <div>
+                            <p class="text-lg font-black" :style="{ color: currentTeam.color }">{{ viewer.nickname ?? teamLabel(currentTeam) }}</p>
+                            <p class="text-xs text-violet-100/45">{{ currentTeam.name }}</p>
+                            <p class="text-2xl font-black">{{ currentTeam.points ?? '—' }} <span class="text-xs text-violet-100/50">pts</span></p>
+                        </div>
                     </div>
                 </div>
             </section>
@@ -986,6 +993,7 @@ onBeforeUnmount(() => {
                     </div>
                     <Crown class="royal-crown mx-auto h-20 w-20 text-amber-300" />
                     <p class="mt-5 text-sm font-black uppercase tracking-[0.25em] text-amber-200">Victoire royale</p>
+                    <TeamAvatar class="mx-auto mt-5" :avatar="teamAvatar(game.winner)" :color="game.winner?.color" size="lg" />
                     <h2 class="royal-title mt-3 text-5xl font-black sm:text-7xl">{{ teamLabel(game.winner) }}</h2>
                     <p class="mx-auto mt-4 max-w-xl text-violet-100/60">
                         {{ game.winner?.stores_count }} boutiques · {{ game.winner?.points }} points · {{ finale?.rounds }} manches
@@ -996,9 +1004,9 @@ onBeforeUnmount(() => {
                             <div class="mt-4 space-y-2">
                                 <div v-for="team in finale.ranking" :key="team.id" class="flex items-center gap-3 rounded-xl bg-white/5 p-3">
                                     <b class="w-6 text-center text-amber-200">{{ team.position }}</b
-                                    ><span class="h-2.5 w-2.5 rounded-full" :style="{ backgroundColor: team.color }" /><strong
-                                        class="flex-1 truncate"
-                                        >{{ teamLabel(team) }}</strong
+                                    ><TeamAvatar :avatar="teamAvatar(team)" :color="team.color" /><strong class="flex-1 truncate">{{
+                                        teamLabel(team)
+                                    }}</strong
                                     ><span class="text-sm text-violet-100/55">{{ team.stores_count }} boutiques · {{ team.points }} pts</span>
                                 </div>
                             </div>
@@ -1082,6 +1090,12 @@ onBeforeUnmount(() => {
                     <Sparkles class="mx-auto h-12 w-12 text-amber-300" />
                     <template v-if="phase_data.auction_result?.winner">
                         <p class="mt-5 text-sm font-black uppercase tracking-[0.2em] text-amber-300">Enchère remportée par</p>
+                        <TeamAvatar
+                            class="mx-auto mt-5"
+                            :avatar="teamAvatar(phase_data.auction_result.winner)"
+                            :color="phase_data.auction_result.winner.color"
+                            size="lg"
+                        />
                         <h2 class="mt-2 text-4xl font-black" :style="{ color: phase_data.auction_result.winner.color }">
                             {{ teamLabel(phase_data.auction_result.winner) }}
                         </h2>
@@ -2177,7 +2191,7 @@ onBeforeUnmount(() => {
                             class="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 p-4"
                         >
                             <span class="grid h-10 w-10 place-items-center rounded-full bg-black/20 text-lg font-black">{{ index + 1 }}</span>
-                            <span class="h-3 w-3 rounded-full" :style="{ backgroundColor: entry.team.color }" />
+                            <TeamAvatar :avatar="teamAvatar(entry.team)" :color="entry.team.color" size="sm" />
                             <strong class="flex-1">{{ teamLabel(entry.team) }}</strong>
                             <span v-if="phase_data.mini_game_slug === 'visual_memory'" class="text-right">
                                 <b class="text-xl text-amber-200">{{ entry.correct_answers }}/8</b>
@@ -2281,6 +2295,12 @@ onBeforeUnmount(() => {
                     <Sparkles class="mx-auto h-12 w-12 text-amber-300" />
                     <template v-if="phase_data.revenge">
                         <p class="mt-4 text-sm font-black uppercase tracking-[0.22em] text-rose-200">Revanche du Dernier</p>
+                        <TeamAvatar
+                            class="mx-auto mt-5"
+                            :avatar="teamAvatar(phase_data.revenge.recipient)"
+                            :color="phase_data.revenge.recipient?.color"
+                            size="lg"
+                        />
                         <h2 class="mt-3 text-3xl font-black">{{ teamLabel(phase_data.revenge.recipient) }} reçoit une carte gratuite</h2>
                         <p class="mt-3 text-violet-100/60">{{ phase_data.revenge.reward_payload.card_name ?? 'Le stock disponible est épuisé.' }}</p>
                     </template>
@@ -2310,7 +2330,9 @@ onBeforeUnmount(() => {
                                 :class="surpriseTargetId === team.id ? 'border-amber-300 bg-amber-300/10' : 'border-white/10 bg-white/5'"
                                 @click="surpriseTargetId = team.id"
                             >
-                                <span class="mr-2 inline-block h-3 w-3 rounded-full" :style="{ backgroundColor: team.color }" />{{ teamLabel(team) }}
+                                <span class="flex items-center gap-3"
+                                    ><TeamAvatar :avatar="teamAvatar(team)" :color="team.color" />{{ teamLabel(team) }}</span
+                                >
                             </button>
                             <button
                                 class="royal-button royal-button--gold sm:col-span-2"
@@ -2327,6 +2349,12 @@ onBeforeUnmount(() => {
                     </template>
                     <template v-else-if="phase_data.surprise.status === 'ready_to_open'">
                         <p class="mt-4 text-sm font-black uppercase tracking-[0.22em] text-amber-200">Le vote a parlé</p>
+                        <TeamAvatar
+                            class="mx-auto mt-5"
+                            :avatar="teamAvatar(phase_data.surprise.recipient)"
+                            :color="phase_data.surprise.recipient?.color"
+                            size="lg"
+                        />
                         <h2 class="mt-3 text-3xl font-black">{{ teamLabel(phase_data.surprise.recipient) }} reçoit le cadeau</h2>
                         <button
                             v-if="phase_data.surprise.can_open"
@@ -2340,6 +2368,12 @@ onBeforeUnmount(() => {
                     </template>
                     <template v-else>
                         <p class="mt-4 text-sm font-black uppercase tracking-[0.22em] text-amber-200">Destin révélé</p>
+                        <TeamAvatar
+                            class="mx-auto mt-5"
+                            :avatar="teamAvatar(phase_data.surprise.recipient)"
+                            :color="phase_data.surprise.recipient?.color"
+                            size="lg"
+                        />
                         <h2 class="mt-3 text-3xl font-black">{{ teamLabel(phase_data.surprise.recipient) }}</h2>
                         <p class="mt-4 text-xl font-bold">{{ rewardLabel(phase_data.surprise.reward_type, phase_data.surprise.reward_payload) }}</p>
                     </template>
@@ -2441,7 +2475,7 @@ onBeforeUnmount(() => {
                                         </label>
                                     </template>
                                     <div v-else-if="allocation.recipient" class="flex items-center gap-2 font-bold">
-                                        <span class="h-3 w-3 rounded-full" :style="{ backgroundColor: allocation.recipient.color }" />
+                                        <TeamAvatar :avatar="teamAvatar(allocation.recipient)" :color="allocation.recipient.color" />
                                         {{ teamLabel(allocation.recipient) }}
                                         <Shield
                                             v-if="phase_data.distribution.immune_store_id === allocation.store_id"
@@ -2510,7 +2544,7 @@ onBeforeUnmount(() => {
                             :disabled="!phase_data.liquidation.can_choose"
                             @click="selectedTeamId = team.id"
                         >
-                            <span class="mb-3 block h-3 w-3 rounded-full" :style="{ backgroundColor: team.color }" />
+                            <TeamAvatar class="mb-3" :avatar="teamAvatar(team)" :color="team.color" size="sm" />
                             <strong>{{ teamLabel(team) }}</strong>
                             <small class="mt-1 block text-violet-100/45">{{ team.stores_count ?? 0 }} boutique(s)</small>
                         </button>
@@ -2532,13 +2566,19 @@ onBeforeUnmount(() => {
                     <article class="royal-glass p-6 sm:p-8">
                         <div class="flex flex-wrap items-center justify-between gap-4">
                             <div class="flex items-center gap-3 text-lg font-black">
-                                <span :style="{ color: phase_data.liquidation.first_team?.color }">{{
-                                    teamLabel(phase_data.liquidation.first_team)
-                                }}</span>
+                                <span class="flex items-center gap-2" :style="{ color: phase_data.liquidation.first_team?.color }"
+                                    ><TeamAvatar
+                                        :avatar="teamAvatar(phase_data.liquidation.first_team)"
+                                        :color="phase_data.liquidation.first_team?.color"
+                                    />{{ teamLabel(phase_data.liquidation.first_team) }}</span
+                                >
                                 <span class="text-rose-300">VS</span>
-                                <span :style="{ color: phase_data.liquidation.second_team?.color }">{{
-                                    teamLabel(phase_data.liquidation.second_team)
-                                }}</span>
+                                <span class="flex items-center gap-2" :style="{ color: phase_data.liquidation.second_team?.color }"
+                                    ><TeamAvatar
+                                        :avatar="teamAvatar(phase_data.liquidation.second_team)"
+                                        :color="phase_data.liquidation.second_team?.color"
+                                    />{{ teamLabel(phase_data.liquidation.second_team) }}</span
+                                >
                             </div>
                             <span class="rounded-full bg-white/5 px-3 py-2 font-bold"
                                 >{{ phase_data.liquidation.position }}/{{ phase_data.liquidation.question_count }}</span

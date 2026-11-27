@@ -15,6 +15,7 @@ use App\Models\AuctionResult;
 use App\Models\CardActivation;
 use App\Models\CardInstance;
 use App\Models\GameSession;
+use App\Models\LiquidationAnswer;
 use App\Models\LiquidationMatch;
 use App\Models\MemoryGameAttempt;
 use App\Models\MiniGameSession;
@@ -47,12 +48,16 @@ class GamePlayController extends Controller
 
         $participant?->update(['last_seen_at' => now()]);
         $game->load('settings');
-        $teamPlayerNames = $game->participants()
+        $teamLeaders = $game->participants()
             ->orderByDesc('is_captain')
             ->orderBy('id')
-            ->get(['team_id', 'nickname'])
+            ->get(['team_id', 'nickname', 'avatar'])
             ->groupBy('team_id')
-            ->map(fn ($participants) => $participants->first()->nickname)
+            ->map(fn ($participants) => $participants->first());
+        // A team's avatar is its captain's avatar (or its first player's).
+        $teamAvatars = $teamLeaders->map(fn ($leader) => $leader->avatar)->all();
+        $teamPlayerNames = $teamLeaders
+            ->map(fn ($leader) => $leader->nickname)
             // A team renamed by the organiser keeps its own name instead of its captain's nickname.
             ->except($game->teams()->where('name_customized', true)->pluck('id')->all())
             ->all();
@@ -536,7 +541,7 @@ class GamePlayController extends Controller
                     : collect();
                 $rpsReveal = $isRpsDuel && $liquidationAnswerCount >= 2 && $question
                     ? $question->answers()->with('participant:id,nickname,avatar,team_id')->get()
-                        ->map(fn (Answer $answer) => [
+                        ->map(fn (LiquidationAnswer $answer) => [
                             'participant' => $answer->participant,
                             'choice' => (string) data_get($answer->answer, 'value', ''),
                         ])
@@ -696,6 +701,7 @@ class GamePlayController extends Controller
                     'name' => $team->name,
                     'display_name' => $teamPlayerNames[$team->id] ?? $team->name,
                     'color' => $team->color,
+                    'avatar' => $teamAvatars[$team->id] ?? null,
                     'points' => $game->status === GameStatus::Completed || $isStaff || $participant?->team_id === $team->id ? $team->points : null,
                     'status' => $team->status->value,
                     'is_immune' => $team->is_immune,
