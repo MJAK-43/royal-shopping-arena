@@ -30,6 +30,8 @@ final class MiniGameSelector
             ->when($globalLastTypeId && $globalLastTypeId !== $lastTypeId, fn ($query) => $query->whereKeyNot($globalLastTypeId))
             ->when($participantCount !== 2, fn ($query) => $query->whereNotIn('slug', ['rock_paper_scissors', 'royal_duel', 'royal_coin_flip']))
             ->when(! in_array($representedTeamCount, [2, 4], true), fn ($query) => $query->where('slug', '!=', 'color_war'))
+            // Champ Miné Royal is only drawn for 2 to 7 represented teams.
+            ->when(! RoyalMinefield::supports($representedTeamCount), fn ($query) => $query->where('slug', '!=', 'royal_minefield'))
             ->whereHas(
                 'contents',
                 fn ($query) => $query->where('active', true)->whereNotIn('id', $usedContentIds),

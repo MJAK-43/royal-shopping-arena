@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Domain\Games\MemoryGameDeck;
 use App\Domain\Games\MiniGameEngine;
 use App\Domain\Games\ParticipantSession;
+use App\Domain\Games\RoyalMinefield;
+use App\Domain\Games\RoyalSequence;
 use App\Enums\GamePhaseType;
 use App\Enums\GameStatus;
 use App\Enums\UserRole;
@@ -19,6 +21,7 @@ use App\Models\MiniGameSession;
 use App\Models\MysteryImageAttempt;
 use App\Models\Participant;
 use App\Models\ReflexPress;
+use App\Models\RoyalSequenceAnswer;
 use App\Models\SecretCodeAttempt;
 use App\Models\ShopVisit;
 use App\Models\StoreDistributionBatch;
@@ -257,6 +260,8 @@ class GamePlayController extends Controller
                 : collect();
             $mysteryImages = $miniGame->type->slug === 'mystery_images' ? $this->mysteryImagesState($miniGame, $usage, $participant) : null;
             $royalReflex = $miniGame->type->slug === 'royal_reflex' ? $this->royalReflexState($miniGame, $usage, $participant) : null;
+            $royalSequence = $miniGame->type->slug === 'royal_sequence' ? $this->royalSequenceState($miniGame, $usage, $participant) : null;
+            $royalMinefield = $miniGame->type->slug === 'royal_minefield' ? $this->royalMinefieldState($miniGame, $participant) : null;
             $countWordsReveal = collect();
             $countWordsCorrect = null;
             if ($miniGame->type->slug === 'count_words' && $answerCount >= $participantCount && $usage) {
@@ -402,6 +407,8 @@ class GamePlayController extends Controller
                     ] : null,
                     'mystery_images' => $mysteryImages,
                     'royal_reflex' => $royalReflex,
+                    'royal_sequence' => $royalSequence,
+                    'royal_minefield' => $royalMinefield,
                     'count_words' => $miniGame->type->slug === 'count_words' ? [
                         'correct_count' => $countWordsCorrect,
                         'results' => $countWordsReveal,
@@ -443,7 +450,11 @@ class GamePlayController extends Controller
                         ->orderByDesc('correct_answers')->orderBy('error_count')->orderBy('response_time_ms')->orderBy('moves_count'))
                     ->when($miniGame->type->slug === 'click_royal', fn ($query) => $query
                         ->orderByDesc('score')->orderByDesc('tie_break_score'))
-                    ->when(! in_array($miniGame->type->slug, ['visual_memory', 'mystery_images', 'word_scramble', 'count_words', 'mystery_timer', 'royal_puzzle', 'click_royal'], true), fn ($query) => $query
+                    ->when($miniGame->type->slug === 'royal_sequence', fn ($query) => $query
+                        ->orderByDesc('correct_answers')->orderByDesc('tie_break_score')->orderBy('response_time_ms')->orderByDesc('moves_count'))
+                    ->when($miniGame->type->slug === 'royal_minefield', fn ($query) => $query
+                        ->orderByDesc('score')->orderByDesc('tie_break_score'))
+                    ->when(! in_array($miniGame->type->slug, ['visual_memory', 'mystery_images', 'word_scramble', 'count_words', 'mystery_timer', 'royal_puzzle', 'click_royal', 'royal_sequence', 'royal_minefield'], true), fn ($query) => $query
                         ->orderByDesc('score')->orderBy('response_time_ms'))
                     ->orderBy('id')->get(),
                 'mini_game_name' => $miniGame->type->name,
@@ -962,6 +973,96 @@ class GamePlayController extends Controller
                 'team_id' => $press->team_id,
             ])->values(),
             'history' => $state['history'] ?? [],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function royalSequenceState(MiniGameSession $miniGame, mixed $usage, ?Participant $participant): array
+    {
+        $state = $miniGame->runtime_state ?? [];
+        $current = $usage ? ($state['current'] ?? null) : null;
+        $eligible = collect($state['eligible_team_ids'] ?? [])->map(fn (mixed $id) => (int) $id);
+        $answers = $usage
+            ? RoyalSequenceAnswer::query()->where('mini_game_session_id', $miniGame->id)
+                ->where('mini_game_content_id', $usage->mini_game_content_id)->with('participant:id,nickname')->get()->keyBy('team_id')
+            : collect();
+        $displayEnded = $current && now()->gte($current['display_ends_at']);
+        $revealed = $current && (now()->gte($current['answer_ends_at']) || ($eligible->isNotEmpty() && $answers->count() >= $eligible->count()));
+        $own = $participant ? $answers->get($participant->team_id) : null;
+
+        return [
+            'server_now' => now()->format('Y-m-d\TH:i:s.vP'),
+            'config' => array_replace_recursive(RoyalSequence::DEFAULT_CONFIG, $state['config'] ?? []),
+            'tie_break' => (bool) ($state['tie_break'] ?? false),
+            'eligible' => ! $participant || $eligible->contains($participant->team_id),
+            'round' => $current ? [
+                'length' => $current['length'],
+                'display_ms' => $current['display_ms'],
+                'answer_seconds' => $current['answer_seconds'],
+                'mode' => $current['mode'],
+                'palette' => RoyalSequence::palette($current['mode']),
+                'countdown_ends_at' => $current['countdown_ends_at'],
+                'display_ends_at' => $current['display_ends_at'],
+                'answer_ends_at' => $current['answer_ends_at'],
+            ] : null,
+            // The sequence is only sent while it is being shown, then again once the round is revealed.
+            'sequence' => $current && (! $displayEnded || $revealed) ? $current['sequence'] : null,
+            'revealed' => (bool) $revealed,
+            'team_answer' => $own ? [
+                'sequence' => $own->sequence,
+                'nickname' => $own->participant?->nickname,
+                'correct_positions' => $revealed ? $own->correct_positions : null,
+            ] : null,
+            'teams' => $miniGame->scores()->with('team:id,name,color')->orderBy('team_id')->get()->map(function ($score) use ($answers, $revealed, $eligible) {
+                $answer = $answers->get($score->team_id);
+
+                return [
+                    'team' => $score->team,
+                    'playing' => $eligible->contains($score->team_id),
+                    'answered' => (bool) $answer,
+                    'round_correct' => $revealed ? ($answer?->correct_count ?? 0) : null,
+                    'round_elapsed_ms' => $revealed ? $answer?->elapsed_ms : null,
+                    'total_correct' => (int) $score->correct_answers,
+                    'perfect' => (int) $score->tie_break_score,
+                    'total_time_ms' => (int) $score->response_time_ms,
+                    'points' => (int) $score->score,
+                ];
+            })->values(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function royalMinefieldState(MiniGameSession $miniGame, ?Participant $participant): array
+    {
+        $state = $miniGame->runtime_state ?? [];
+        $board = $state['board'] ?? null;
+        $activeTeamId = $board ? RoyalMinefield::activeTeamId($board) : null;
+        $scores = $miniGame->scores()->with('team:id,name,color')->orderBy('team_id')->get()->keyBy('team_id');
+
+        return [
+            'server_now' => now()->format('Y-m-d\TH:i:s.vP'),
+            'config' => $state['config'] ?? null,
+            'turn_ends_at' => $state['turn_ends_at'] ?? null,
+            // Only opened cells leave the server: hidden bombs and values stay secret.
+            'board' => $board ? [
+                'kind' => $board['kind'],
+                'cell_count' => count($board['cells']),
+                'bomb_count' => collect($board['cells'])->where('type', 'bomb')->count(),
+                'revealed' => (object) $board['revealed'],
+                'order' => $board['order'],
+                'points' => (object) $board['points'],
+                'finished' => $board['finished'],
+            ] : null,
+            'active_team_id' => $activeTeamId,
+            'can_pick' => (bool) ($participant && $participant->is_captain && $participant->team_id === $activeTeamId),
+            'is_captain' => (bool) $participant?->is_captain,
+            'main_points' => $state['main_points'] ?? null,
+            'teams' => $scores->map(fn ($score) => [
+                'team' => $score->team,
+                'points' => (int) $score->score,
+                'cells' => (int) $score->correct_answers,
+                'bombs' => (int) $score->error_count,
+            ])->sortByDesc('points')->values(),
         ];
     }
 }

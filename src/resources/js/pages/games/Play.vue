@@ -42,6 +42,8 @@ import RoyalPuzzleGame, { type RoyalPuzzleMetadata, type RoyalPuzzleResult } fro
 import ClickRoyalGame, { type ClickRoyalMetadata, type ClickRoyalResult } from '@/components/ClickRoyalGame.vue';
 import MysteryImagesGame, { type MysteryImagesMetadata, type MysteryImagesState } from '@/components/MysteryImagesGame.vue';
 import RoyalReflexGame, { type RoyalReflexState } from '@/components/RoyalReflexGame.vue';
+import RoyalSequenceGame, { type RoyalSequenceState, type SequenceConfig } from '@/components/RoyalSequenceGame.vue';
+import RoyalMinefieldGame, { type RoyalMinefieldState } from '@/components/RoyalMinefieldGame.vue';
 
 type Team = {
     id: number;
@@ -144,6 +146,8 @@ type MiniGame = {
     royal_secret_code?: { own: SecretCodeState | null; progress: SecretProgress[] } | null;
     mystery_images?: MysteryImagesState | null;
     royal_reflex?: RoyalReflexState | null;
+    royal_sequence?: RoyalSequenceState | null;
+    royal_minefield?: RoyalMinefieldState | null;
     presented_at?: string | null;
     count_words?: { correct_count: number | null; results: CountWordsResult[] } | null;
     mystery_timer?: { target_ms: number; countdown_seconds: number; results: MysteryTimerResult[] } | null;
@@ -503,6 +507,95 @@ const saveReflexConfig = () => {
         onError: (errors) => (actionError.value = errors.rounds ?? 'La configuration n’a pas pu être enregistrée.'),
         onFinish: () => (busy.value = false),
     });
+};
+
+const defaultSequenceConfig = (): SequenceConfig => ({
+    mode: 'progressive',
+    rounds: [
+        { length: 5, display_ms: 2000, answer_seconds: 30 },
+        { length: 7, display_ms: 1500, answer_seconds: 40 },
+        { length: 10, display_ms: 1000, answer_seconds: 50 },
+    ],
+});
+const sequenceConfig = ref<SequenceConfig>(JSON.parse(JSON.stringify(props.phase_data.mini_game?.royal_sequence?.config ?? defaultSequenceConfig())));
+const minefieldValues = ref((props.phase_data.mini_game?.royal_minefield?.config?.values ?? [50, 100, 150, 200, 250, 300, 500]).join(', '));
+const minefieldTurnSeconds = ref(props.phase_data.mini_game?.royal_minefield?.config?.turn_seconds ?? 20);
+const minefieldOrder = ref<number[]>([...(props.phase_data.mini_game?.royal_minefield?.config?.order ?? [])]);
+
+watch(
+    () => props.phase_data.mini_game?.royal_sequence?.config,
+    (config) => {
+        if (config && props.phase_data.mini_game?.status === 'briefing') sequenceConfig.value = JSON.parse(JSON.stringify(config));
+    },
+);
+watch(
+    () => props.phase_data.mini_game?.royal_minefield?.config,
+    (config) => {
+        if (!config || props.phase_data.mini_game?.status !== 'briefing') return;
+        minefieldValues.value = config.values.join(', ');
+        minefieldTurnSeconds.value = config.turn_seconds;
+        minefieldOrder.value = [...config.order];
+    },
+);
+
+const submitSequence = (sequence: string[]) => {
+    actionError.value = '';
+    busy.value = true;
+    router.post(
+        route('games.royal-sequence.submit', { game: props.game.code }),
+        { sequence, idempotency_key: key() },
+        {
+            preserveScroll: true,
+            onError: (errors) => (actionError.value = errors.sequence ?? 'La séquence n’a pas pu être validée.'),
+            onFinish: () => (busy.value = false),
+        },
+    );
+};
+
+const saveSequenceConfig = () => {
+    busy.value = true;
+    router.post(route('games.royal-sequence.configure', { game: props.game.code }), sequenceConfig.value, {
+        preserveScroll: true,
+        onError: () => (actionError.value = 'Vérifiez les réglages : 3 à 12 éléments, 500 à 3000 ms, 15 à 120 s.'),
+        onFinish: () => (busy.value = false),
+    });
+};
+
+const pickMinefieldCell = (cell: number) => {
+    actionError.value = '';
+    router.post(
+        route('games.royal-minefield.pick', { game: props.game.code }),
+        { cell, idempotency_key: key() },
+        {
+            preserveScroll: true,
+            onError: (errors) => (actionError.value = errors.minefield ?? 'La case n’a pas pu être ouverte.'),
+        },
+    );
+};
+
+const moveMinefieldTeam = (index: number, direction: -1 | 1) => {
+    const order = [...minefieldOrder.value];
+    const target = index + direction;
+    if (target < 0 || target >= order.length) return;
+    [order[index], order[target]] = [order[target], order[index]];
+    minefieldOrder.value = order;
+};
+
+const saveMinefieldConfig = () => {
+    busy.value = true;
+    const values = minefieldValues.value
+        .split(/[,; ]+/)
+        .map((value) => Number(value))
+        .filter((value) => Number.isInteger(value) && value > 0);
+    router.post(
+        route('games.royal-minefield.configure', { game: props.game.code }),
+        { values, turn_seconds: minefieldTurnSeconds.value, order: minefieldOrder.value },
+        {
+            preserveScroll: true,
+            onError: (errors) => (actionError.value = errors.order ?? 'Valeurs : 1 à 10 nombres entre 10 et 1000 ; tour : 10 à 60 s.'),
+            onFinish: () => (busy.value = false),
+        },
+    );
 };
 
 const submitSecretCode = (order: string[]) => {
@@ -1079,17 +1172,21 @@ onBeforeUnmount(() => {
                                                                           ? 'Trouver le mot qui relie 4 images, sur 3 manches.'
                                                                           : phase_data.mini_game.type.slug === 'royal_reflex'
                                                                             ? 'Cliquer le plus vite dès que le bouton devient doré.'
-                                                                            : phase_data.mini_game.type.slug === 'word_scramble'
-                                                                              ? 'Reconstituer 3 mots aux lettres mélangées.'
-                                                                              : phase_data.mini_game.type.slug === 'count_words'
-                                                                                ? 'Compter le mot doré dans 3 textes de difficulté croissante.'
-                                                                                : phase_data.mini_game.type.slug === 'mystery_timer'
-                                                                                  ? 'Arrêter le temps invisible au plus près de la cible.'
-                                                                                  : phase_data.mini_game.type.slug === 'royal_puzzle'
-                                                                                    ? 'Reconstituer une photographie réelle découpée en 16 pièces.'
-                                                                                    : phase_data.mini_game.type.slug === 'click_royal'
-                                                                                      ? 'Réaliser le plus de clics valides pendant le défi.'
-                                                                                      : 'Cumuler le plus de bonnes réponses.'
+                                                                            : phase_data.mini_game.type.slug === 'royal_sequence'
+                                                                              ? 'Reconstituer 3 séquences dans l’ordre exact.'
+                                                                              : phase_data.mini_game.type.slug === 'royal_minefield'
+                                                                                ? 'Cumuler le plus de points sans tomber sur une bombe.'
+                                                                                : phase_data.mini_game.type.slug === 'word_scramble'
+                                                                                  ? 'Reconstituer 3 mots aux lettres mélangées.'
+                                                                                  : phase_data.mini_game.type.slug === 'count_words'
+                                                                                    ? 'Compter le mot doré dans 3 textes de difficulté croissante.'
+                                                                                    : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                                                      ? 'Arrêter le temps invisible au plus près de la cible.'
+                                                                                      : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                                                        ? 'Reconstituer une photographie réelle découpée en 16 pièces.'
+                                                                                        : phase_data.mini_game.type.slug === 'click_royal'
+                                                                                          ? 'Réaliser le plus de clics valides pendant le défi.'
+                                                                                          : 'Cumuler le plus de bonnes réponses.'
                                             }}
                                         </p>
                                     </div>
@@ -1117,17 +1214,21 @@ onBeforeUnmount(() => {
                                                                     ? '45, 60 puis 75 secondes, avec révélation du mot.'
                                                                     : phase_data.mini_game.type.slug === 'royal_reflex'
                                                                       ? '3 secondes de départ, puis un signal entre 2 et 6 secondes.'
-                                                                      : phase_data.mini_game.type.slug === 'word_scramble'
-                                                                        ? '45 secondes par mot.'
-                                                                        : phase_data.mini_game.type.slug === 'count_words'
-                                                                          ? '45, 60 puis 75 secondes.'
-                                                                          : phase_data.mini_game.type.slug === 'mystery_timer'
-                                                                            ? '3 secondes de départ, puis aucun temps visible.'
-                                                                            : phase_data.mini_game.type.slug === 'royal_puzzle'
-                                                                              ? '5 secondes d’observation, 3 secondes de départ, puis 180 secondes.'
-                                                                              : phase_data.mini_game.type.slug === 'click_royal'
-                                                                                ? '3 secondes de départ, puis 30 secondes de clics.'
-                                                                                : 'Le chrono démarre au lancement de l’épreuve.'
+                                                                      : phase_data.mini_game.type.slug === 'royal_sequence'
+                                                                        ? 'Affichage de 2 s, 1,5 s puis 1 s par élément ; 30, 40 puis 50 s pour répondre.'
+                                                                        : phase_data.mini_game.type.slug === 'royal_minefield'
+                                                                          ? 'Un tour par équipe, 20 secondes pour choisir une case.'
+                                                                          : phase_data.mini_game.type.slug === 'word_scramble'
+                                                                            ? '45 secondes par mot.'
+                                                                            : phase_data.mini_game.type.slug === 'count_words'
+                                                                              ? '45, 60 puis 75 secondes.'
+                                                                              : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                                                ? '3 secondes de départ, puis aucun temps visible.'
+                                                                                : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                                                  ? '5 secondes d’observation, 3 secondes de départ, puis 180 secondes.'
+                                                                                  : phase_data.mini_game.type.slug === 'click_royal'
+                                                                                    ? '3 secondes de départ, puis 30 secondes de clics.'
+                                                                                    : 'Le chrono démarre au lancement de l’épreuve.'
                                             }}
                                         </p>
                                     </div>
@@ -1161,17 +1262,21 @@ onBeforeUnmount(() => {
                                                                           ? 'Mots trouvés, puis moins d’erreurs, puis temps cumulé.'
                                                                           : phase_data.mini_game.type.slug === 'royal_reflex'
                                                                             ? 'Points cumulés ; égalité = manche supplémentaire.'
-                                                                            : phase_data.mini_game.type.slug === 'word_scramble'
-                                                                              ? 'Mots, lettres bien placées, erreurs, puis temps.'
-                                                                              : phase_data.mini_game.type.slug === 'count_words'
-                                                                                ? 'Réponses exactes, score, écart cumulé, puis temps.'
-                                                                                : phase_data.mini_game.type.slug === 'mystery_timer'
-                                                                                  ? 'Le plus petit écart absolu gagne.'
-                                                                                  : phase_data.mini_game.type.slug === 'royal_puzzle'
-                                                                                    ? 'Puzzle terminé, pièces placées, temps, puis déplacements.'
-                                                                                    : phase_data.mini_game.type.slug === 'click_royal'
-                                                                                      ? 'Plus de clics ; égalité départagée par un duel de 10 secondes.'
-                                                                                      : "Score, puis rapidité médiane de l'équipe."
+                                                                            : phase_data.mini_game.type.slug === 'royal_sequence'
+                                                                              ? 'Positions exactes, séquences parfaites, temps, puis manche de départage.'
+                                                                              : phase_data.mini_game.type.slug === 'royal_minefield'
+                                                                                ? 'Le plus de points ; égalité = petite grille de départage.'
+                                                                                : phase_data.mini_game.type.slug === 'word_scramble'
+                                                                                  ? 'Mots, lettres bien placées, erreurs, puis temps.'
+                                                                                  : phase_data.mini_game.type.slug === 'count_words'
+                                                                                    ? 'Réponses exactes, score, écart cumulé, puis temps.'
+                                                                                    : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                                                      ? 'Le plus petit écart absolu gagne.'
+                                                                                      : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                                                        ? 'Puzzle terminé, pièces placées, temps, puis déplacements.'
+                                                                                        : phase_data.mini_game.type.slug === 'click_royal'
+                                                                                          ? 'Plus de clics ; égalité départagée par un duel de 10 secondes.'
+                                                                                          : "Score, puis rapidité médiane de l'équipe."
                                             }}
                                         </p>
                                     </div>
@@ -1223,6 +1328,152 @@ onBeforeUnmount(() => {
                                     >
                                         Enregistrer les camps
                                     </button>
+                                </div>
+                                <div
+                                    v-if="phase_data.mini_game.type.slug === 'royal_sequence' && phase_data.mini_game.royal_sequence"
+                                    class="mt-6 rounded-2xl border border-white/10 bg-black/20 p-4"
+                                >
+                                    <p class="font-black text-amber-200">Réglages de la Séquence Royale</p>
+                                    <label class="mt-3 block text-sm font-bold text-violet-100/70">
+                                        Mode
+                                        <select
+                                            v-model="sequenceConfig.mode"
+                                            :disabled="!viewer.is_staff"
+                                            class="mt-1 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-white sm:w-72"
+                                        >
+                                            <option value="progressive">Progressif : couleurs, objets puis mixte</option>
+                                            <option value="colors">Couleurs uniquement</option>
+                                            <option value="objects">Objets uniquement</option>
+                                            <option value="mixed">Mixte</option>
+                                        </select>
+                                    </label>
+                                    <div class="mt-3 space-y-2">
+                                        <div
+                                            v-for="(round, index) in sequenceConfig.rounds"
+                                            :key="index"
+                                            class="grid grid-cols-[5rem_repeat(3,minmax(0,1fr))] items-end gap-2 text-xs font-bold text-violet-100/70"
+                                        >
+                                            <span class="pb-2 text-sm text-amber-100">Manche {{ index + 1 }}</span>
+                                            <label>
+                                                Éléments
+                                                <input
+                                                    v-model.number="round.length"
+                                                    type="number"
+                                                    min="3"
+                                                    max="12"
+                                                    :disabled="!viewer.is_staff"
+                                                    class="mt-1 w-full rounded-xl border border-white/10 bg-slate-950 px-2 py-2 text-white"
+                                                />
+                                            </label>
+                                            <label>
+                                                Affichage (ms)
+                                                <input
+                                                    v-model.number="round.display_ms"
+                                                    type="number"
+                                                    min="500"
+                                                    max="3000"
+                                                    step="100"
+                                                    :disabled="!viewer.is_staff"
+                                                    class="mt-1 w-full rounded-xl border border-white/10 bg-slate-950 px-2 py-2 text-white"
+                                                />
+                                            </label>
+                                            <label>
+                                                Réponse (s)
+                                                <input
+                                                    v-model.number="round.answer_seconds"
+                                                    type="number"
+                                                    min="15"
+                                                    max="120"
+                                                    :disabled="!viewer.is_staff"
+                                                    class="mt-1 w-full rounded-xl border border-white/10 bg-slate-950 px-2 py-2 text-white"
+                                                />
+                                            </label>
+                                        </div>
+                                    </div>
+                                    <button
+                                        v-if="viewer.is_staff"
+                                        type="button"
+                                        class="royal-button royal-button--ghost mt-3"
+                                        :disabled="busy"
+                                        @click="saveSequenceConfig"
+                                    >
+                                        Enregistrer les réglages
+                                    </button>
+                                    <p v-if="actionError" class="mt-2 text-sm font-bold text-rose-200">{{ actionError }}</p>
+                                </div>
+                                <div
+                                    v-if="phase_data.mini_game.type.slug === 'royal_minefield' && phase_data.mini_game.royal_minefield"
+                                    class="mt-6 rounded-2xl border border-white/10 bg-black/20 p-4"
+                                >
+                                    <p class="font-black text-amber-200">Réglages du Champ Miné Royal</p>
+                                    <p class="mt-1 text-xs text-violet-100/55">
+                                        {{ phase_data.mini_game.royal_minefield.teams.length }} équipes :
+                                        {{ phase_data.mini_game.royal_minefield.teams.length * 4 }} cases dont
+                                        {{ phase_data.mini_game.royal_minefield.teams.length - 1 }} bombe(s).
+                                    </p>
+                                    <div class="mt-3 grid gap-3 sm:grid-cols-[1fr_9rem]">
+                                        <label class="text-sm font-bold text-violet-100/70">
+                                            Valeurs des cases à points
+                                            <input
+                                                v-model="minefieldValues"
+                                                type="text"
+                                                :disabled="!viewer.is_staff"
+                                                class="mt-1 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-white"
+                                            />
+                                        </label>
+                                        <label class="text-sm font-bold text-violet-100/70">
+                                            Temps par tour (s)
+                                            <input
+                                                v-model.number="minefieldTurnSeconds"
+                                                type="number"
+                                                min="10"
+                                                max="60"
+                                                :disabled="!viewer.is_staff"
+                                                class="mt-1 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-white"
+                                            />
+                                        </label>
+                                    </div>
+                                    <p class="mt-3 text-sm font-bold text-violet-100/70">Ordre de passage</p>
+                                    <ol class="mt-2 space-y-1.5">
+                                        <li
+                                            v-for="(teamId, index) in minefieldOrder"
+                                            :key="teamId"
+                                            class="flex items-center gap-2 rounded-xl border border-white/10 px-3 py-2"
+                                        >
+                                            <b class="w-5 text-amber-200">{{ index + 1 }}</b>
+                                            <strong class="flex-1">{{
+                                                teamLabel(phase_data.mini_game.royal_minefield.teams.find((entry) => entry.team.id === teamId)?.team)
+                                            }}</strong>
+                                            <template v-if="viewer.is_staff">
+                                                <button
+                                                    type="button"
+                                                    class="px-2 text-violet-100/70"
+                                                    :disabled="index === 0"
+                                                    @click="moveMinefieldTeam(index, -1)"
+                                                >
+                                                    ↑
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    class="px-2 text-violet-100/70"
+                                                    :disabled="index === minefieldOrder.length - 1"
+                                                    @click="moveMinefieldTeam(index, 1)"
+                                                >
+                                                    ↓
+                                                </button>
+                                            </template>
+                                        </li>
+                                    </ol>
+                                    <button
+                                        v-if="viewer.is_staff"
+                                        type="button"
+                                        class="royal-button royal-button--ghost mt-3"
+                                        :disabled="busy"
+                                        @click="saveMinefieldConfig"
+                                    >
+                                        Enregistrer les réglages
+                                    </button>
+                                    <p v-if="actionError" class="mt-2 text-sm font-bold text-rose-200">{{ actionError }}</p>
                                 </div>
                                 <div
                                     v-if="phase_data.mini_game.type.slug === 'royal_reflex' && phase_data.mini_game.royal_reflex"
@@ -1304,17 +1555,21 @@ onBeforeUnmount(() => {
                                                   ? 'Images Mystères · 4 images, un seul mot'
                                                   : phase_data.mini_game.type.slug === 'royal_reflex'
                                                     ? 'Le Bouton Surprise · attendez le signal…'
-                                                    : phase_data.mini_game.type.slug === 'count_words'
-                                                      ? '3 textes · 3 défis · un seul vainqueur !'
-                                                      : phase_data.mini_game.type.slug === 'mystery_timer'
-                                                        ? 'Arrêtez le temps au plus près !'
-                                                        : phase_data.mini_game.type.slug === 'royal_puzzle'
-                                                          ? 'Remettez les 16 pièces dans le bon ordre !'
-                                                          : phase_data.mini_game.type.slug === 'click_royal'
-                                                            ? phase_data.mini_game.position === 2
-                                                                ? 'Duel de départage · 10 secondes !'
-                                                                : '30 secondes pour un maximum de clics !'
-                                                            : phase_data.mini_game.question?.prompt
+                                                    : phase_data.mini_game.type.slug === 'royal_sequence'
+                                                      ? 'Séquence Royale · observez puis reproduisez !'
+                                                      : phase_data.mini_game.type.slug === 'royal_minefield'
+                                                        ? 'Champ Miné Royal · gagnez des points ou perdez tout !'
+                                                        : phase_data.mini_game.type.slug === 'count_words'
+                                                          ? '3 textes · 3 défis · un seul vainqueur !'
+                                                          : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                            ? 'Arrêtez le temps au plus près !'
+                                                            : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                              ? 'Remettez les 16 pièces dans le bon ordre !'
+                                                              : phase_data.mini_game.type.slug === 'click_royal'
+                                                                ? phase_data.mini_game.position === 2
+                                                                    ? 'Duel de départage · 10 secondes !'
+                                                                    : '30 secondes pour un maximum de clics !'
+                                                                : phase_data.mini_game.question?.prompt
                             }}
                         </h2>
 
@@ -1587,6 +1842,56 @@ onBeforeUnmount(() => {
                             </p>
                         </div>
 
+                        <div
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug === 'royal_sequence' &&
+                                phase_data.mini_game.royal_sequence
+                            "
+                            class="mt-7"
+                        >
+                            <RoyalSequenceGame
+                                :state="phase_data.mini_game.royal_sequence"
+                                :position="phase_data.mini_game.position"
+                                :rounds="phase_data.mini_game.question_count"
+                                :is-staff="viewer.is_staff"
+                                :disabled="busy"
+                                :team-label="teamLabel"
+                                @submit="submitSequence"
+                                @expired="refresh"
+                            />
+                            <p
+                                v-if="actionError"
+                                class="mt-3 rounded-xl border border-rose-300/30 bg-rose-300/10 p-3 text-sm font-bold text-rose-200"
+                            >
+                                {{ actionError }}
+                            </p>
+                        </div>
+
+                        <div
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug === 'royal_minefield' &&
+                                phase_data.mini_game.royal_minefield
+                            "
+                            class="mt-7"
+                        >
+                            <RoyalMinefieldGame
+                                :state="phase_data.mini_game.royal_minefield"
+                                :viewer-team-id="viewer.team_id"
+                                :is-staff="viewer.is_staff"
+                                :team-label="teamLabel"
+                                @pick="pickMinefieldCell"
+                                @expired="refresh"
+                            />
+                            <p
+                                v-if="actionError"
+                                class="mt-3 rounded-xl border border-rose-300/30 bg-rose-300/10 p-3 text-sm font-bold text-rose-200"
+                            >
+                                {{ actionError }}
+                            </p>
+                        </div>
+
                         <LettersInFolieGame
                             v-if="
                                 phase_data.mini_game.status === 'active' &&
@@ -1701,6 +2006,8 @@ onBeforeUnmount(() => {
                                     'royal_secret_code',
                                     'mystery_images',
                                     'royal_reflex',
+                                    'royal_sequence',
+                                    'royal_minefield',
                                     'word_scramble',
                                     'count_words',
                                     'mystery_timer',
@@ -1757,6 +2064,8 @@ onBeforeUnmount(() => {
                                     'royal_secret_code',
                                     'mystery_images',
                                     'royal_reflex',
+                                    'royal_sequence',
+                                    'royal_minefield',
                                     'word_scramble',
                                     'count_words',
                                     'mystery_timer',
@@ -1799,7 +2108,7 @@ onBeforeUnmount(() => {
                         <template
                             v-else-if="
                                 phase_data.mini_game.status === 'active' &&
-                                ['mystery_images', 'royal_reflex'].includes(phase_data.mini_game.type.slug)
+                                ['mystery_images', 'royal_reflex', 'royal_sequence', 'royal_minefield'].includes(phase_data.mini_game.type.slug)
                             "
                         >
                             <p class="text-sm font-bold uppercase tracking-[0.18em] text-violet-200/60">Règles express</p>
@@ -1808,6 +2117,18 @@ onBeforeUnmount(() => {
                                 <li>Un mot correct termine la manche pour toute votre équipe.</li>
                                 <li>Chaque mauvaise proposition compte comme une erreur.</li>
                                 <li>Le mot est révélé à la fin de chaque manche.</li>
+                            </ul>
+                            <ul v-else-if="phase_data.mini_game.type.slug === 'royal_sequence'" class="mt-4 space-y-2 text-sm text-violet-100/65">
+                                <li>Les éléments apparaissent un par un, puis disparaissent.</li>
+                                <li>Une seule réponse collective par équipe.</li>
+                                <li>100 points par élément à sa position exacte.</li>
+                                <li>Une même couleur ou un même objet peut revenir dans les niveaux avancés.</li>
+                            </ul>
+                            <ul v-else-if="phase_data.mini_game.type.slug === 'royal_minefield'" class="mt-4 space-y-2 text-sm text-violet-100/65">
+                                <li>Les équipes jouent à tour de rôle ; le capitaine choisit la case.</li>
+                                <li>Une bombe remet le score de l’équipe à zéro.</li>
+                                <li>Sans choix à temps, une case est ouverte au hasard.</li>
+                                <li>Égalité en tête : petite grille avec une seule bombe.</li>
                             </ul>
                             <ul v-else class="mt-4 space-y-2 text-sm text-violet-100/65">
                                 <li>Un seul clic compté par joueur et par manche.</li>
@@ -1908,6 +2229,16 @@ onBeforeUnmount(() => {
                                 <small class="ml-1 text-violet-100/40"
                                     >{{ entry.correct_answers }} manche(s) gagnée(s) · {{ entry.error_count }} faux départ(s)</small
                                 >
+                            </span>
+                            <span v-else-if="phase_data.mini_game_slug === 'royal_sequence'" class="text-right">
+                                <b class="text-xl text-amber-200">{{ entry.correct_answers }} positions · {{ entry.score }} pts</b>
+                                <small class="ml-1 text-violet-100/40"
+                                    >{{ entry.tie_break_score }} parfaite(s) · {{ (entry.response_time_ms / 1000).toFixed(1) }} s</small
+                                >
+                            </span>
+                            <span v-else-if="phase_data.mini_game_slug === 'royal_minefield'" class="text-right">
+                                <b class="text-xl text-amber-200">{{ entry.score }} pts</b>
+                                <small class="ml-1 text-violet-100/40">{{ entry.correct_answers }} case(s) · {{ entry.error_count }} bombe(s)</small>
                             </span>
                             <span v-else-if="phase_data.mini_game_slug === 'royal_secret_code'" class="text-right">
                                 <b class="text-xl text-amber-200">{{ entry.correct_answers }}/5 positions</b>

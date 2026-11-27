@@ -13,8 +13,10 @@ use App\Models\MiniGameContent;
 use App\Models\MiniGameSession;
 use App\Models\MysteryImageAttempt;
 use App\Models\ReflexPress;
+use App\Models\RoyalSequenceAnswer;
 use App\Models\SecretCodeAttempt;
 use App\Models\TeamCardEffect;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -61,6 +63,9 @@ final class MiniGameEngine
             throw ValidationException::withMessages(['mini_game' => 'Ce duel nécessite exactement deux joueurs.']);
         }
         $representedTeamCount = $game->teams()->where('status', 'active')->whereHas('participants')->count();
+        if ($auction->miniGameType->slug === 'royal_minefield' && ! RoyalMinefield::supports($representedTeamCount)) {
+            throw ValidationException::withMessages(['mini_game' => 'Le Champ Miné Royal nécessite entre 2 et 7 équipes représentées.']);
+        }
         if ($auction->miniGameType->slug === 'color_war' && ! in_array($representedTeamCount, [2, 4], true)) {
             throw ValidationException::withMessages(['mini_game' => 'La Guerre des Couleurs nécessite exactement deux ou quatre équipes représentées.']);
         }
@@ -73,6 +78,8 @@ final class MiniGameEngine
             'royal_coin_flip' => 5,
             'color_war', 'royal_secret_code' => 1,
             'mystery_images' => 3,
+            'royal_sequence' => 3,
+            'royal_minefield' => 1,
             'royal_reflex' => self::REFLEX_DEFAULT_CONFIG['rounds'],
             default => $round->number === 1 ? 10 : min(3, $availableCount),
         };
@@ -128,6 +135,26 @@ final class MiniGameEngine
                 'history' => [],
             ]]);
             $session->scores()->update(['score' => self::REFLEX_SCORE_OFFSET]);
+        }
+        if ($auction->miniGameType->slug === 'royal_sequence') {
+            $session->update(['runtime_state' => [
+                'config' => RoyalSequence::DEFAULT_CONFIG,
+                'eligible_team_ids' => $session->scores()->orderBy('team_id')->pluck('team_id')->all(),
+                'tie_break' => false,
+                'current' => null,
+            ]]);
+        }
+        if ($auction->miniGameType->slug === 'royal_minefield') {
+            $session->update(['runtime_state' => [
+                'config' => [
+                    'values' => RoyalMinefield::DEFAULT_VALUES,
+                    'turn_seconds' => RoyalMinefield::DEFAULT_TURN_SECONDS,
+                    'order' => $session->scores()->orderBy('team_id')->pluck('team_id')->all(),
+                ],
+                'board' => null,
+                'main_points' => null,
+                'turn_ends_at' => null,
+            ]]);
         }
 
         $game->update(['phase_deadline_at' => null]);
@@ -194,6 +221,12 @@ final class MiniGameEngine
         }
         if ($typeSlug === 'royal_reflex') {
             return $this->resolveRoyalReflex($game, $session, $usage);
+        }
+        if ($typeSlug === 'royal_sequence') {
+            return $this->resolveRoyalSequence($game, $session, $usage);
+        }
+        if ($typeSlug === 'royal_minefield') {
+            return $this->resolveRoyalMinefield($game, $session, $usage);
         }
 
         foreach ($session->scores()->with('team')->lockForUpdate()->get() as $score) {
@@ -502,7 +535,7 @@ final class MiniGameEngine
         if ($session->type()->value('slug') === 'click_royal') {
             $base->where('metadata->round', $session->current_position + 1);
         }
-        if ($session->type()->value('slug') === 'mystery_images') {
+        if (in_array($session->type()->value('slug'), ['mystery_images', 'royal_sequence'], true)) {
             $base->where('metadata->round', min(3, $session->current_position + 1));
         }
         $available = $base->withMax('usages', 'id')->get();
@@ -542,6 +575,20 @@ final class MiniGameEngine
             ];
             $session->update(['runtime_state' => $state]);
         }
+        if ($session->type()->value('slug') === 'royal_sequence') {
+            $state = $session->runtime_state ?? [];
+            $state['current'] = RoyalSequence::present($state['config'] ?? [], $position, now());
+            $session->update(['runtime_state' => $state]);
+        }
+        if ($session->type()->value('slug') === 'royal_minefield') {
+            $state = $session->runtime_state ?? [];
+            $teamIds = $session->scores()->pluck('team_id')->map(fn (int $id) => (int) $id);
+            $order = collect($state['config']['order'] ?? [])->map(fn (mixed $id) => (int) $id)
+                ->filter(fn (int $id) => $teamIds->contains($id))->merge($teamIds)->unique()->values()->all();
+            $state['board'] = RoyalMinefield::newBoard($order, $state['config']['values'] ?? RoyalMinefield::DEFAULT_VALUES);
+            $state['turn_ends_at'] = now()->addSeconds($this->minefieldTurnSeconds($state))->format('Y-m-d\TH:i:s.vP');
+            $session->update(['runtime_state' => $state]);
+        }
 
         $deadline = match ($session->type()->value('slug')) {
             'royal_pyramid' => $session->started_at->copy()->addSeconds(180),
@@ -553,6 +600,8 @@ final class MiniGameEngine
             'royal_coin_flip' => now()->addSeconds(15),
             'color_war' => now()->addSeconds(3 + (int) data_get($session->runtime_state, 'duration_seconds', 30)),
             'royal_secret_code' => now()->addSeconds(183),
+            'royal_sequence' => Carbon::parse($session->runtime_state['current']['answer_ends_at'])->addSeconds(RoyalSequence::REVEAL_SECONDS),
+            'royal_minefield' => Carbon::parse($session->runtime_state['turn_ends_at']),
             'mystery_images' => now()->addSeconds((int) data_get($content->metadata, 'seconds', 45) + self::MYSTERY_IMAGES_REVEAL_SECONDS),
             // The deadline uses the longest possible delay so that it never reveals when the signal will fire.
             'royal_reflex' => now()->addSeconds(self::REFLEX_COUNTDOWN_SECONDS + self::REFLEX_WINDOW_SECONDS)
@@ -1190,6 +1239,180 @@ final class MiniGameEngine
 
         return ['complete' => $complete, 'position' => $usage->position];
     }
+
+    /** @return array{complete: bool, position: int} */
+    private function resolveRoyalSequence(GameSession $game, MiniGameSession $session, GameContentUsage $usage): array
+    {
+        $state = $session->runtime_state ?? [];
+        $current = $state['current'] ?? [];
+        $eligible = collect($state['eligible_team_ids'] ?? [])->map(fn (mixed $id) => (int) $id);
+        $answers = RoyalSequenceAnswer::query()->where('mini_game_session_id', $session->id)
+            ->where('mini_game_content_id', $usage->mini_game_content_id)->get()->keyBy('team_id');
+        $maxElapsed = (int) ($current['answer_seconds'] ?? 30) * 1000;
+        $tieBreak = (bool) ($state['tie_break'] ?? false);
+        $round = [];
+
+        foreach ($session->scores()->whereIn('team_id', $eligible)->get() as $score) {
+            $answer = $answers->get($score->team_id);
+            $correct = (int) ($answer?->correct_count ?? 0);
+            // A missing answer costs the whole answer window, so silence never beats a slow attempt.
+            $elapsed = (int) ($answer?->elapsed_ms ?? $maxElapsed);
+            $round[$score->team_id] = ['correct' => $correct, 'elapsed' => $elapsed];
+            if (! $tieBreak) {
+                $score->update([
+                    'score' => (int) $score->score + $correct * RoyalSequence::POINTS_PER_ITEM,
+                    'correct_answers' => (int) $score->correct_answers + $correct,
+                    'tie_break_score' => (int) $score->tie_break_score + ($answer?->perfect ? 1 : 0),
+                    'response_time_ms' => (int) $score->response_time_ms + $elapsed,
+                ]);
+            }
+        }
+        $usage->update(['resolved_at' => now()]);
+
+        $winnerTeamId = null;
+        $needsTieBreak = false;
+        if ($tieBreak) {
+            // Tie-break round: most exact positions, then the fastest answer.
+            $best = collect($round)->sortBy([['correct', 'desc'], ['elapsed', 'asc']])->first();
+            $leaders = collect($round)->filter(fn (array $entry) => $entry === $best)->keys();
+            $leaders->count() === 1 ? $winnerTeamId = (int) $leaders->first() : $needsTieBreak = true;
+        } elseif ($usage->position >= $session->question_count) {
+            $scores = $session->scores()->whereIn('team_id', $eligible)->get();
+            $leaders = $scores->filter(fn ($score) => [$score->correct_answers, $score->tie_break_score, -$score->response_time_ms]
+                === $scores->map(fn ($entry) => [$entry->correct_answers, $entry->tie_break_score, -$entry->response_time_ms])->max())
+                ->pluck('team_id');
+            $leaders->count() === 1 ? $winnerTeamId = (int) $leaders->first() : $needsTieBreak = true;
+        }
+
+        $state['history'][] = ['position' => $usage->position, 'tie_break' => $tieBreak, 'results' => $round];
+        if ($needsTieBreak) {
+            $state['eligible_team_ids'] = $leaders->map(fn (mixed $id) => (int) $id)->values()->all();
+            $state['tie_break'] = true;
+            $session->increment('question_count');
+        }
+        $session->update(['runtime_state' => $state]);
+
+        if ($winnerTeamId) {
+            $winnerScore = $session->scores()->with('team')->where('team_id', $winnerTeamId)->firstOrFail();
+            if ($tieBreak) {
+                $winnerScore->increment('moves_count');
+            }
+            $session->update(['status' => MiniGameStatus::Completed, 'completed_at' => now()]);
+            $this->points->handle(
+                $winnerScore->team,
+                $session->gameRound->number === 1 ? 1000 : 300,
+                'royal_sequence_victory',
+                "royal-sequence-victory:{$session->id}",
+                'mini_game_session',
+                $session->id,
+            );
+        } else {
+            $this->presentNext($game, $session->fresh());
+        }
+        $this->events->record($game, 'mini_game.royal_sequence_round_resolved', [
+            'mini_game_session_id' => $session->id,
+            'position' => $usage->position,
+            'tie_break' => $tieBreak,
+            'complete' => (bool) $winnerTeamId,
+        ]);
+
+        return ['complete' => (bool) $winnerTeamId, 'position' => $usage->position];
+    }
+
+    /**
+     * Opens a minefield cell for the active team, syncs the scoreboard and schedules the next turn.
+     *
+     * @return array<string, mixed> the revealed cell
+     */
+    public function openMinefieldCell(GameSession $game, MiniGameSession $session, int $index, ?string $nickname, bool $automatic): array
+    {
+        $state = $session->runtime_state ?? [];
+        [$board, $revealed] = RoyalMinefield::open($state['board'], $index, $nickname, $automatic);
+        $state['board'] = $board;
+        $deadline = $board['finished']
+            ? now()->addSeconds(RoyalMinefield::REVEAL_SECONDS)
+            : now()->addSeconds($this->minefieldTurnSeconds($state));
+        $state['turn_ends_at'] = $board['finished'] ? null : $deadline->format('Y-m-d\TH:i:s.vP');
+        $session->update(['runtime_state' => $state]);
+
+        $score = $session->scores()->where('team_id', $revealed['team_id'])->firstOrFail();
+        $score->update([
+            'score' => $board['kind'] === 'main' ? (int) $revealed['points_after'] : (int) $score->score,
+            'correct_answers' => (int) $score->correct_answers + 1,
+            'error_count' => (int) $score->error_count + ($revealed['type'] === 'bomb' ? 1 : 0),
+        ]);
+        $game->update(['phase_deadline_at' => $deadline]);
+        $game->phases()->whereNull('completed_at')->latest('id')->first()?->update(['deadline_at' => $deadline]);
+        $this->events->record($game, 'mini_game.royal_minefield_cell_opened', [
+            'mini_game_session_id' => $session->id,
+            'cell' => $index,
+            'board' => $board['kind'],
+        ] + $revealed);
+
+        return $revealed;
+    }
+
+    /** @return array{complete: bool, position: int} */
+    private function resolveRoyalMinefield(GameSession $game, MiniGameSession $session, GameContentUsage $usage): array
+    {
+        $state = $session->runtime_state ?? [];
+        $board = $state['board'];
+        if (! $board['finished']) {
+            // The active team ran out of time: the server opens a random cell on its behalf.
+            $hidden = RoyalMinefield::hiddenCells($board);
+            $this->openMinefieldCell($game, $session, $hidden[random_int(0, count($hidden) - 1)], null, true);
+
+            return ['complete' => false, 'position' => $usage->position];
+        }
+
+        $leaders = RoyalMinefield::leaders($board);
+        if ($board['kind'] === 'main') {
+            $state['main_points'] = $board['points'];
+        }
+        if ($board['kind'] === 'tiebreak') {
+            // Each survived tie-break board ranks a team above those eliminated earlier.
+            $session->scores()->whereIn('team_id', $leaders)->increment('tie_break_score');
+        }
+        if (count($leaders) > 1) {
+            $state['board'] = RoyalMinefield::newBoard($leaders, $state['config']['values'] ?? RoyalMinefield::DEFAULT_VALUES, 'tiebreak');
+            $deadline = now()->addSeconds($this->minefieldTurnSeconds($state));
+            $state['turn_ends_at'] = $deadline->format('Y-m-d\TH:i:s.vP');
+            $session->update(['runtime_state' => $state]);
+            $game->update(['phase_deadline_at' => $deadline]);
+            $game->phases()->whereNull('completed_at')->latest('id')->first()?->update(['deadline_at' => $deadline]);
+            $this->events->record($game, 'mini_game.royal_minefield_tie_break', [
+                'mini_game_session_id' => $session->id,
+                'team_ids' => $leaders,
+            ]);
+
+            return ['complete' => false, 'position' => $usage->position];
+        }
+
+        $session->update(['runtime_state' => $state]);
+        $usage->update(['resolved_at' => now()]);
+        $winnerScore = $session->scores()->with('team')->where('team_id', $leaders[0])->firstOrFail();
+        $session->update(['status' => MiniGameStatus::Completed, 'completed_at' => now()]);
+        $this->points->handle(
+            $winnerScore->team,
+            $session->gameRound->number === 1 ? 1000 : 300,
+            'royal_minefield_victory',
+            "royal-minefield-victory:{$session->id}",
+            'mini_game_session',
+            $session->id,
+        );
+        $this->events->record($game, 'mini_game.royal_minefield_resolved', [
+            'mini_game_session_id' => $session->id,
+            'winner_team_id' => $leaders[0],
+        ]);
+
+        return ['complete' => true, 'position' => $usage->position];
+    }
+
+    private function minefieldTurnSeconds(array $state): int
+    {
+        return max(5, (int) data_get($state, 'config.turn_seconds', RoyalMinefield::DEFAULT_TURN_SECONDS));
+    }
+
 
     /** @return array{found: int, placed: int, errors: int, elapsed: int} */
     private function parseWordPerformance(string $value): array

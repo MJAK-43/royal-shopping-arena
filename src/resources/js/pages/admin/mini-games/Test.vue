@@ -20,6 +20,8 @@ import RoyalCoinFlipGame, { type RoyalCoinReveal } from '@/components/RoyalCoinF
 import ColorWarGame from '@/components/ColorWarGame.vue';
 import MysteryImagesGame, { type MysteryImagesMetadata } from '@/components/MysteryImagesGame.vue';
 import RoyalReflexGame from '@/components/RoyalReflexGame.vue';
+import RoyalSequenceGame from '@/components/RoyalSequenceGame.vue';
+import RoyalMinefieldGame from '@/components/RoyalMinefieldGame.vue';
 import RoyalSecretCodeGame, { type SecretCodeState, type SecretImage, type SecretProgress } from '@/components/RoyalSecretCodeGame.vue';
 
 type Question = {
@@ -107,7 +109,7 @@ const activeQuestions = computed(() =>
           ? props.questions.slice(0, 3)
           : props.mini_game.slug === 'royal_coin_flip'
             ? props.questions.slice(0, 5)
-            : ['color_war', 'royal_secret_code', 'royal_reflex'].includes(props.mini_game.slug)
+            : ['color_war', 'royal_secret_code', 'royal_reflex', 'royal_minefield', 'royal_sequence'].includes(props.mini_game.slug)
               ? props.questions.slice(0, 1)
               : props.questions,
 );
@@ -180,6 +182,8 @@ const validate = () => {
     else if (props.mini_game.slug === 'extreme_wheel') score.value = Number(answer.value);
     else if (isCorrect.value) score.value += 1;
 };
+
+const sequenceDemoRound = ref(1);
 
 const nextMysteryImages = () => {
     revealed.value = true;
@@ -547,6 +551,22 @@ const completeMemory = (state: MemoryGameState) => {
                                 demo
                             />
                             <RoyalReflexGame v-else-if="mini_game.slug === 'royal_reflex'" demo />
+                            <template v-else-if="mini_game.slug === 'royal_sequence'">
+                                <div class="mb-4 flex gap-2">
+                                    <button
+                                        v-for="round in [1, 2, 3]"
+                                        :key="round"
+                                        type="button"
+                                        class="royal-button"
+                                        :class="sequenceDemoRound === round ? 'royal-button--gold' : 'royal-button--ghost'"
+                                        @click="sequenceDemoRound = round"
+                                    >
+                                        Manche {{ round }}
+                                    </button>
+                                </div>
+                                <RoyalSequenceGame :demo-round="sequenceDemoRound" :rounds="3" demo />
+                            </template>
+                            <RoyalMinefieldGame v-else-if="mini_game.slug === 'royal_minefield'" demo />
                             <LogicPuzzleInteraction
                                 v-else-if="mini_game.slug === 'logic'"
                                 v-model="answer"
@@ -586,6 +606,8 @@ const completeMemory = (state: MemoryGameState) => {
                                     'royal_secret_code',
                                     'mystery_images',
                                     'royal_reflex',
+                                    'royal_sequence',
+                                    'royal_minefield',
                                 ].includes(mini_game.slug)
                             "
                             class="mt-6 rounded-2xl border p-4"
@@ -617,6 +639,8 @@ const completeMemory = (state: MemoryGameState) => {
                                     'royal_secret_code',
                                     'mystery_images',
                                     'royal_reflex',
+                                    'royal_sequence',
+                                    'royal_minefield',
                                 ].includes(mini_game.slug)
                             "
                             class="mt-7 flex justify-end"

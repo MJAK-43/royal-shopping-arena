@@ -30,9 +30,9 @@ class AdminMiniGamesTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('admin/mini-games/Index')
-                ->has('mini_games', 38)
-                ->where('totals.games', 38)
-                ->where('totals.questions', 430));
+                ->has('mini_games', 40)
+                ->where('totals.games', 40)
+                ->where('totals.questions', 455));
     }
 
     public function test_admin_can_test_a_game_with_its_answers_without_creating_a_session(): void
@@ -79,7 +79,7 @@ class AdminMiniGamesTest extends TestCase
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         $miniGames = MiniGameType::query()->with(['contents' => fn ($query) => $query->where('active', true)])->get();
 
-        $this->assertCount(38, $miniGames);
+        $this->assertCount(40, $miniGames);
 
         foreach ($miniGames as $miniGame) {
             $this->assertNotEmpty($miniGame->instructions, "Les règles de {$miniGame->slug} sont absentes.");

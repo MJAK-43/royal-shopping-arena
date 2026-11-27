@@ -34,6 +34,8 @@ class MiniGameCatalogSeeder extends Seeder
             ['royal_secret_code', 'Code Secret Royal', 'text', 'shared-image-mastermind', 'inauguration', 'Replacez cinq photographies dans l’ordre secret généré par le serveur. Les positions exactes sont verrouillées et les équipes disposent de 3 minutes.', '/images/games/camera.webp'],
             ['mystery_images', 'Images Mystères', 'text', 'four-images-one-word', 'inauguration', 'Quatre photographies partagent un point commun : trouvez le mot qui les relie avant la fin du chronomètre. Trois manches de difficulté croissante, une réponse correcte termine la manche pour toute l’équipe.', '/images/games/camera.webp'],
             ['royal_reflex', 'Réflexe Royal', 'number', 'surprise-reflex-button', 'inauguration', 'Le grand bouton reste gris pendant une durée imprévisible puis devient doré : cliquez immédiatement ! Le premier clic valide rapporte 100 points, le deuxième 50, et un clic trop tôt coûte 100 points à l’équipe.', '/images/games/headphones.webp'],
+            ['royal_sequence', 'Séquence Royale', 'text', 'memory-sequence-replay', 'inauguration', 'Observez des couleurs ou des objets qui apparaissent un par un, puis reconstituez la séquence dans le même ordre. Trois manches de 5, 7 puis 10 éléments ; chaque élément à la bonne position rapporte 100 points.', '/images/games/pyramid-crown.webp'],
+            ['royal_minefield', 'Champ Miné Royal', 'number', 'turn-based-minefield', 'inauguration', 'Chaque équipe choisit à tour de rôle une case cachée : des points de 50 à 500… ou une bombe qui efface tous ses points. La grille compte 4 cases par équipe et une bombe de moins que d’équipes (2 à 7 équipes).', '/images/games/mall.webp'],
             ['ranking', 'Ordre Royal', 'choice', 'order-board', 'inauguration', 'Reconstituez le bon ordre du premier au dernier.', '/images/games/watch.webp'],
             ['mystery_word', 'Mot Mystère', 'text', 'word-reveal', 'inauguration', 'Retrouvez le mot caché grâce aux indices révélés.', '/images/games/camera.webp'],
             ['sequence', 'Suite Éclair', 'text', 'sequence-board', 'both', 'Trouvez l’élément qui complète la suite visuelle ou numérique.', '/images/games/watch.webp'],
@@ -163,6 +165,8 @@ class MiniGameCatalogSeeder extends Seeder
         $this->seedRoyalSecretCode();
         $this->seedMysteryImages();
         $this->seedRoyalReflex();
+        $this->seedRoyalSequence();
+        $this->seedRoyalMinefield();
 
         $this->content('ranking', 'rank-sizes', 'Quel ordre va du plus petit au plus grand ?', ['Fourmi, chat, éléphant', 'Chat, fourmi, éléphant', 'Éléphant, chat, fourmi', 'Fourmi, éléphant, chat'], 'Fourmi, chat, éléphant');
         $this->content('ranking', 'rank-time', 'Quel ordre chronologique est correct ?', ['Matin, midi, soir', 'Soir, matin, midi', 'Midi, matin, soir', 'Matin, soir, midi'], 'Matin, midi, soir');
@@ -684,6 +688,31 @@ class MiniGameCatalogSeeder extends Seeder
             $this->content('royal_reflex', "royal-reflex-{$number}", 'Attendez le signal doré… puis cliquez !', null, '0', [
                 'min_delay_ms' => 2000,
                 'max_delay_ms' => 6000,
+                'arena' => $number,
+            ]);
+        }
+    }
+
+    private function seedRoyalSequence(): void
+    {
+        // The secret sequence is drawn by the server for each round; contents only select the difficulty.
+        $labels = [1 => 'Facile · 5 couleurs', 2 => 'Moyenne · 7 objets', 3 => 'Difficile · 10 éléments'];
+        foreach ([1, 2, 3] as $round) {
+            foreach (range(1, 5) as $variant) {
+                $this->content('royal_sequence', "royal-sequence-{$round}-{$variant}", 'Observez la séquence, puis reproduisez-la dans l’ordre !', null, '0', [
+                    'round' => $round,
+                    'difficulty' => $labels[$round],
+                    'variant' => $variant,
+                ]);
+            }
+        }
+    }
+
+    private function seedRoyalMinefield(): void
+    {
+        // Bombs and values are placed by the server at launch; each content is one arena.
+        foreach (range(1, 10) as $number) {
+            $this->content('royal_minefield', "royal-minefield-{$number}", 'Choisissez une case. Gagnez des points ou perdez tout !', null, '0', [
                 'arena' => $number,
             ]);
         }

@@ -29,6 +29,9 @@ final class InaugurationRankingResolver
         $isMysteryTimer = $slug === 'mystery_timer';
         $isRoyalPuzzle = $slug === 'royal_puzzle';
         $isClickRoyal = $slug === 'click_royal';
+        if (in_array($slug, ['royal_sequence', 'royal_minefield'], true)) {
+            return $this->resolveByEngineWinner($game, $session, $slug);
+        }
         $scores = $session->scores()
             ->when($isMemory, fn ($query) => $query
                 ->orderByDesc('correct_answers')->orderBy('error_count')->orderBy('response_time_ms'))
@@ -87,6 +90,26 @@ final class InaugurationRankingResolver
             'score' => $winner->score,
             'response_time_ms' => $winner->response_time_ms,
             'tie_break' => $tieBreak,
+        ]);
+
+        return $session->fresh();
+    }
+
+    /** These games settle ties with extra rounds, so the official order never needs a random draw. */
+    private function resolveByEngineWinner(GameSession $game, MiniGameSession $session, string $slug): MiniGameSession
+    {
+        $winner = $session->scores()
+            ->when($slug === 'royal_sequence', fn ($query) => $query
+                ->orderByDesc('correct_answers')->orderByDesc('tie_break_score')->orderBy('response_time_ms')->orderByDesc('moves_count'))
+            ->when($slug === 'royal_minefield', fn ($query) => $query->orderByDesc('score')->orderByDesc('tie_break_score'))
+            ->orderBy('team_id')->firstOrFail();
+        $session->update(['winner_team_id' => $winner->team_id, 'winner_tie_break' => null]);
+        $this->events->record($game, 'ranking.resolved', [
+            'mini_game_session_id' => $session->id,
+            'winner_team_id' => $winner->team_id,
+            'score' => $winner->score,
+            'response_time_ms' => $winner->response_time_ms,
+            'tie_break' => null,
         ]);
 
         return $session->fresh();
