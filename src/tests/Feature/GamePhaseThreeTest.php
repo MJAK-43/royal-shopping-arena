@@ -454,9 +454,15 @@ class GamePhaseThreeTest extends TestCase
 
         for ($position = 1; $position <= 3; $position++) {
             $usage = $session->usages()->whereNull('resolved_at')->with('content')->firstOrFail();
+            $brands = $usage->content->metadata['categories'][0];
+            $this->assertSame('Marque', $brands['label']);
+            // Typed without accents, capitals, spaces or punctuation ("loreal" for "L'Oréal"), a brand still counts.
+            $brand = collect($brands['accepted_words'])->first(fn (string $word) => preg_match("/[^A-Za-z]/", $word) === 1) ?? $brands['accepted_words'][0];
+            $words = explode('|', $usage->content->correct_answer['value']);
+            $words[0] = preg_replace('/[^a-z]/', '', strtolower(\Illuminate\Support\Str::ascii($brand)));
             foreach ($participants as $index => $participant) {
                 $this->withCookie('rsa_reconnect', $participant['token'])->post(route('games.answer', $game), [
-                    'answer' => $usage->content->correct_answer['value'],
+                    'answer' => $index === 1 ? implode('|', $words) : $usage->content->correct_answer['value'],
                     'idempotency_key' => "baccalaureate-{$position}-{$index}",
                 ])->assertRedirect()->assertSessionHasNoErrors();
             }

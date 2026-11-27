@@ -688,9 +688,10 @@ final class MiniGameEngine
         return $score;
     }
 
+    /** Accents, case, spaces and punctuation are ignored: "loreal" matches "L'Oréal". */
     private function plainWord(string $value): string
     {
-        return mb_strtolower(Str::ascii(trim($value)), 'UTF-8');
+        return (string) preg_replace('/[^a-z0-9]/', '', mb_strtolower(Str::ascii(trim($value)), 'UTF-8'));
     }
 
     /** @return array{complete: bool, position: int} */

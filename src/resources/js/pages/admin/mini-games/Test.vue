@@ -120,10 +120,17 @@ const isCorrect = computed(() => (currentQuestion.value ? normalized(answer.valu
 const baccalaureateScore = computed(() => {
     if (props.mini_game.slug !== 'royal_baccalaureate' || !currentQuestion.value) return 0;
     const words = String(answer.value).split('|');
-    const letter = normalized(currentQuestion.value.metadata?.letter ?? '');
+    // Same rule as the server: accents, case, spaces and punctuation are ignored.
+    const plain = (value: string) =>
+        value
+            .normalize('NFD')
+            .replace(/[̀-ͯ]/g, '')
+            .toLocaleLowerCase('fr-FR')
+            .replace(/[^a-z0-9]/g, '');
+    const letter = plain(currentQuestion.value.metadata?.letter ?? '');
     return (currentQuestion.value.metadata?.categories ?? []).filter((category, index) => {
-        const word = normalized(words[index] ?? '');
-        return word.startsWith(letter) && (category.accepted_words ?? []).map(normalized).includes(word);
+        const word = plain(words[index] ?? '');
+        return word.startsWith(letter) && (category.accepted_words ?? []).map(plain).includes(word);
     }).length;
 });
 

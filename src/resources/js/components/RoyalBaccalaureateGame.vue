@@ -25,7 +25,9 @@ const normalized = (value: string) =>
         .trim()
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
-        .toLocaleLowerCase('fr-FR');
+        .toLocaleLowerCase('fr-FR')
+        // Spaces and punctuation are ignored, as on the server: "loreal" matches "L'Oréal".
+        .replace(/[^a-z0-9]/g, '');
 
 watch(
     () => [props.modelValue, props.metadata.categories?.length] as const,
