@@ -2,7 +2,9 @@
 import { computed } from 'vue';
 
 const props = withDefaults(defineProps<{ avatar?: string | null; size?: 'sm' | 'md' | 'lg'; selected?: boolean }>(), {
-    avatar: 'crown-fox', size: 'md', selected: false,
+    avatar: 'crown-fox',
+    size: 'md',
+    selected: false,
 });
 const avatars: Record<string, { emoji: string; gradient: string; label: string }> = {
     'crown-fox': { emoji: '🦊', gradient: 'from-amber-400 to-orange-600', label: 'Renard couronné' },
@@ -26,8 +28,11 @@ const sizes = { sm: 'h-10 w-10 text-xl', md: 'h-14 w-14 text-3xl', lg: 'h-20 w-2
     <span
         class="relative inline-grid shrink-0 place-items-center rounded-[35%] bg-gradient-to-br shadow-lg ring-offset-2 ring-offset-[#170825]"
         :class="[current.gradient, sizes[size], selected ? 'ring-2 ring-amber-300' : 'ring-1 ring-white/20']"
-        :title="current.label" role="img" :aria-label="current.label"
+        :title="current.label"
+        role="img"
+        :aria-label="current.label"
     >
-        <span class="drop-shadow-md">{{ current.emoji }}</span><span class="absolute -right-1 -top-1 text-sm">♛</span>
+        <span class="drop-shadow-md">{{ current.emoji }}</span
+        ><span class="absolute -right-1 -top-1 text-sm">♛</span>
     </span>
 </template>

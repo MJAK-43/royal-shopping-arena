@@ -42,6 +42,13 @@ const finish = async (forced = false) => {
     busy.value = true;
     try {
         if (!props.attemptUrl) {
+            // Test mode: when the time runs out, the word is lost.
+            if (forced) {
+                done.value = true;
+                message.value = `Temps écoulé · le mot était ${props.demoAnswer.toLocaleUpperCase('fr-FR')}.`;
+                emit('completed', false);
+                return;
+            }
             const expected = props.demoAnswer.toLocaleUpperCase('fr-FR');
             const wellPlaced = [...word.value].filter((letter, index) => letter === expected[index]).length;
             bestPlaced.value = Math.max(bestPlaced.value, wellPlaced);

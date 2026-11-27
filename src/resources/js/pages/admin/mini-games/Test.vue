@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
-import { CheckCircle2, ChevronRight, Crown, RotateCcw, Sparkles, XCircle } from 'lucide-vue-next';
-import { computed, ref } from 'vue';
+import { Bot, CheckCircle2, ChevronRight, Clock3, Crown, RotateCcw, Sparkles, XCircle } from 'lucide-vue-next';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import LogicPuzzleInteraction, { type LogicPuzzleMetadata } from '@/components/LogicPuzzleInteraction.vue';
 import MemoryPairsGame, { type MemoryGameState } from '@/components/MemoryPairsGame.vue';
 import MiniGameInteraction from '@/components/MiniGameInteraction.vue';
@@ -84,9 +84,57 @@ const royalNumberReveal = ref<RoyalNumberReveal[]>([]);
 const royalCoinScores = ref<Record<number, number>>({ 1: 0, 2: 0 });
 const royalCoinReveal = ref<RoyalCoinReveal[]>([]);
 const secretCodeState = ref<SecretCodeState | null>(null);
+
+// ---------------------------------------------------------------------------------------------
+// Test mode against the computer: every game is played against a simulated opponent, with a
+// real countdown, and ends with a comparison of both results.
+// ---------------------------------------------------------------------------------------------
+type Outcome = 'win' | 'lose' | 'draw';
+const bot = ref(0);
+const botLastAnswer = ref<string | null>(null);
+const finalResult = ref<{ player: string; bot: string; outcome: Outcome } | null>(null);
+const runId = ref(0);
+const now = ref(Date.now());
+const clockEndsAt = ref<number | null>(null);
+let ticker: ReturnType<typeof setInterval> | undefined;
+onMounted(() => (ticker = setInterval(() => (now.value = Date.now()), 250)));
+onBeforeUnmount(() => ticker && clearInterval(ticker));
+const testRemaining = computed(() => (clockEndsAt.value === null ? null : Math.max(0, Math.ceil((clockEndsAt.value - now.value) / 1000))));
+const clockLabel = computed(() =>
+    testRemaining.value === null
+        ? null
+        : `${String(Math.floor(testRemaining.value / 60)).padStart(2, '0')}:${String(testRemaining.value % 60).padStart(2, '0')}`,
+);
+const GENERIC_SLUGS = ['general_knowledge', 'deduction', 'logic', 'sequence'];
+const random = (max: number) => Math.floor(Math.random() * max);
+const compare = (player: number, opponent: number, higherIsBetter = true): Outcome =>
+    player === opponent ? 'draw' : player > opponent === higherIsBetter ? 'win' : 'lose';
+const finishAgainstComputer = (player: string, opponent: string, outcome: Outcome, delayMs = 0) => {
+    clockEndsAt.value = null;
+    window.setTimeout(() => {
+        finalResult.value = { player, bot: opponent, outcome };
+        completed.value = true;
+    }, delayMs);
+};
+// Secret code: the computer cracks the code after a random delay (or only finds part of it).
+const secretBot = ref({ finishSeconds: 120, cracks: true });
+const secretBotCorrect = computed(() => {
+    if (props.mini_game.slug !== 'royal_secret_code' || testRemaining.value === null) return 0;
+    const elapsed = 180 - testRemaining.value;
+    if (secretBot.value.cracks && elapsed >= secretBot.value.finishSeconds) return 5;
+    return Math.min(secretBot.value.cracks ? 4 : 3, Math.floor((elapsed / secretBot.value.finishSeconds) * 5));
+});
+const roundSeconds = (question: Question | null): number | null => {
+    if (!question) return null;
+    if (props.mini_game.slug === 'royal_pyramid') return 180;
+    if (props.mini_game.slug === 'word_scramble') return 45;
+    if (props.mini_game.slug === 'count_words') return Number(question.metadata?.seconds ?? 45);
+    if (props.mini_game.slug === 'royal_secret_code') return 180;
+    return GENERIC_SLUGS.includes(props.mini_game.slug) ? 30 : null;
+};
 const demoTeams = [
-    { id: 1, name: 'Équipe Rouge', color: '#fb7185' },
-    { id: 2, name: 'Équipe Bleue', color: '#60a5fa' },
+    { id: 1, name: 'Vous', color: '#fb7185' },
+    { id: 2, name: 'Ordinateur', color: '#60a5fa' },
 ];
 const secretProgress = computed<SecretProgress[]>(() => [
     {
@@ -95,13 +143,13 @@ const secretProgress = computed<SecretProgress[]>(() => [
         completed: secretCodeState.value?.completed ?? false,
         elapsed_ms: null,
     },
-    { team: demoTeams[1], correct_count: 3, completed: false, elapsed_ms: null },
+    { team: demoTeams[1], correct_count: secretBotCorrect.value, completed: secretBotCorrect.value === 5, elapsed_ms: null },
 ]);
 const rpsPlayers = [
     { id: 1, nickname: 'Administrateur', team_id: 1 },
-    { id: 2, nickname: 'Adversaire test', team_id: 2 },
+    { id: 2, nickname: 'Ordinateur', team_id: 2 },
 ];
-const royalNumberPlayers = [...rpsPlayers, { id: 3, nickname: 'Joueur test 3', team_id: 3 }, { id: 4, nickname: 'Joueur test 4', team_id: 4 }];
+const royalNumberPlayers = [...rpsPlayers, { id: 3, nickname: 'Ordinateur 2', team_id: 3 }, { id: 4, nickname: 'Ordinateur 3', team_id: 4 }];
 const activeQuestions = computed(() =>
     props.mini_game.slug === 'royal_baccalaureate'
         ? props.questions.slice(0, baccalaureateRoundCount.value)
@@ -114,6 +162,50 @@ const activeQuestions = computed(() =>
               : props.questions,
 );
 const currentQuestion = computed(() => activeQuestions.value[currentIndex.value] ?? null);
+
+// Each question (or the whole pyramid) gets a fresh countdown.
+watch(
+    [() => currentQuestion.value?.id, runId],
+    () => {
+        if (props.mini_game.slug === 'royal_pyramid' && currentIndex.value > 0) return;
+        const seconds = roundSeconds(currentQuestion.value);
+        clockEndsAt.value = seconds === null ? null : Date.now() + seconds * 1000;
+        botLastAnswer.value = null;
+        if (props.mini_game.slug === 'royal_secret_code') secretBot.value = { finishSeconds: 70 + random(100), cracks: Math.random() < 0.85 };
+    },
+    { immediate: true },
+);
+
+const simulateWheel = (segments: (number | '*2' | '/2')[]) => {
+    let total = 0;
+    for (let turn = 0; turn < 3; turn++) {
+        let multiplier = 1;
+        let landed: number | '*2' | '/2';
+        do {
+            landed = segments[random(segments.length)];
+            if (landed === '*2') multiplier *= 2;
+            if (landed === '/2') multiplier *= 0.5;
+        } while (landed === '*2' || landed === '/2');
+        total += Math.round(Number(landed) * multiplier * 100) / 100;
+    }
+    return total;
+};
+
+// The computer answers the same question, with a realistic success rate.
+const botPlays = () => {
+    const question = currentQuestion.value;
+    const slug = props.mini_game.slug;
+    if (slug === 'royal_baccalaureate') return void (bot.value += [1, 2, 3, 3, 4, 5][random(6)]);
+    if (slug === 'count_words') return void (bot.value += [150, 100, 70, 40, 20][random(5)]);
+    if (slug === 'extreme_wheel') {
+        bot.value = simulateWheel(question?.metadata?.segments ?? [100, -100, 200, -200, 300, -300, 500, -500, 1000, -1000, 0, '*2', '/2']);
+        return;
+    }
+    const success = Math.random() < (slug === 'royal_pyramid' ? 0.4 : 0.6);
+    if (success) bot.value += 1;
+    const wrong = (question?.options ?? []).filter((option) => option !== question?.correct_answer);
+    botLastAnswer.value = success ? (question?.correct_answer ?? null) : (wrong[random(wrong.length)] ?? 'pas de réponse');
+};
 const normalized = (value: string | number) => String(value).trim().toLocaleLowerCase('fr-FR');
 const hasAnswer = computed(() => normalized(answer.value).length > 0);
 const isCorrect = computed(() => (currentQuestion.value ? normalized(answer.value) === normalized(currentQuestion.value.correct_answer) : false));
@@ -159,11 +251,8 @@ const validate = () => {
     }
     if (props.mini_game.slug === 'royal_duel') {
         const player = String(answer.value) as 'Roi' | 'Citoyen' | 'Esclave';
-        if (royalDuelInventory.value[1][player] < 1) return;
-        const opponentCards = (['Roi', 'Citoyen', 'Esclave'] as const).flatMap((card) => Array(royalDuelInventory.value[2][card]).fill(card));
+        const opponentCards = ['Roi', 'Citoyen', 'Citoyen', 'Citoyen', 'Esclave'] as const;
         const opponent = opponentCards[Math.floor(Math.random() * opponentCards.length)];
-        royalDuelInventory.value[1][player] -= 1;
-        royalDuelInventory.value[2][opponent] -= 1;
         const wins: Record<string, string> = { Roi: 'Citoyen', Citoyen: 'Esclave', Esclave: 'Roi' };
         if (player === opponent) {
             royalDuelScores.value[1] += 1;
@@ -182,24 +271,120 @@ const validate = () => {
         const base = difference === 0 ? 100 : difference === 1 ? 70 : difference === 2 ? 40 : difference === 3 ? 20 : 0;
         score.value += base + (difference === 0 ? 50 : 0);
         revealed.value = true;
+        botPlays();
         return;
     }
     revealed.value = true;
+    botPlays();
     if (props.mini_game.slug === 'royal_baccalaureate') score.value += baccalaureateScore.value;
     else if (props.mini_game.slug === 'extreme_wheel') score.value = Number(answer.value);
     else if (isCorrect.value) score.value += 1;
 };
 
-const sequenceDemoRound = ref(1);
-
+// Images Mystères: words found, then fewest errors, then time — for both the player and the computer.
+const mysteryTally = ref({ reported: [] as number[], errors: 0, timeMs: 0, botErrors: 0, botTimeMs: 0 });
+const onMysteryResult = (result: { found: boolean; errors: number; elapsedMs: number }) => {
+    if (mysteryTally.value.reported.includes(currentIndex.value)) return;
+    mysteryTally.value.reported.push(currentIndex.value);
+    if (result.found) score.value += 1;
+    mysteryTally.value.errors += result.errors;
+    mysteryTally.value.timeMs += result.found ? result.elapsedMs : 0;
+    const botFound = Math.random() < 0.65;
+    if (botFound) bot.value += 1;
+    mysteryTally.value.botErrors += random(3);
+    mysteryTally.value.botTimeMs += botFound ? 8000 + random(30000) : 0;
+};
 const nextMysteryImages = () => {
+    onMysteryResult({ found: false, errors: 0, elapsedMs: 0 });
+    if (currentIndex.value >= activeQuestions.value.length - 1) {
+        const tally = mysteryTally.value;
+        const outcome =
+            score.value !== bot.value
+                ? compare(score.value, bot.value)
+                : tally.errors !== tally.botErrors
+                  ? compare(tally.errors, tally.botErrors, false)
+                  : compare(tally.timeMs, tally.botTimeMs, false);
+        finishAgainstComputer(
+            `${score.value} mot(s) · ${tally.errors} erreur(s) · ${(tally.timeMs / 1000).toFixed(1)} s`,
+            `${bot.value} mot(s) · ${tally.botErrors} erreur(s) · ${(tally.botTimeMs / 1000).toFixed(1)} s`,
+            outcome,
+        );
+        return;
+    }
     revealed.value = true;
     next();
 };
 
+const onTimerResult = (differenceMs: number) => {
+    const opponent = 150 + random(2350);
+    finishAgainstComputer(
+        `écart ${(differenceMs / 1000).toFixed(2)} s`,
+        `écart ${(opponent / 1000).toFixed(2)} s`,
+        compare(differenceMs, opponent, false),
+        1800,
+    );
+};
+const onPuzzleResult = (result: { correct: number; elapsedMs: number }) => {
+    const opponent = Math.random() < 0.6 ? 16 : 10 + random(6);
+    const opponentMs = 70000 + random(105000);
+    const outcome = result.correct !== opponent ? compare(result.correct, opponent) : compare(result.elapsedMs, opponentMs, false);
+    finishAgainstComputer(
+        `${result.correct}/16 pièces · ${(result.elapsedMs / 1000).toFixed(1)} s`,
+        `${opponent}/16 pièces · ${(opponentMs / 1000).toFixed(1)} s`,
+        outcome,
+        1800,
+    );
+};
+const onClickResult = (clicks: number) => {
+    const opponent = 140 + random(90);
+    finishAgainstComputer(`${clicks} clics`, `${opponent} clics`, compare(clicks, opponent), 1800);
+};
+const onVersusResult = (unit: string) => (result: { player: number; bot: number }) =>
+    finishAgainstComputer(`${result.player} ${unit}`, `${result.bot} ${unit}`, compare(result.player, result.bot), 2500);
+
+const settleSecretCode = () => {
+    if (completed.value || props.mini_game.slug !== 'royal_secret_code') return;
+    const state = secretCodeState.value;
+    const elapsed = 180 - (testRemaining.value ?? 0);
+    const botDone = secretBotCorrect.value === 5;
+    const playerDone = Boolean(state?.completed);
+    const outcome: Outcome =
+        playerDone && botDone
+            ? compare(elapsed, secretBot.value.finishSeconds, false)
+            : playerDone || botDone
+              ? playerDone
+                  ? 'win'
+                  : 'lose'
+              : compare(state?.correct_count ?? 0, secretBotCorrect.value);
+    finishAgainstComputer(
+        playerDone ? `code trouvé en ${elapsed} s` : `${state?.correct_count ?? 0}/5 positions`,
+        botDone ? `code trouvé en ${secretBot.value.finishSeconds} s` : `${secretBotCorrect.value}/5 positions`,
+        outcome,
+        1200,
+    );
+};
+watch(
+    () => secretCodeState.value?.completed,
+    (done) => done && settleSecretCode(),
+);
+
+// When the countdown reaches zero, the round ends for the player (unanswered = wrong).
+watch(testRemaining, (value, previous) => {
+    if (value !== 0 || previous === 0 || completed.value) return;
+    const slug = props.mini_game.slug;
+    if (slug === 'royal_secret_code') return settleSecretCode();
+    if ((GENERIC_SLUGS.includes(slug) || slug === 'royal_pyramid' || slug === 'count_words') && !revealed.value) {
+        revealed.value = true;
+        botPlays();
+    }
+});
+
 const next = () => {
     if (!revealed.value) return;
-    if (currentIndex.value >= activeQuestions.value.length - 1) {
+    // The pyramid shares one timer for its 3 levels: once it is over, the test ends.
+    const pyramidTimeOver = props.mini_game.slug === 'royal_pyramid' && testRemaining.value === 0;
+    if (currentIndex.value >= activeQuestions.value.length - 1 || pyramidTimeOver) {
+        clockEndsAt.value = null;
         completed.value = true;
         return;
     }
@@ -277,6 +462,7 @@ const nextRoyalCoin = () => {
 const completeWord = (found: boolean) => {
     if (found) score.value += 1;
     revealed.value = true;
+    botPlays();
 };
 
 const testSecretCode = (order: string[]) => {
@@ -309,12 +495,42 @@ const restart = () => {
     royalCoinScores.value = { 1: 0, 2: 0 };
     royalCoinReveal.value = [];
     secretCodeState.value = null;
+    bot.value = 0;
+    botLastAnswer.value = null;
+    finalResult.value = null;
+    mysteryTally.value = { reported: [], errors: 0, timeMs: 0, botErrors: 0, botTimeMs: 0 };
+    runId.value += 1;
 };
 
 const completeMemory = (state: MemoryGameState) => {
     memoryResult.value = state;
-    completed.value = true;
+    // The computer also finds the 8 pairs: fewer errors wins, then the fastest.
+    const botErrors = 3 + random(8);
+    const botMs = 45000 + random(65000);
+    const outcome = state.error_count !== botErrors ? compare(state.error_count, botErrors, false) : compare(state.duration_ms ?? 0, botMs, false);
+    finishAgainstComputer(
+        `8/8 paires · ${state.error_count} erreur(s) · ${((state.duration_ms ?? 0) / 1000).toFixed(1)} s`,
+        `8/8 paires · ${botErrors} erreur(s) · ${(botMs / 1000).toFixed(1)} s`,
+        outcome,
+    );
 };
+
+// Final comparison with the computer, for games scored question by question.
+const verdict = computed(() => {
+    if (finalResult.value) return finalResult.value;
+    const slug = props.mini_game.slug;
+    const [player, opponent] =
+        slug === 'rock_paper_scissors'
+            ? [rpsScores.value[1], rpsScores.value[2]]
+            : slug === 'royal_duel'
+              ? [royalDuelScores.value[1], royalDuelScores.value[2]]
+              : slug === 'royal_coin_flip'
+                ? [royalCoinScores.value[1], royalCoinScores.value[2]]
+                : slug === 'royal_number'
+                  ? [royalNumberScores.value[1], Math.max(royalNumberScores.value[2], royalNumberScores.value[3], royalNumberScores.value[4])]
+                  : [score.value, bot.value];
+    return { player: String(player), bot: String(opponent), outcome: compare(player, opponent) };
+});
 </script>
 
 <template>
@@ -386,6 +602,30 @@ const completeMemory = (state: MemoryGameState) => {
                         memoryResult.error_count > 1 ? 's' : ''
                     }}
                 </p>
+                <div class="mx-auto mt-6 grid max-w-xl gap-3 sm:grid-cols-2">
+                    <div class="rounded-2xl border border-amber-300/25 bg-amber-300/10 p-4">
+                        <small class="font-black uppercase tracking-widest text-amber-200">Vous</small>
+                        <strong class="mt-1 block text-xl">{{ verdict.player }}</strong>
+                    </div>
+                    <div class="rounded-2xl border border-sky-300/25 bg-sky-300/10 p-4">
+                        <small class="flex items-center justify-center gap-1 font-black uppercase tracking-widest text-sky-200"
+                            ><Bot class="h-4 w-4" /> Ordinateur</small
+                        >
+                        <strong class="mt-1 block text-xl">{{ verdict.bot }}</strong>
+                    </div>
+                </div>
+                <p
+                    class="mt-5 text-3xl font-black"
+                    :class="verdict.outcome === 'win' ? 'text-emerald-300' : verdict.outcome === 'lose' ? 'text-rose-300' : 'text-amber-200'"
+                >
+                    {{
+                        verdict.outcome === 'win'
+                            ? 'Victoire contre l’ordinateur !'
+                            : verdict.outcome === 'lose'
+                              ? 'L’ordinateur l’emporte'
+                              : 'Égalité'
+                    }}
+                </p>
                 <p class="mt-3 text-violet-100/65">Ce test n’a modifié aucune partie ni aucun score réel.</p>
                 <div class="mt-7 flex flex-wrap justify-center gap-3">
                     <button type="button" class="royal-button royal-button--gold" @click="restart"><RotateCcw class="h-4 w-4" /> Recommencer</button>
@@ -410,7 +650,19 @@ const completeMemory = (state: MemoryGameState) => {
                             {{ ['logic', 'royal_pyramid'].includes(mini_game.slug) ? (mini_game.slug === 'logic' ? 'Défi' : 'Niveau') : 'Manche' }}
                             {{ currentIndex + 1 }} / {{ activeQuestions.length }}
                         </p>
-                        <p class="rounded-full bg-amber-300/10 px-3 py-1 font-black text-amber-200">Score {{ score }}</p>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span
+                                v-if="clockLabel"
+                                class="flex items-center gap-1.5 rounded-full bg-black/30 px-3 py-1 font-black tabular-nums"
+                                :class="(testRemaining ?? 0) <= 10 ? 'text-rose-300' : 'text-white'"
+                            >
+                                <Clock3 class="h-4 w-4" /> {{ clockLabel }}
+                            </span>
+                            <span class="rounded-full bg-amber-300/10 px-3 py-1 font-black text-amber-200">Vous {{ score }}</span>
+                            <span class="flex items-center gap-1 rounded-full bg-sky-300/10 px-3 py-1 font-black text-sky-200">
+                                <Bot class="h-4 w-4" /> Ordinateur {{ bot }}
+                            </span>
+                        </div>
                     </div>
                     <div class="p-6 sm:p-8">
                         <h2 class="text-2xl font-black leading-snug sm:text-3xl">{{ currentQuestion.prompt }}</h2>
@@ -422,6 +674,7 @@ const completeMemory = (state: MemoryGameState) => {
                                 :metadata="currentQuestion.metadata ?? {}"
                                 :correct-answer="currentQuestion.correct_answer"
                                 :revealed="revealed"
+                                :remaining-seconds="testRemaining"
                             />
                             <RoyalBaccalaureateGame
                                 v-else-if="mini_game.slug === 'royal_baccalaureate'"
@@ -499,14 +752,14 @@ const completeMemory = (state: MemoryGameState) => {
                                 :key="currentQuestion.id"
                                 :metadata="currentQuestion.metadata ?? {}"
                                 :demo-answer="currentQuestion.correct_answer"
-                                :remaining-seconds="45"
+                                :remaining-seconds="testRemaining ?? 45"
                                 @completed="completeWord"
                             />
                             <CountWordsRoyalGame
                                 v-else-if="mini_game.slug === 'count_words'"
                                 v-model="answer"
                                 :metadata="currentQuestion.metadata ?? {}"
-                                :remaining-seconds="currentQuestion.metadata?.seconds"
+                                :remaining-seconds="testRemaining ?? currentQuestion.metadata?.seconds"
                                 :revealed="revealed"
                                 :correct-count="Number(currentQuestion.correct_answer)"
                                 @submit="validate"
@@ -516,18 +769,21 @@ const completeMemory = (state: MemoryGameState) => {
                                 :metadata="currentQuestion.metadata ?? {}"
                                 demo
                                 :can-continue="false"
+                                @demo-result="onTimerResult"
                             />
                             <RoyalPuzzleGame
                                 v-else-if="mini_game.slug === 'royal_puzzle'"
                                 :metadata="currentQuestion.metadata ?? {}"
                                 demo
                                 :can-continue="false"
+                                @demo-result="onPuzzleResult"
                             />
                             <ClickRoyalGame
                                 v-else-if="mini_game.slug === 'click_royal'"
                                 :metadata="currentQuestion.metadata ?? {}"
                                 demo
                                 :can-continue="false"
+                                @demo-result="onClickResult"
                             />
                             <ColorWarGame
                                 v-else-if="mini_game.slug === 'color_war'"
@@ -539,13 +795,15 @@ const completeMemory = (state: MemoryGameState) => {
                                 viewer-color="red"
                                 :duration-seconds="30"
                                 demo
+                                @demo-result="onVersusResult('clics')($event)"
                             />
                             <RoyalSecretCodeGame
                                 v-else-if="mini_game.slug === 'royal_secret_code'"
                                 :images="currentQuestion.metadata?.images ?? []"
                                 :state="secretCodeState"
                                 :progress="secretProgress"
-                                :remaining-seconds="180"
+                                :remaining-seconds="testRemaining ?? 180"
+                                :disabled="completed || testRemaining === 0"
                                 :demo-secret="String(currentQuestion.correct_answer).split('|')"
                                 @submit="testSecretCode"
                             />
@@ -556,24 +814,16 @@ const completeMemory = (state: MemoryGameState) => {
                                 :rounds="activeQuestions.length"
                                 :demo-word="currentQuestion.correct_answer"
                                 demo
+                                @demo-result="onMysteryResult"
                             />
-                            <RoyalReflexGame v-else-if="mini_game.slug === 'royal_reflex'" demo />
-                            <template v-else-if="mini_game.slug === 'royal_sequence'">
-                                <div class="mb-4 flex gap-2">
-                                    <button
-                                        v-for="round in [1, 2, 3]"
-                                        :key="round"
-                                        type="button"
-                                        class="royal-button"
-                                        :class="sequenceDemoRound === round ? 'royal-button--gold' : 'royal-button--ghost'"
-                                        @click="sequenceDemoRound = round"
-                                    >
-                                        Manche {{ round }}
-                                    </button>
-                                </div>
-                                <RoyalSequenceGame :demo-round="sequenceDemoRound" :rounds="3" demo />
-                            </template>
-                            <RoyalMinefieldGame v-else-if="mini_game.slug === 'royal_minefield'" demo />
+                            <RoyalReflexGame v-else-if="mini_game.slug === 'royal_reflex'" demo @demo-result="onVersusResult('pts')($event)" />
+                            <RoyalSequenceGame
+                                v-else-if="mini_game.slug === 'royal_sequence'"
+                                :rounds="3"
+                                demo
+                                @demo-result="onVersusResult('pts')($event)"
+                            />
+                            <RoyalMinefieldGame v-else-if="mini_game.slug === 'royal_minefield'" demo @demo-result="onVersusResult('pts')($event)" />
                             <LogicPuzzleInteraction
                                 v-else-if="mini_game.slug === 'logic'"
                                 v-model="answer"
@@ -627,6 +877,9 @@ const completeMemory = (state: MemoryGameState) => {
                             </p>
                             <p class="mt-2 text-violet-100/75">
                                 Bonne réponse : <strong class="text-white">{{ currentQuestion.correct_answer }}</strong>
+                            </p>
+                            <p v-if="botLastAnswer" class="mt-1 flex items-center gap-1.5 text-sky-200">
+                                <Bot class="h-4 w-4" /> L’ordinateur a répondu : <strong>{{ botLastAnswer }}</strong>
                             </p>
                         </div>
 

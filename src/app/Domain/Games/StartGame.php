@@ -36,13 +36,15 @@ final class StartGame
             if ($game->status !== GameStatus::Lobby) {
                 throw ValidationException::withMessages(['game' => 'Cette partie ne peut plus être lancée.']);
             }
+            $selectedTypeIds = $game->settings?->mini_game_type_ids;
             $eligibleTypeCount = MiniGameType::query()
                 ->where('active', true)
                 ->whereIn('gameplay_scope', ['inauguration', 'both'])
+                ->when($selectedTypeIds, fn ($query) => $query->whereIn('id', $selectedTypeIds))
                 ->whereHas('contents', fn ($query) => $query->where('active', true), '>=', 10)
                 ->count();
-            if ($eligibleTypeCount < 2 || AuctionAdvantage::query()->where('active', true)->doesntExist()) {
-                throw ValidationException::withMessages(['game' => "Le catalogue d'épreuves doit contenir au moins deux jeux d'inauguration avec dix défis actifs."]);
+            if ($eligibleTypeCount < 1 || AuctionAdvantage::query()->where('active', true)->doesntExist()) {
+                throw ValidationException::withMessages(['game' => 'Sélectionnez au moins un jeu jouable pour cette partie.']);
             }
 
             $participants = $game->participants()->get(['team_id', 'is_ready']);

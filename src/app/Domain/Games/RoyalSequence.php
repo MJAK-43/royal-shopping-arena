@@ -21,13 +21,13 @@ final class RoyalSequence
 
     public const MODES = ['progressive', 'colors', 'objects', 'mixed'];
 
-    /** Recommended progression: 5 colours, 7 objects, then 10 mixed elements with repetitions. */
+    /** Progression: 3 colours, 4 objects, then 5 mixed elements (repetitions allowed). */
     public const DEFAULT_CONFIG = [
         'mode' => 'progressive',
         'rounds' => [
-            ['length' => 5, 'display_ms' => 2000, 'answer_seconds' => 30],
-            ['length' => 7, 'display_ms' => 1500, 'answer_seconds' => 40],
-            ['length' => 10, 'display_ms' => 1000, 'answer_seconds' => 50],
+            ['length' => 3, 'display_ms' => 2000, 'answer_seconds' => 20],
+            ['length' => 4, 'display_ms' => 1500, 'answer_seconds' => 25],
+            ['length' => 5, 'display_ms' => 1200, 'answer_seconds' => 30],
         ],
     ];
 

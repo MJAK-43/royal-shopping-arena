@@ -1,6 +1,20 @@
 <script setup lang="ts">
 import { Head, Link, router } from '@inertiajs/vue3';
-import { ArrowLeftRight, CheckCircle2, Crown, Download, Link as LinkIcon, Maximize2, Pause, Play, QrCode, SkipForward, XCircle } from 'lucide-vue-next';
+import {
+    ArrowLeftRight,
+    CheckCircle2,
+    Crown,
+    Download,
+    Gamepad2,
+    Pencil,
+    Link as LinkIcon,
+    Maximize2,
+    Pause,
+    Play,
+    QrCode,
+    SkipForward,
+    XCircle,
+} from 'lucide-vue-next';
 import QRCode from 'qrcode';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { echo } from '@/lib/echo';
@@ -20,9 +34,52 @@ const props = defineProps<{
         participant_count: number;
         max_participants: number;
         teams: Team[];
+        selected_mini_game_type_ids: number[] | null;
     };
     viewer: { is_staff: boolean; participant_id: number | null; can_start: boolean };
+    mini_games: { id: number; slug: string; name: string; cover_image: string | null }[];
 }>();
+
+// Organiser settings that stay editable until the game starts.
+const editingTeamId = ref<number | null>(null);
+const teamName = ref('');
+const settingsError = ref('');
+const selectedGames = ref<number[]>([]);
+const syncSelection = () => (selectedGames.value = props.game.selected_mini_game_type_ids ?? props.mini_games.map((miniGame) => miniGame.id));
+syncSelection();
+const selectionChanged = computed(
+    () =>
+        JSON.stringify([...selectedGames.value].sort((a, b) => a - b)) !==
+        JSON.stringify([...(props.game.selected_mini_game_type_ids ?? props.mini_games.map((miniGame) => miniGame.id))].sort((a, b) => a - b)),
+);
+const startRename = (team: Team) => {
+    editingTeamId.value = team.id;
+    teamName.value = team.name;
+    settingsError.value = '';
+};
+const saveTeamName = (team: Team) => {
+    if (!teamName.value.trim()) return;
+    router.post(
+        route('games.teams.rename', { game: props.game.code, team: team.id }),
+        { name: teamName.value.trim() },
+        {
+            preserveScroll: true,
+            onSuccess: () => (editingTeamId.value = null),
+            onError: (errors) => (settingsError.value = errors.name ?? errors.game ?? 'Le nom n’a pas pu être enregistré.'),
+        },
+    );
+};
+const saveGameSelection = () => {
+    settingsError.value = '';
+    router.post(
+        route('games.mini-games.select', { game: props.game.code }),
+        { mini_game_type_ids: selectedGames.value },
+        {
+            preserveScroll: true,
+            onError: (errors) => (settingsError.value = errors.mini_game_type_ids ?? errors.game ?? 'La sélection n’a pas pu être enregistrée.'),
+        },
+    );
+};
 
 const qrCode = ref('');
 const copied = ref(false);
@@ -35,7 +92,9 @@ const joinUrl = computed(() => route('join.create', { code: props.game.code }));
 const me = computed(() =>
     props.game.teams.flatMap((team) => team.participants).find((participant) => participant.id === props.viewer.participant_id),
 );
-const currentTeam = computed(() => props.game.teams.find((team) => team.participants.some((participant) => participant.id === props.viewer.participant_id)));
+const currentTeam = computed(() =>
+    props.game.teams.find((team) => team.participants.some((participant) => participant.id === props.viewer.participant_id)),
+);
 const selectedTeamId = ref<number | null>(currentTeam.value?.id ?? null);
 const remainingSeconds = computed(() =>
     props.game.phase_deadline_at ? Math.max(0, Math.ceil((new Date(props.game.phase_deadline_at).getTime() - now.value) / 1000)) : null,
@@ -45,6 +104,7 @@ let presenceTimer: ReturnType<typeof setInterval>;
 let clockTimer: ReturnType<typeof setInterval>;
 
 const refresh = () => router.reload({ only: ['game', 'viewer'] });
+watch(() => props.game.selected_mini_game_type_ids, syncSelection);
 const toggleReady = () => router.post(route('games.ready', { game: props.game.code }), {}, { preserveScroll: true });
 const changeTeam = () => {
     if (!selectedTeamId.value || selectedTeamId.value === currentTeam.value?.id) return;
@@ -134,7 +194,10 @@ onBeforeUnmount(() => {
     <main class="royal-shell min-h-screen px-5 py-6 text-white lg:px-8">
         <div class="mx-auto max-w-7xl">
             <header class="mb-8 flex flex-wrap items-center justify-between gap-4">
-                <Link :href="viewer.is_staff ? route('dashboard') : route('home')" class="flex items-center gap-2 font-black tracking-wider text-amber-200">
+                <Link
+                    :href="viewer.is_staff ? route('dashboard') : route('home')"
+                    class="flex items-center gap-2 font-black tracking-wider text-amber-200"
+                >
                     <Crown class="h-5 w-5" /> ROYAL SHOPPING ARENA
                 </Link>
                 <span class="rounded-full border border-emerald-300/20 bg-emerald-400/10 px-4 py-2 text-sm font-semibold text-emerald-300"
@@ -158,7 +221,9 @@ onBeforeUnmount(() => {
                     </button>
                     <p class="mt-2 text-sm text-violet-100/55">{{ copied ? 'Code copié !' : 'Touchez le code pour le copier' }}</p>
                     <div class="mt-6 rounded-3xl border border-amber-300/20 bg-white/[0.06] p-4">
-                        <p class="flex items-center justify-center gap-2 font-black text-amber-200"><QrCode class="h-5 w-5" /> Scannez pour rejoindre</p>
+                        <p class="flex items-center justify-center gap-2 font-black text-amber-200">
+                            <QrCode class="h-5 w-5" /> Scannez pour rejoindre
+                        </p>
                         <p class="mt-1 text-xs text-violet-100/55">Le code de la partie sera rempli automatiquement.</p>
                         <button
                             v-if="qrCode"
@@ -170,14 +235,26 @@ onBeforeUnmount(() => {
                             <img :src="qrCode" alt="QR code pour rejoindre la partie" class="w-48 rounded-xl" />
                         </button>
                         <div class="mt-4 grid grid-cols-2 gap-2 text-xs font-bold">
-                            <button type="button" class="flex items-center justify-center gap-1.5 rounded-xl bg-white/10 px-3 py-2.5 hover:bg-white/15" @click="qrOpen = true">
+                            <button
+                                type="button"
+                                class="flex items-center justify-center gap-1.5 rounded-xl bg-white/10 px-3 py-2.5 hover:bg-white/15"
+                                @click="qrOpen = true"
+                            >
                                 <Maximize2 class="h-4 w-4" /> Plein écran
                             </button>
-                            <button type="button" class="flex items-center justify-center gap-1.5 rounded-xl bg-white/10 px-3 py-2.5 hover:bg-white/15" @click="copyJoinLink">
+                            <button
+                                type="button"
+                                class="flex items-center justify-center gap-1.5 rounded-xl bg-white/10 px-3 py-2.5 hover:bg-white/15"
+                                @click="copyJoinLink"
+                            >
                                 <LinkIcon class="h-4 w-4" /> {{ copiedJoinLink ? 'Lien copié !' : 'Copier le lien' }}
                             </button>
                         </div>
-                        <button type="button" class="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-violet-200/60 hover:text-white" @click="downloadQrCode">
+                        <button
+                            type="button"
+                            class="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-violet-200/60 hover:text-white"
+                            @click="downloadQrCode"
+                        >
                             <Download class="h-4 w-4" /> Télécharger le QR code
                         </button>
                     </div>
@@ -277,7 +354,52 @@ onBeforeUnmount(() => {
                     <div class="mb-5">
                         <p class="text-sm font-bold uppercase tracking-[0.2em] text-amber-300">Composition</p>
                         <h2 class="mt-2 text-4xl font-black">Les équipes se rassemblent</h2>
+                        <p v-if="viewer.is_staff && game.status === 'lobby'" class="mt-2 text-sm text-violet-100/55">
+                            Cliquez sur le crayon pour renommer une équipe avant le lancement.
+                        </p>
+                        <p v-if="settingsError" class="mt-2 rounded-xl border border-rose-300/30 bg-rose-300/10 p-3 text-sm font-bold text-rose-200">
+                            {{ settingsError }}
+                        </p>
                     </div>
+                    <section v-if="viewer.is_staff && game.status === 'lobby' && mini_games.length" class="royal-glass mb-5 p-5">
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <h3 class="flex items-center gap-2 text-xl font-black"><Gamepad2 class="h-5 w-5 text-amber-300" /> Jeux de la partie</h3>
+                            <div class="flex flex-wrap gap-2">
+                                <button
+                                    type="button"
+                                    class="royal-button royal-button--ghost !px-3 !py-1.5 text-sm"
+                                    @click="selectedGames = mini_games.map((miniGame) => miniGame.id)"
+                                >
+                                    Tout sélectionner
+                                </button>
+                                <button type="button" class="royal-button royal-button--ghost !px-3 !py-1.5 text-sm" @click="selectedGames = []">
+                                    Tout désélectionner
+                                </button>
+                            </div>
+                        </div>
+                        <p class="mt-1 text-sm text-violet-100/55">
+                            {{ selectedGames.length }} / {{ mini_games.length }} jeux sélectionnés · seuls ces jeux seront tirés au sort.
+                        </p>
+                        <div class="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                            <label
+                                v-for="miniGame in mini_games"
+                                :key="miniGame.id"
+                                class="flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-white/5 p-2"
+                            >
+                                <input v-model="selectedGames" type="checkbox" :value="miniGame.id" class="h-5 w-5 accent-amber-400" />
+                                <img v-if="miniGame.cover_image" :src="miniGame.cover_image" alt="" class="h-8 w-11 rounded-lg object-cover" />
+                                <span class="text-sm font-bold">{{ miniGame.name }}</span>
+                            </label>
+                        </div>
+                        <button
+                            type="button"
+                            class="royal-button royal-button--gold mt-3"
+                            :disabled="!selectionChanged || selectedGames.length === 0"
+                            @click="saveGameSelection"
+                        >
+                            Enregistrer la sélection
+                        </button>
+                    </section>
                     <div class="grid gap-4 md:grid-cols-2">
                         <article
                             v-for="team in game.teams"
@@ -293,7 +415,29 @@ onBeforeUnmount(() => {
                                         >♛</span
                                     >
                                     <div>
-                                        <h3 class="text-xl font-black">{{ team.name }}</h3>
+                                        <form v-if="editingTeamId === team.id" class="flex items-center gap-2" @submit.prevent="saveTeamName(team)">
+                                            <input
+                                                v-model="teamName"
+                                                type="text"
+                                                maxlength="40"
+                                                class="w-40 rounded-xl border border-white/15 bg-slate-950 px-3 py-1.5 font-bold text-white"
+                                                aria-label="Nouveau nom de l’équipe"
+                                            />
+                                            <button type="submit" class="royal-button royal-button--gold !px-3 !py-1.5 text-sm">OK</button>
+                                            <button type="button" class="text-sm text-violet-100/60" @click="editingTeamId = null">Annuler</button>
+                                        </form>
+                                        <h3 v-else class="flex items-center gap-2 text-xl font-black">
+                                            {{ team.name }}
+                                            <button
+                                                v-if="viewer.is_staff && game.status === 'lobby'"
+                                                type="button"
+                                                class="text-violet-200/60 hover:text-amber-200"
+                                                :aria-label="`Renommer ${team.name}`"
+                                                @click="startRename(team)"
+                                            >
+                                                <Pencil class="h-4 w-4" />
+                                            </button>
+                                        </h3>
                                         <p class="text-sm text-violet-100/50">{{ team.participants.length }} membre(s)</p>
                                     </div>
                                 </div>

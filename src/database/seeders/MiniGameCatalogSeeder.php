@@ -9,12 +9,11 @@ use Illuminate\Database\Seeder;
 
 class MiniGameCatalogSeeder extends Seeder
 {
+    /** Choice games whose options are shuffled when seeded, so the answer is never always first. */
+    private const SHUFFLED_OPTIONS = ['general_knowledge', 'deduction', 'logic'];
+
     private const QUESTION_IMAGES = [
         'visual_memory' => '/images/games/camera.webp',
-        'fair_price' => '/images/games/sneaker.webp',
-        'observation' => '/images/games/mall.webp',
-        'image_puzzle' => '/images/games/mall.webp',
-        'store_capture' => '/images/games/mall.webp',
     ];
 
     public function run(): void
@@ -22,9 +21,6 @@ class MiniGameCatalogSeeder extends Seeder
         $types = [
             ['general_knowledge', 'Culture générale', 'choice', 'choice-grid', 'both', 'Choisissez la bonne réponse avant la fin du chrono.', '/images/games/covers/general_knowledge.webp'],
             ['visual_memory', 'Mémoire Flash', 'choice', 'memory-pairs', 'both', 'Retournez deux cartes à la fois et retrouvez les 8 paires de photos. Le classement compare les paires trouvées, puis les erreurs et enfin le temps.', '/images/games/covers/visual_memory.webp'],
-            ['fair_price', 'Le Juste Prix', 'number', 'price-slider', 'inauguration', 'Estimez le prix du produit avec le curseur. La valeur exacte rapporte les points.', '/images/games/covers/fair_price.webp'],
-            ['reflex', 'Réflexes Royaux', 'choice', 'speed-tap', 'both', 'Attendez le signal puis touchez la cible correcte le plus vite possible.', '/images/games/covers/reflex.webp'],
-            ['observation', 'Œil de Lynx', 'choice', 'photo-observation', 'both', 'Inspectez la photo et repérez le détail demandé.', '/images/games/covers/observation.webp'],
             ['logic', 'Logique Express', 'choice', 'logic-puzzle-mix', 'both', 'Résolvez 3 casse-têtes issus de 3 catégories différentes avant la fin du chronomètre. Les catégories et les défis changent à chaque partie.', '/images/games/covers/logic.webp'],
             ['royal_pyramid', 'Pyramide Royale', 'text', 'drag-pyramid', 'inauguration', 'Glissez les 10 objets dans les quatre étages de la pyramide. Trois niveaux partagent un seul chronomètre de 180 secondes.', '/images/games/covers/royal_pyramid.webp'],
             ['royal_baccalaureate', 'Baccalauréat Royal', 'text', 'word-columns', 'inauguration', 'Trouvez en 60 secondes un mot valide pour chacune des cinq catégories avec la lettre imposée. Trois manches par défaut, ou cinq en mode test.', '/images/games/covers/royal_baccalaureate.webp'],
@@ -40,26 +36,12 @@ class MiniGameCatalogSeeder extends Seeder
             ['royal_coin_flip', 'Pile ou Face Royal', 'choice', 'server-coin-duel', 'inauguration', 'Deux joueurs choisissent secrètement Pile ou Face pendant cinq lancers. Chaque bonne prédiction rapporte 1 point et une égalité finale déclenche une mort subite.', '/images/games/covers/royal_coin_flip.webp'],
             ['color_war', 'Guerre des Couleurs', 'number', 'live-team-color-war', 'both', 'Deux camps Rouge et Bleu disposent de 30 secondes pour conquérir la jauge adverse. Chaque clic compte et une égalité à 50/50 relance immédiatement le duel.', '/images/games/covers/color_war.webp'],
             ['royal_secret_code', 'Code Secret Royal', 'text', 'shared-image-mastermind', 'inauguration', 'Replacez cinq photographies dans l’ordre secret généré par le serveur. Les positions exactes sont verrouillées et les équipes disposent de 3 minutes.', '/images/games/covers/royal_secret_code.webp'],
-            ['mystery_images', 'Images Mystères', 'text', 'four-images-one-word', 'inauguration', 'Quatre photographies partagent un point commun : trouvez le mot qui les relie avant la fin du chronomètre. Trois manches de difficulté croissante, une réponse correcte termine la manche pour toute l’équipe.', '/images/games/covers/mystery_images.webp'],
+            ['mystery_images', 'Images Mystères', 'text', 'four-images-one-word', 'inauguration', 'Quatre photographies partagent un point commun : trouvez le mot qui les relie avant la fin du chronomètre. Sept manches de difficulté croissante (2 faciles, 2 moyennes, 3 difficiles) ; une réponse correcte termine la manche pour toute l’équipe.', '/images/games/covers/mystery_images.webp'],
             ['royal_reflex', 'Réflexe Royal', 'number', 'surprise-reflex-button', 'inauguration', 'Le grand bouton reste gris pendant une durée imprévisible puis devient doré : cliquez immédiatement ! Le premier clic valide rapporte 100 points, le deuxième 50, et un clic trop tôt coûte 100 points à l’équipe.', '/images/games/covers/royal_reflex.webp'],
-            ['royal_sequence', 'Séquence Royale', 'text', 'memory-sequence-replay', 'inauguration', 'Observez des couleurs ou des objets qui apparaissent un par un, puis reconstituez la séquence dans le même ordre. Trois manches de 5, 7 puis 10 éléments ; chaque élément à la bonne position rapporte 100 points.', '/images/games/covers/royal_sequence.webp'],
+            ['royal_sequence', 'Séquence Royale', 'text', 'memory-sequence-replay', 'inauguration', 'Observez des couleurs ou des objets qui apparaissent un par un, puis reconstituez la séquence dans le même ordre. Trois manches de 3, 4 puis 5 éléments ; chaque élément à la bonne position rapporte 100 points.', '/images/games/covers/royal_sequence.webp'],
             ['royal_minefield', 'Champ Miné Royal', 'number', 'turn-based-minefield', 'inauguration', 'Chaque équipe choisit à tour de rôle une case cachée : des points de 50 à 500… ou une bombe qui efface tous ses points. La grille compte 4 cases par équipe et une bombe de moins que d’équipes (2 à 7 équipes).', '/images/games/covers/royal_minefield.webp'],
-            ['ranking', 'Ordre Royal', 'choice', 'order-board', 'inauguration', 'Reconstituez le bon ordre du premier au dernier.', '/images/games/covers/ranking.webp'],
-            ['mystery_word', 'Mot Mystère', 'text', 'word-reveal', 'inauguration', 'Retrouvez le mot caché grâce aux indices révélés.', '/images/games/covers/mystery_word.webp'],
-            ['sequence', 'Suite Éclair', 'text', 'sequence-board', 'both', 'Trouvez l’élément qui complète la suite visuelle ou numérique.', '/images/games/covers/sequence.webp'],
-            ['secret_codes', 'Coffre Secret', 'text', 'code-pad', 'both', 'Décodez les indices puis saisissez le code sur le pavé sécurisé.', '/images/games/covers/secret_codes.webp'],
-            ['estimation', 'Estimation Extrême', 'number', 'range-slider', 'inauguration', 'Placez le curseur au plus proche de la valeur réelle.', '/images/games/covers/estimation.webp'],
+            ['sequence', 'Suite Éclair', 'text', 'sequence-board', 'both', 'Trouvez le nombre ou la lettre qui complète la suite. Cinq manches : 2 faciles, 2 moyennes, puis 1 difficile.', '/images/games/covers/sequence.webp'],
             ['deduction', 'Enquête Royale', 'choice', 'clue-board', 'both', 'Croisez les cartes-indices pour identifier l’unique conclusion possible.', '/images/games/covers/deduction.webp'],
-            ['memory_pairs', 'Paires Mystères', 'choice', 'memory-pairs', 'special', 'Retournez les cartes et reformez toutes les paires avec le moins de coups possible.', '/images/games/covers/memory_pairs.webp'],
-            ['image_puzzle', 'Puzzle Photo', 'choice', 'image-puzzle', 'special', 'Recomposez une photographie réelle en replaçant ses fragments.', '/images/games/covers/image_puzzle.webp'],
-            ['color_rush', 'Ruée des Couleurs', 'choice', 'color-rush', 'special', 'Touchez la couleur demandée sans vous laisser tromper par le texte.', '/images/games/covers/color_rush.webp'],
-            ['click_race', 'Course au Clic', 'choice', 'target-rush', 'special', 'Capturez les cibles qui apparaissent avant vos adversaires.', '/images/games/covers/click_race.webp'],
-            ['store_capture', 'Conquête des Boutiques', 'choice', 'map-capture', 'special', 'Contrôlez une carte du centre commercial et sécurisez les zones stratégiques.', '/images/games/covers/store_capture.webp'],
-            ['cooperative_signal', 'Signal Coopératif', 'choice', 'team-signal', 'special', 'Chaque joueur détient une information différente : coordonnez-vous pour trouver le signal.', '/images/games/covers/cooperative_signal.webp'],
-            ['interactive_auction', 'Enchère Interactive', 'number', 'live-auction', 'special', 'Gérez un budget limité et remportez les lots les plus rentables.', '/images/games/covers/interactive_auction.webp'],
-            ['negotiation_market', 'Marché des Alliances', 'choice', 'negotiation', 'special', 'Échangez des ressources temporaires et négociez avant la fermeture du marché.', '/images/games/covers/negotiation_market.webp'],
-            ['draw_mime', 'Dessine ou Mime', 'text', 'host-performance', 'special', 'Faites deviner le mot sans le prononcer ; l’organisateur valide la performance.', '/images/games/covers/draw_mime.webp'],
-            ['wheel_fortune', 'Roue du Destin', 'choice', 'fortune-wheel', 'special', 'Faites tourner la roue et relevez le défi surprise indiqué.', '/images/games/covers/wheel_fortune.webp'],
         ];
 
         foreach ($types as [$slug, $name, $inputType, $mechanic, $scope, $instructions, $cover]) {
@@ -70,9 +52,6 @@ class MiniGameCatalogSeeder extends Seeder
             ]);
         }
 
-        $products = ['baskets', 'appareil photo', 'fauteuil', 'écouteurs', 'sac', 'enceinte', 'console'];
-        $prices = [95, 249, 180, 59, 135, 89, 499];
-        $words = ['montre', 'sac', 'carte', 'couronne', 'vitrine', 'vendeur', 'remise'];
         $memoryPhotos = [
             '/images/games/camera.webp', '/images/games/chair.webp', '/images/games/headphones.webp', '/images/games/mall.webp',
             '/images/games/perfume.webp', '/images/games/sneaker.webp', '/images/games/sunglasses.webp', '/images/games/watch.webp',
@@ -88,70 +67,16 @@ class MiniGameCatalogSeeder extends Seeder
         for ($i = 0; $i < 7; $i++) {
             $n = $i + 4;
             $this->content('visual_memory', "memory-{$n}", "Mémorisez : {$n} · ".($n + 3)." · {$n} · ".($n + 8).'. Quel nombre est répété ?', [(string) $n, (string) ($n + 3), (string) ($n + 8), (string) ($n + 1)], (string) $n, ['memory_images' => $memoryDecks[$i]]);
-            $this->content('fair_price', "price-{$n}", "Estimez le prix affiché de ce produit ({$products[$i]}) : {$prices[$i]} €.", null, (string) $prices[$i]);
-            $target = (string) (20 + $i * 2);
-            $this->content('reflex', "reflex-{$n}", 'Touchez immédiatement le seul nombre pair.', [(string) (11 + $i * 2), (string) (15 + $i * 2), $target, (string) (19 + $i * 2)], $target);
-            $this->content('observation', "observe-{$n}", 'Quel code est différent ?', ["A{$n}B", "A{$n}B", "A{$n}D", "A{$n}B"], "A{$n}D");
             $base = $i + 2;
             $logicAnswer = (string) ($base * 8);
             $this->content('logic', "logic-{$n}", "Quel nombre complète la suite : {$base}, ".($base * 2).', '.($base * 4).', … ?', [$logicAnswer, (string) ($base * 6), (string) ($base * 7), (string) ($base * 9)], $logicAnswer);
-            $this->content('ranking', "rank-{$n}", 'Quel ordre numérique est croissant ?', ["{$n}, ".($n + 5).', '.($n + 12), ($n + 12).", {$n}, ".($n + 5), ($n + 5).", {$n}, ".($n + 12), "{$n}, ".($n + 12).', '.($n + 5)], "{$n}, ".($n + 5).', '.($n + 12));
-            $this->content('mystery_word', "word-{$n}", 'Retrouvez ce mot du commerce : '.mb_strtoupper(mb_substr($words[$i], 0, 1)).str_repeat(' •', mb_strlen($words[$i]) - 1), null, $words[$i]);
-            $step = $i + 2;
-            $sequenceAnswer = (string) ($step * 3);
-            $this->content('sequence', "sequence-{$n}", "Complétez : 0, {$step}, ".($step * 2).', …', null, $sequenceAnswer);
-            $codeAnswer = (string) (($i + 7) * 4);
-            $this->content('secret_codes', "code-{$n}", 'Le code est '.($i + 7).' multiplié par 4.', null, $codeAnswer);
-            $estimateAnswer = (string) (($i + 2) * 60);
-            $this->content('estimation', "estimate-{$n}", 'Combien de minutes dans '.($i + 2).' heure(s) ?', null, $estimateAnswer);
-            $this->content('deduction', "deduce-{$n}", 'Le produit A coûte '.(20 + $i * 5).' € et coûte moins que le produit B. Lequel est le plus cher ?', ['B', 'A', 'Même prix', 'Impossible'], 'B');
         }
 
-        foreach ([
-            'memory_pairs' => ['Trouvez la carte jumelle de la couronne.', ['♕', '★', '◆', '●'], '♕'],
-            'image_puzzle' => ['Quel fragment complète la photographie ?', ['Fragment A', 'Fragment B', 'Fragment C', 'Fragment D'], 'Fragment B'],
-            'color_rush' => ['Touchez BLEU, quelle que soit la couleur du mot.', ['BLEU', 'ROUGE', 'VERT', 'OR'], 'BLEU'],
-            'click_race' => ['Capturez la cible royale.', ['♕', '●', '■', '▲'], '♕'],
-            'store_capture' => ['Quelle zone sécurise deux boutiques adjacentes ?', ['Centre', 'Nord', 'Sud', 'Entrée'], 'Centre'],
-            'cooperative_signal' => ['Combinez les indices de votre équipe : OR + 2.', ['OR2', '2OR', 'OR', '22'], 'OR2'],
-            'interactive_auction' => ['Quel montant engagez-vous sur le lot premium ?', null, '300'],
-            'negotiation_market' => ['Quel accord protège les deux équipes ?', ['Échange équilibré', 'Tout garder', 'Abandon', 'Refus'], 'Échange équilibré'],
-            'draw_mime' => ['Faites deviner : centre commercial.', null, 'centre commercial'],
-            'wheel_fortune' => ['La roue indique Défi Or : choisissez la couronne.', ['♕', '●', '■', '▲'], '♕'],
-        ] as $slug => [$prompt, $options, $correct]) {
-            $this->content($slug, "{$slug}-demo", $prompt, $options, $correct);
-        }
-
-        foreach ([
-            ['capital-france', 'Quelle est la capitale de la France ?', ['Paris', 'Lyon', 'Lille', 'Nice'], 'Paris'],
-            ['planet-red', 'Quelle planète est surnommée la planète rouge ?', ['Mars', 'Vénus', 'Jupiter', 'Mercure'], 'Mars'],
-            ['ocean-largest', 'Quel est le plus grand océan ?', ['Pacifique', 'Atlantique', 'Indien', 'Arctique'], 'Pacifique'],
-            ['author-miserables', 'Qui a écrit Les Misérables ?', ['Victor Hugo', 'Émile Zola', 'Molière', 'Jules Verne'], 'Victor Hugo'],
-            ['water-formula', "Quelle est la formule chimique de l'eau ?", ['H2O', 'CO2', 'O2', 'NaCl'], 'H2O'],
-            ['continents', 'Combien compte-t-on généralement de continents ?', ['7', '5', '6', '8'], '7'],
-            ['moon-earth', 'Quel est le satellite naturel de la Terre ?', ['La Lune', 'Titan', 'Europe', 'Phobos'], 'La Lune'],
-            ['year-leap', 'Combien de jours compte une année bissextile ?', ['366', '365', '364', '367'], '366'],
-            ['language-brazil', 'Quelle est la langue officielle du Brésil ?', ['Portugais', 'Espagnol', 'Français', 'Anglais'], 'Portugais'],
-            ['triangle-sides', 'Combien de côtés possède un triangle ?', ['3', '4', '5', '6'], '3'],
-        ] as [$key, $prompt, $options, $correct]) {
-            $this->content('general_knowledge', $key, $prompt, $options, $correct);
-        }
+        $this->seedQuestionBanks();
 
         $this->content('visual_memory', 'memory-colors-1', 'Dans la séquence OR — VIOLET — BLEU — OR, quelle couleur apparaît deux fois ?', ['Or', 'Violet', 'Bleu', 'Rouge'], 'Or', ['memory_images' => $memoryDecks[7]]);
         $this->content('visual_memory', 'memory-shapes-1', 'Dans la séquence ● ■ ▲ ■, quelle forme apparaît deux fois ?', ['Carré', 'Cercle', 'Triangle', 'Étoile'], 'Carré', ['memory_images' => $memoryDecks[8]]);
         $this->content('visual_memory', 'memory-words-1', 'Dans ROI — TOUR — REINE — ROI, quel mot apparaît deux fois ?', ['ROI', 'TOUR', 'REINE', 'COUR'], 'ROI', ['memory_images' => $memoryDecks[9]]);
-
-        $this->content('fair_price', 'price-headphones', "Quel est le prix affiché d'un casque à 79 € ?", null, '79');
-        $this->content('fair_price', 'price-lamp', "Quel est le prix affiché d'une lampe à 45 € ?", null, '45');
-        $this->content('fair_price', 'price-watch', "Quel est le prix affiché d'une montre à 120 € ?", null, '120');
-
-        $this->content('reflex', 'reflex-gold', 'Touchez la couleur royale demandée : OR.', ['OR', 'BLEU', 'VERT', 'ROUGE'], 'OR');
-        $this->content('reflex', 'reflex-even', 'Touchez le seul nombre pair.', ['7', '9', '12', '15'], '12');
-        $this->content('reflex', 'reflex-letter', 'Touchez la lettre M.', ['N', 'W', 'M', 'V'], 'M');
-
-        $this->content('observation', 'observe-word', 'Quel mot est orthographié différemment ?', ['COURONNE', 'COURONNE', 'COURONE', 'COURONNE'], 'COURONE');
-        $this->content('observation', 'observe-number', 'Quel nombre est différent ?', ['808', '808', '880', '808'], '880');
-        $this->content('observation', 'observe-symbol', 'Quel symbole est unique ?', ['♛', '♛', '♕', '♛'], '♕');
 
         $this->content('logic', 'logic-sequence', 'Quel nombre complète 2, 4, 8, 16, … ?', ['32', '24', '18', '20'], '32');
         $this->content('logic', 'logic-intruder', "Quel élément n'est pas un fruit ?", ['Pomme', 'Poire', 'Carotte', 'Banane'], 'Carotte');
@@ -176,36 +101,14 @@ class MiniGameCatalogSeeder extends Seeder
         $this->seedRoyalSequence();
         $this->seedRoyalMinefield();
 
-        $this->content('ranking', 'rank-sizes', 'Quel ordre va du plus petit au plus grand ?', ['Fourmi, chat, éléphant', 'Chat, fourmi, éléphant', 'Éléphant, chat, fourmi', 'Fourmi, éléphant, chat'], 'Fourmi, chat, éléphant');
-        $this->content('ranking', 'rank-time', 'Quel ordre chronologique est correct ?', ['Matin, midi, soir', 'Soir, matin, midi', 'Midi, matin, soir', 'Matin, soir, midi'], 'Matin, midi, soir');
-        $this->content('ranking', 'rank-numbers', 'Quel ordre est croissant ?', ['3, 12, 40', '12, 3, 40', '40, 12, 3', '3, 40, 12'], '3, 12, 40');
 
-        $this->content('mystery_word', 'word-crown', 'Je se porte sur la tête des souverains. Qui suis-je ?', null, 'couronne');
-        $this->content('mystery_word', 'word-store', "Je possède une vitrine et l'on y fait des achats. Qui suis-je ?", null, 'magasin');
-        $this->content('mystery_word', 'word-king', 'Je règne sur un royaume. Qui suis-je ?', null, 'roi');
-
-        $this->content('sequence', 'sequence-even', 'Complétez : 2, 4, 6, 8, …', null, '10');
-        $this->content('sequence', 'sequence-five', 'Complétez : 5, 10, 15, 20, …', null, '25');
-        $this->content('sequence', 'sequence-letters', 'Complétez : A, C, E, G, …', null, 'I');
-
-        $this->content('secret_codes', 'code-shift', 'Si A=1, B=2 et C=3, que vaut CAB ?', null, '312');
-        $this->content('secret_codes', 'code-reverse', 'Inversez le code 482.', null, '284');
-        $this->content('secret_codes', 'code-sum', 'Le code est la somme de 14 et 9.', null, '23');
-
-        $this->content('estimation', 'estimate-week', 'Combien de jours y a-t-il dans quatre semaines ?', null, '28');
-        $this->content('estimation', 'estimate-dozen', 'Combien d’objets contiennent trois douzaines ?', null, '36');
-        $this->content('estimation', 'estimate-hours', 'Combien d’heures y a-t-il dans deux jours ?', null, '48');
-
-        $this->content('deduction', 'deduce-animal', 'Tous les chats sont des félins. Moka est un chat. Moka est donc…', ['Un félin', 'Un oiseau', 'Un poisson', 'Un reptile'], 'Un félin');
-        $this->content('deduction', 'deduce-color', 'La boîte rouge est à gauche de la bleue. Laquelle est à droite ?', ['La bleue', 'La rouge', 'Aucune', 'Impossible'], 'La bleue');
-        $this->content('deduction', 'deduce-age', 'Lina est plus âgée que Sam. Qui est le plus jeune ?', ['Sam', 'Lina', 'Même âge', 'Impossible'], 'Sam');
 
         foreach ([
             ['double_score', 'Multiplicateur ×2', 'Double les points gagnés pendant cette inauguration.', null, true],
             ['score_bonus', 'Bonus de score', 'Ajoute 200 points au score final de la manche.', null, true],
             ['extra_joker', 'Joker royal', 'Accorde un joker utilisable pendant le mini-jeu.', null, false],
-            ['hint', 'Indice royal', 'Révèle un indice supplémentaire.', ['logic', 'mystery_word', 'deduction'], false],
-            ['second_attempt', 'Seconde tentative', 'Autorise une seconde réponse sur une question.', ['fair_price', 'estimation', 'sequence'], false],
+            ['hint', 'Indice royal', 'Révèle un indice supplémentaire.', ['logic', 'deduction'], false],
+            ['second_attempt', 'Seconde tentative', 'Autorise une seconde réponse sur une question.', ['sequence'], false],
             ['penalty_shield', 'Bouclier de manche', 'Protège contre une pénalité du mini-jeu.', null, false],
         ] as [$key, $name, $description, $compatible, $active]) {
             AuctionAdvantage::query()->updateOrCreate(['key' => $key], [
@@ -223,13 +126,49 @@ class MiniGameCatalogSeeder extends Seeder
         MiniGameContent::query()->updateOrCreate(['content_key' => $key], [
             'mini_game_type_id' => $type->id,
             'prompt' => $prompt,
-            'options' => $options,
+            'options' => $options && in_array($typeSlug, self::SHUFFLED_OPTIONS, true) ? $this->shuffled($options, $key) : $options,
             'correct_answer' => ['value' => $correct],
             // Question photos are fixed per game so that changing a catalog cover never alters a question.
             'metadata' => $metadata ?? (isset(self::QUESTION_IMAGES[$typeSlug]) ? ['image' => self::QUESTION_IMAGES[$typeSlug]] : null),
             'difficulty' => 1,
             'active' => true,
         ]);
+    }
+
+    /** Stable per question, so reseeding never moves an answer during a live game. */
+    private function shuffled(array $options, string $key): array
+    {
+        usort($options, fn (string $left, string $right) => strcmp(md5($key.$left), md5($key.$right)));
+
+        return $options;
+    }
+
+    private function seedQuestionBanks(): void
+    {
+        foreach (require __DIR__.'/data/general_knowledge.php' as [$key, $prompt, $options, $correct]) {
+            $this->content('general_knowledge', $key, $prompt, $options, $correct);
+        }
+        foreach (require __DIR__.'/data/deduction.php' as [$key, $prompt, $options, $correct]) {
+            $this->content('deduction', $key, $prompt, $options, $correct);
+        }
+        foreach (require __DIR__.'/data/sequence.php' as [$key, $difficulty, $prompt, $answer]) {
+            $this->content('sequence', $key, $prompt, null, $answer, [
+                'round' => $difficulty,
+                'difficulty' => [1 => 'Facile', 2 => 'Moyenne', 3 => 'Difficile'][$difficulty],
+            ]);
+        }
+        $this->retireContentsOutside('general_knowledge', array_column(require __DIR__.'/data/general_knowledge.php', 0));
+        $this->retireContentsOutside('deduction', array_column(require __DIR__.'/data/deduction.php', 0));
+        $this->retireContentsOutside('sequence', array_column(require __DIR__.'/data/sequence.php', 0));
+    }
+
+    /** Older generated questions stay in the database for game history, but are no longer drawn. */
+    private function retireContentsOutside(string $typeSlug, array $keys): void
+    {
+        MiniGameContent::query()
+            ->where('mini_game_type_id', MiniGameType::query()->where('slug', $typeSlug)->value('id'))
+            ->whereNotIn('content_key', $keys)
+            ->update(['active' => false]);
     }
 
     private function seedLogicPuzzles(): void
@@ -640,6 +579,10 @@ class MiniGameCatalogSeeder extends Seeder
             ['ENERGIE', 3, 'concept', ['mi-6b83b16c1a', 'mi-3465a64b74', 'mi-f621efeeca', 'mi-e35b242239']],
             ['LUMIERE', 3, 'concept', ['mi-5328dc229a', 'mi-2f4c09c09b', 'mi-690cb78203', 'mi-b5feb4a84b']],
             ['COURAGE', 3, 'concept', ['mi-531a715612', 'mi-d8eed57523', 'mi-f2f753bb58', 'mi-2be875be8e']],
+            ['LUNE', 1, 'object', ['mi-0cb7c2fff7', 'mi-b565a9256a', 'mi-fce77211d8', 'mi-1772fba906']],
+            ['ECOLE', 2, 'association', ['mi-f105e33f62', 'mi-e741517b32', 'mi-19f71c9154', 'mi-c4413f89d2']],
+            ['SAGESSE', 3, 'concept', ['mi-b9ef5c9684', 'mi-bc83e18ed2', 'mi-acae76a8ee', 'mi-5b679589be']],
+            ['PAIX', 3, 'concept', ['mi-f90b3ba4b4', 'mi-86c43cb551', 'mi-85f9ad9a75', 'mi-4103ff1b44']],
         ];
 
         foreach ($puzzles as $index => [$word, $round, $category, $images]) {
@@ -672,7 +615,7 @@ class MiniGameCatalogSeeder extends Seeder
     private function seedRoyalSequence(): void
     {
         // The secret sequence is drawn by the server for each round; contents only select the difficulty.
-        $labels = [1 => 'Facile · 5 couleurs', 2 => 'Moyenne · 7 objets', 3 => 'Difficile · 10 éléments'];
+        $labels = [1 => 'Facile · 3 couleurs', 2 => 'Moyenne · 4 objets', 3 => 'Difficile · 5 éléments'];
         foreach ([1, 2, 3] as $round) {
             foreach (range(1, 5) as $variant) {
                 $this->content('royal_sequence', "royal-sequence-{$round}-{$variant}", 'Observez la séquence, puis reproduisez-la dans l’ordre !', null, '0', [

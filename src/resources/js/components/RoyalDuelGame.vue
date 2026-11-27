@@ -148,7 +148,10 @@ onBeforeUnmount(stopCountdown);
         <div v-else-if="isPrivatePlayer && !hasDeposited(viewer)" class="private-hand">
             <div class="private-title">
                 <LockKeyhole />
-                <div><strong>Votre main privée</strong><span>Votre choix reste invisible jusqu’au second dépôt.</span></div>
+                <div>
+                    <strong>Votre main privée</strong
+                    ><span>Nouvelle main de 5 cartes à chaque confrontation · votre choix reste invisible jusqu’au second dépôt.</span>
+                </div>
             </div>
             <div class="hand-grid">
                 <button

@@ -47,7 +47,10 @@ const props = withDefaults(
     }>(),
     { state: null, round: 1, rounds: 5, viewerTeamId: null, isStaff: false, disabled: false, demo: false, teamLabel: undefined },
 );
-const emit = defineEmits<{ press: [payload: { early: boolean; reaction_ms: number | null }] }>();
+const emit = defineEmits<{
+    press: [payload: { early: boolean; reaction_ms: number | null }];
+    demoResult: [result: { player: number; bot: number }];
+}>();
 
 type Phase = 'idle' | 'countdown' | 'waiting' | 'signal' | 'closed';
 
@@ -55,7 +58,21 @@ const clockOffset = ref(0);
 const now = ref(Date.now());
 const goldShownAt = ref<number | null>(null);
 const localPress = ref<{ early: boolean; reaction_ms: number | null } | null>(null);
-const practice = ref({ countdownEndsAt: 0, signalAt: 0, score: 0, falseStarts: 0, best: null as number | null });
+const DEMO_ROUNDS = 5;
+// Test mode: 5 rounds against the computer, which also reacts to the signal (and sometimes jumps the gun).
+const practice = ref({
+    round: 0,
+    countdownEndsAt: 0,
+    signalAt: 0,
+    score: 0,
+    falseStarts: 0,
+    best: null as number | null,
+    botScore: 0,
+    botReaction: null as number | null,
+    botFalseStart: false,
+    settled: false,
+    outcome: '',
+});
 let frame = 0;
 
 const serverNow = () => now.value + clockOffset.value;
@@ -96,18 +113,59 @@ const press = () => {
     localPress.value = { early, reaction_ms: reaction };
     if ('vibrate' in navigator) navigator.vibrate?.(early ? [80, 40, 80] : 40);
     if (props.demo) {
-        practice.value.score += early ? -config.value.false_start_penalty : config.value.first_points;
         if (early) practice.value.falseStarts++;
         else practice.value.best = practice.value.best === null ? reaction : Math.min(practice.value.best, reaction ?? Infinity);
+        settleDemoRound();
         return;
     }
     emit('press', { early, reaction_ms: reaction });
 };
 
+const demoOver = computed(() => props.demo && practice.value.round >= DEMO_ROUNDS && practice.value.settled);
+const displayRound = computed(() => (props.demo ? Math.max(1, practice.value.round) : props.round));
+const displayRounds = computed(() => (props.demo ? DEMO_ROUNDS : props.rounds));
+
+// Same scoring as a real round: first valid click +100, second +50, false start −100.
+const settleDemoRound = () => {
+    if (!props.demo || practice.value.settled || !practice.value.signalAt) return;
+    const player = localPress.value;
+    const { first_points: first, second_points: second, false_start_penalty: penalty } = config.value;
+    const botValid = !practice.value.botFalseStart;
+    const playerValid = Boolean(player && !player.early);
+    let outcome: string;
+    if (player?.early) practice.value.score -= penalty;
+    if (!botValid) practice.value.botScore -= penalty;
+    if (playerValid && botValid) {
+        const playerFirst = (player!.reaction_ms ?? Infinity) <= (practice.value.botReaction ?? Infinity);
+        practice.value.score += playerFirst ? first : second;
+        practice.value.botScore += playerFirst ? second : first;
+        outcome = playerFirst ? 'Vous êtes le plus rapide !' : 'L’ordinateur a été plus rapide.';
+    } else if (playerValid) {
+        practice.value.score += first;
+        outcome = 'L’ordinateur a fait un faux départ : vous marquez.';
+    } else if (botValid) {
+        practice.value.botScore += first;
+        outcome = player?.early ? 'Faux départ : l’ordinateur marque.' : 'Trop tard : l’ordinateur marque.';
+    } else {
+        outcome = 'Double faux départ !';
+    }
+    practice.value.outcome = outcome;
+    practice.value.settled = true;
+    if (practice.value.round >= DEMO_ROUNDS) emit('demoResult', { player: practice.value.score, bot: practice.value.botScore });
+};
+
 const startDemo = () => {
+    if (demoOver.value) {
+        Object.assign(practice.value, { round: 0, score: 0, falseStarts: 0, best: null, botScore: 0 });
+    }
     const start = Date.now();
     localPress.value = null;
     goldShownAt.value = null;
+    practice.value.round++;
+    practice.value.settled = false;
+    practice.value.outcome = '';
+    practice.value.botFalseStart = Math.random() < 0.08;
+    practice.value.botReaction = 230 + Math.round(Math.random() * 220);
     practice.value.countdownEndsAt = start + 3000;
     practice.value.signalAt = start + 3000 + 2000 + Math.round(Math.random() * 4000);
 };
@@ -115,6 +173,7 @@ const startDemo = () => {
 const tick = () => {
     now.value = Date.now();
     if (phase.value === 'signal' && goldShownAt.value === null) goldShownAt.value = performance.now();
+    if (props.demo && phase.value === 'closed') settleDemoRound();
     frame = requestAnimationFrame(tick);
 };
 
@@ -144,12 +203,13 @@ onBeforeUnmount(() => cancelAnimationFrame(frame));
                 <div>
                     <small class="text-[0.7rem] font-black uppercase tracking-widest text-violet-200/60">Score</small>
                     <strong class="block text-2xl text-amber-300"> {{ demo ? practice.score : (ownTeam?.points ?? 0) }} pts </strong>
+                    <small v-if="demo" class="text-violet-100/55">Ordinateur : {{ practice.botScore }} pts</small>
                 </div>
                 <div class="text-center">
                     <small class="text-[0.7rem] font-black uppercase tracking-widest text-violet-200/60">
                         {{ state?.tie_break ? 'Départage' : 'Manche' }}
                     </small>
-                    <strong class="block text-xl">{{ round }} / {{ rounds }}</strong>
+                    <strong class="block text-xl">{{ displayRound }} / {{ displayRounds }}</strong>
                 </div>
                 <div class="text-right">
                     <small class="text-[0.7rem] font-black uppercase tracking-widest text-violet-200/60">Faux départs</small>
@@ -214,11 +274,29 @@ onBeforeUnmount(() => cancelAnimationFrame(frame));
         </div>
 
         <div v-if="demo" class="space-y-2">
-            <button type="button" class="royal-button royal-button--gold w-full" @click="startDemo">
-                <RotateCcw v-if="practice.signalAt" class="h-5 w-5" /> {{ practice.signalAt ? 'Nouvelle manche' : 'Lancer une manche d’essai' }}
+            <div v-if="practice.settled" class="rounded-2xl border border-amber-300/25 bg-amber-300/10 p-3 text-center">
+                <strong class="block text-amber-100">{{ practice.outcome }}</strong>
+                <small class="text-violet-100/60">
+                    Ordinateur : {{ practice.botFalseStart ? 'faux départ' : `${practice.botReaction} ms` }}
+                    <template v-if="own?.reaction_ms"> · vous : {{ own.reaction_ms }} ms</template>
+                </small>
+                <p v-if="demoOver" class="mt-2 text-lg font-black">
+                    Score final : vous {{ practice.score }} – ordinateur {{ practice.botScore }} ·
+                    {{ practice.score > practice.botScore ? 'Victoire !' : practice.score < practice.botScore ? 'Défaite' : 'Égalité' }}
+                </p>
+            </div>
+            <button v-if="!practice.round || practice.settled" type="button" class="royal-button royal-button--gold w-full" @click="startDemo">
+                <RotateCcw v-if="demoOver" class="h-5 w-5" />
+                {{
+                    !practice.round
+                        ? 'Lancer la manche 1 contre l’ordinateur'
+                        : demoOver
+                          ? 'Rejouer les 5 manches'
+                          : `Manche suivante (${practice.round + 1}/${DEMO_ROUNDS})`
+                }}
             </button>
             <p class="text-center text-xs text-violet-100/50">
-                Prototype local : cliquez sur le bouton gris pour simuler un faux départ. Le chronométrage réel est géré côté serveur.
+                Mode test : cliquez sur le bouton gris pour simuler un faux départ. Le chronométrage réel est géré côté serveur.
                 <template v-if="practice.best !== null"> Meilleur temps : {{ practice.best }} ms.</template>
             </p>
         </div>

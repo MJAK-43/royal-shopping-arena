@@ -133,11 +133,11 @@ class RoyalSequenceAndMinefieldTest extends TestCase
         $game = $this->launch($game, $organizer);
 
         $round = $this->current($session);
-        $this->assertSame([5, 2000, 30, 'colors'], [$round['length'], $round['display_ms'], $round['answer_seconds'], $round['mode']]);
-        $this->assertCount(5, array_unique($round['sequence']));
+        $this->assertSame([3, 2000, 20, 'colors'], [$round['length'], $round['display_ms'], $round['answer_seconds'], $round['mode']]);
+        $this->assertCount(3, array_unique($round['sequence']));
         $this->assertEmpty(array_diff($round['sequence'], RoyalSequence::COLORS));
         $displayEnd = Carbon::parse($round['display_ends_at']);
-        $this->assertEqualsWithDelta($displayEnd->copy()->addSeconds(30 + RoyalSequence::REVEAL_SECONDS)->getTimestamp(), $game->phase_deadline_at->getTimestamp(), 1);
+        $this->assertEqualsWithDelta($displayEnd->copy()->addSeconds(20 + RoyalSequence::REVEAL_SECONDS)->getTimestamp(), $game->phase_deadline_at->getTimestamp(), 1);
 
         Carbon::setTestNow(Carbon::parse($round['countdown_ends_at'])->addMilliseconds(500));
         $this->withCookie('rsa_reconnect', $participants[0]['token'])->get(route('games.play', $game))
@@ -148,11 +148,11 @@ class RoyalSequenceAndMinefieldTest extends TestCase
         $this->withCookie('rsa_reconnect', $participants[0]['token'])->get(route('games.play', $game))
             ->assertInertia(fn (Assert $page) => $page->where('phase_data.mini_game.royal_sequence.sequence', null)
                 ->where('phase_data.mini_game.royal_sequence.revealed', false));
-        $this->submit($game, $participants[0], array_slice($round['sequence'], 0, 4), 'too-short')->assertSessionHasErrors('sequence');
+        $this->submit($game, $participants[0], array_slice($round['sequence'], 0, 2), 'too-short')->assertSessionHasErrors('sequence');
         $this->submit($game, $participants[0], $round['sequence'], 'team-one-perfect')->assertSessionHasNoErrors();
         $this->submit($game, $participants[0], $round['sequence'], 'team-one-again')->assertSessionHasErrors('sequence');
 
-        // Swapping the second and third elements keeps 3 of 5 positions.
+        // Swapping the second and third elements keeps only the first of the 3 positions.
         $partial = $round['sequence'];
         [$partial[1], $partial[2]] = [$partial[2], $partial[1]];
         Carbon::setTestNow($displayEnd->copy()->addSeconds(5));
@@ -161,12 +161,12 @@ class RoyalSequenceAndMinefieldTest extends TestCase
         $this->withCookie('rsa_reconnect', $participants[1]['token'])->get(route('games.play', $game))
             ->assertInertia(fn (Assert $page) => $page->where('phase_data.mini_game.royal_sequence.revealed', true)
                 ->where('phase_data.mini_game.royal_sequence.sequence', $round['sequence'])
-                ->where('phase_data.mini_game.royal_sequence.team_answer.correct_positions', [0, 3, 4]));
+                ->where('phase_data.mini_game.royal_sequence.team_answer.correct_positions', [0]));
 
         Carbon::setTestNow($game->fresh()->phase_deadline_at);
         $this->artisan('games:advance-expired')->assertSuccessful();
         $second = $this->current($session);
-        $this->assertSame([2, 7, 'objects'], [$second['position'], $second['length'], $second['mode']]);
+        $this->assertSame([2, 4, 'objects'], [$second['position'], $second['length'], $second['mode']]);
         $this->assertEmpty(array_diff($second['sequence'], RoyalSequence::OBJECTS));
         Carbon::setTestNow(Carbon::parse($second['display_ends_at'])->addSeconds(3));
         $this->submit($game, $participants[0], $second['sequence'], 'team-one-second')->assertSessionHasNoErrors();
@@ -174,7 +174,7 @@ class RoyalSequenceAndMinefieldTest extends TestCase
         $this->artisan('games:advance-expired')->assertSuccessful();
 
         $third = $this->current($session);
-        $this->assertSame([10, 'mixed'], [$third['length'], $third['mode']]);
+        $this->assertSame([5, 'mixed'], [$third['length'], $third['mode']]);
         foreach (array_slice($third['sequence'], 1) as $index => $item) {
             $this->assertNotSame($third['sequence'][$index], $item, 'Deux éléments identiques ne se suivent jamais.');
         }
@@ -183,10 +183,10 @@ class RoyalSequenceAndMinefieldTest extends TestCase
 
         $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
         $scores = $session->scores()->orderBy('team_id')->get();
-        $this->assertSame([12, 3], $scores->pluck('correct_answers')->all());
-        $this->assertSame([1200, 300], $scores->pluck('score')->all());
+        $this->assertSame([7, 1], $scores->pluck('correct_answers')->all());
+        $this->assertSame([700, 100], $scores->pluck('score')->all());
         $this->assertSame([2, 0], $scores->pluck('tie_break_score')->all());
-        $this->assertSame([2000 + 3000 + 50000, 5000 + 40000 + 50000], $scores->pluck('response_time_ms')->all());
+        $this->assertSame([2000 + 3000 + 30000, 5000 + 25000 + 30000], $scores->pluck('response_time_ms')->all());
         $this->assertSame(1000, $game->teams()->orderBy('id')->value('points'));
         app(InaugurationRankingResolver::class)->resolve($game->fresh());
         $this->assertSame($scores[0]->team_id, $session->fresh()->winner_team_id);

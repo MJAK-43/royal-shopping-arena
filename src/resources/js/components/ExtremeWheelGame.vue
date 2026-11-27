@@ -145,6 +145,15 @@ const wheelBackground = computed(
             </div>
         </div>
 
+        <div
+            v-if="complete && !spinning"
+            class="mt-6 rounded-3xl border border-amber-300/40 bg-gradient-to-r from-amber-300/20 to-violet-500/20 p-6 text-center"
+        >
+            <p class="text-sm font-black uppercase tracking-[0.2em] text-amber-200">Score final</p>
+            <strong class="mt-1 block text-6xl font-black" :class="total < 0 ? 'text-rose-300' : 'text-amber-200'">{{ total }}</strong>
+            <p class="mt-1 text-violet-100/65">points après les 3 tours ({{ turns.map((turn) => turn.value).join(' + ') }})</p>
+        </div>
+
         <div class="mt-6 flex flex-wrap gap-3">
             <button
                 type="button"

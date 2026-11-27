@@ -100,6 +100,23 @@ Photographies Wikimedia Commons, recadrées en 640×480. Les noms de fichiers so
 - `mystery/mi-81702d6f94.webp` — [World Map 1689.JPG](https://commons.wikimedia.org/wiki/File:World_Map_1689.JPG) · Gerard van Schagen · Public domain
 - `mystery/mi-dbc1170a92.webp` — [Ukraine entry stamp Boryspil.jpg](https://commons.wikimedia.org/wiki/File:Ukraine_entry_stamp_Boryspil.jpg) · Cpenyak787 · CC BY-SA 4.0
 
+- `mystery/mi-0cb7c2fff7.webp` — [Full moon over Gullmarn fjord at Holma Marina 2.jpg](https://commons.wikimedia.org/wiki/File:Full_moon_over_Gullmarn_fjord_at_Holma_Marina_2.jpg) · W.carter · CC BY-SA 4.0
+- `mystery/mi-b565a9256a.webp` — [Waxing Crescent Moon in Kurseong September 2026 by Paramanu Sarkar.jpg](https://commons.wikimedia.org/wiki/File:Waxing_Crescent_Moon_in_Kurseong_September_2026_by_Paramanu_Sarkar.jpg) · Paramanu Sarkar · CC BY-SA 4.0
+- `mystery/mi-fce77211d8.webp` — [Earthset (art002e009288).jpg](https://commons.wikimedia.org/wiki/File:Earthset_(art002e009288).jpg) · NASA · Public domain
+- `mystery/mi-1772fba906.webp` — [Aldrin Apollo 11.jpg](https://commons.wikimedia.org/wiki/File:Aldrin_Apollo_11.jpg) · Neil A. Armstrong · Public domain
+- `mystery/mi-f105e33f62.webp` — [Education, school, classroom, blackboard, teacher Fortepan 3612.jpg](https://commons.wikimedia.org/wiki/File:Education,_school,_classroom,_blackboard,_teacher_Fortepan_3612.jpg) · FOTO:Fortepan — ID 3612: Adományozó/Donor: Unknown. · Public domain
+- `mystery/mi-e741517b32.webp` — [Ouachita Parish Schools school bus at Swartz Elementary.jpeg](https://commons.wikimedia.org/wiki/File:Ouachita_Parish_Schools_school_bus_at_Swartz_Elementary.jpeg) · Ktkvtsh · CC BY-SA 4.0
+- `mystery/mi-19f71c9154.webp` — [Dalby State School, Pencil posts, 2019.jpg](https://commons.wikimedia.org/wiki/File:Dalby_State_School,_Pencil_posts,_2019.jpg) · Unidentified · CC BY 4.0
+- `mystery/mi-c4413f89d2.webp` — [Back to school snacks water bottle notebook backpack (20503811429).jpg](https://commons.wikimedia.org/wiki/File:Back_to_school_snacks_water_bottle_notebook_backpack_(20503811429).jpg) · Personal Creations · CC BY 2.0
+- `mystery/mi-b9ef5c9684.webp` — [Tawny wiki edit1.jpg](https://commons.wikimedia.org/wiki/File:Tawny_wiki_edit1.jpg) · K.-M. Hansche - Edited by: Arad · CC BY-SA 2.5
+- `mystery/mi-bc83e18ed2.webp` — [Bearded man smoking pipe-3013924.jpg](https://commons.wikimedia.org/wiki/File:Bearded_man_smoking_pipe-3013924.jpg) · ThuyHaBich · CC0
+- `mystery/mi-acae76a8ee.webp` — [Old Books 01.JPG](https://commons.wikimedia.org/wiki/File:Old_Books_01.JPG) · Ch. Maderthoner · CC0
+- `mystery/mi-5b679589be.webp` — [Buddha Shakyamuni Seated in Meditation (Dhyanamudra).jpg](https://commons.wikimedia.org/wiki/File:Buddha_Shakyamuni_Seated_in_Meditation_(Dhyanamudra).jpg) · Art Institute of Chicago · CC0
+- `mystery/mi-f90b3ba4b4.webp` — [Dove olive branch relief Saint Peter's Basilica Vatican City.jpg](https://commons.wikimedia.org/wiki/File:Dove_olive_branch_relief_Saint_Peter%27s_Basilica_Vatican_City.jpg) · Jebulon · CC0
+- `mystery/mi-86c43cb551.webp` — [Shining Peace in the Sky.jpg](https://commons.wikimedia.org/wiki/File:Shining_Peace_in_the_Sky.jpg) · Marko Kafé · CC BY-SA 4.0
+- `mystery/mi-85f9ad9a75.webp` — [Lake with Calm Reflection and Cloudy Sky.jpg](https://commons.wikimedia.org/wiki/File:Lake_with_Calm_Reflection_and_Cloudy_Sky.jpg) · Deshna Subramanian · CC0
+- `mystery/mi-4103ff1b44.webp` — [Smiling girl holding a lotus flower.jpg](https://commons.wikimedia.org/wiki/File:Smiling_girl_holding_a_lotus_flower.jpg) · Basile Morin · CC BY-SA 4.0
+
 ## Couvertures des mini-jeux
 
 Photographies Wikimedia Commons recadrées en 800×450.

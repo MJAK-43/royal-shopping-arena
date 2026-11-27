@@ -53,6 +53,8 @@ class GamePlayController extends Controller
             ->get(['team_id', 'nickname'])
             ->groupBy('team_id')
             ->map(fn ($participants) => $participants->first()->nickname)
+            // A team renamed by the organiser keeps its own name instead of its captain's nickname.
+            ->except($game->teams()->where('name_customized', true)->pluck('id')->all())
             ->all();
         $round = $game->rounds()->where('number', $game->current_round)->first();
         $phaseData = [];
@@ -115,7 +117,9 @@ class GamePlayController extends Controller
             $answerCount = $isMemory
                 ? MemoryGameAttempt::query()->where('mini_game_session_id', $miniGame->id)->whereNotNull('completed_at')->count()
                 : ($usage ? Answer::query()->where('mini_game_session_id', $miniGame->id)->where('mini_game_content_id', $usage->mini_game_content_id)->count() : 0);
-            $participantCount = $game->participants()->whereIn('team_id', $miniGame->scores()->pluck('team_id'))->count();
+            $isCaptainDuel = in_array($miniGame->type->slug, MiniGameEngine::CAPTAIN_DUELS, true);
+            $participantCount = $game->participants()->whereIn('team_id', $miniGame->scores()->pluck('team_id'))
+                ->when($isCaptainDuel, fn ($query) => $query->where('is_captain', true))->count();
             $clickEligibleTeamIds = collect();
             $clickEligible = true;
             if ($miniGame->type->slug === 'click_royal' && $usage) {
@@ -152,7 +156,7 @@ class GamePlayController extends Controller
                     ->get()
                 : collect();
             $rpsPlayers = $miniGame->type->slug === 'rock_paper_scissors'
-                ? $game->participants()->whereIn('team_id', $miniGame->scores()->pluck('team_id'))
+                ? $game->participants()->whereIn('team_id', $miniGame->scores()->pluck('team_id'))->where('is_captain', true)
                     ->orderBy('id')->get(['id', 'nickname', 'avatar', 'team_id'])
                 : collect();
             $rpsReveal = $miniGame->type->slug === 'rock_paper_scissors' && $answerCount >= 2 && $usage
@@ -167,7 +171,7 @@ class GamePlayController extends Controller
                     ])
                 : collect();
             $royalDuelPlayers = $miniGame->type->slug === 'royal_duel'
-                ? $game->participants()->whereIn('team_id', $miniGame->scores()->pluck('team_id'))
+                ? $game->participants()->whereIn('team_id', $miniGame->scores()->pluck('team_id'))->where('is_captain', true)
                     ->orderBy('id')->get(['id', 'nickname', 'avatar', 'team_id'])
                 : collect();
             $royalDuelAnswers = $miniGame->type->slug === 'royal_duel' && $usage
@@ -184,22 +188,12 @@ class GamePlayController extends Controller
                 ])->values()
                 : collect();
             $royalDuelInventory = $miniGame->type->slug === 'royal_duel'
-                ? $royalDuelPlayers->mapWithKeys(function ($duelist) use ($miniGame) {
-                    $used = Answer::query()
-                        ->where('mini_game_session_id', $miniGame->id)
-                        ->where('participant_id', $duelist->id)
-                        ->get(['answer'])
-                        ->countBy(fn (Answer $answer) => (string) data_get($answer->answer, 'value', ''));
-
-                    return [$duelist->id => [
-                        'Roi' => max(0, 1 - (int) ($used['Roi'] ?? 0)),
-                        'Citoyen' => max(0, 3 - (int) ($used['Citoyen'] ?? 0)),
-                        'Esclave' => max(0, 1 - (int) ($used['Esclave'] ?? 0)),
-                    ]];
-                })
+                // Each confrontation starts again with a full hand: 1 Roi, 3 Citoyens, 1 Esclave.
+                ? $royalDuelPlayers->mapWithKeys(fn ($duelist) => [$duelist->id => ['Roi' => 1, 'Citoyen' => 3, 'Esclave' => 1]])
                 : collect();
             $royalChancePlayers = in_array($miniGame->type->slug, ['royal_number', 'royal_coin_flip'], true)
                 ? $game->participants()->whereIn('team_id', $miniGame->scores()->pluck('team_id'))
+                    ->when($isCaptainDuel, fn ($query) => $query->where('is_captain', true))
                     ->orderBy('id')->get(['id', 'nickname', 'avatar', 'team_id'])
                 : collect();
             $royalChanceAnswers = in_array($miniGame->type->slug, ['royal_number', 'royal_coin_flip'], true) && $usage
@@ -343,6 +337,8 @@ class GamePlayController extends Controller
                         ? (bool) $memoryAttempt?->completed_at
                         : ((bool) $ownAnswer
                             || ($miniGame->type->slug === 'click_royal' && ! $clickEligible)
+                            // Teammates watch while their captain plays the duel.
+                            || ($isCaptainDuel && $participant && ! $participant->is_captain)
                             || ($miniGame->type->slug === 'royal_number' && ! $royalNumberEligible)),
                     'own_answer' => $ownAnswer ? (string) data_get($ownAnswer->answer, 'value', '') : null,
                     'pyramid_feedback' => $pyramidFeedback,

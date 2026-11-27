@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CheckCircle2, RotateCcw, XCircle } from 'lucide-vue-next';
+import { CheckCircle2, Clock3, RotateCcw, XCircle } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
 export type PyramidCategory = { level: number; label: string; slots: number };
@@ -18,8 +18,9 @@ const props = withDefaults(
         correctAnswer?: string;
         revealed?: boolean;
         disabled?: boolean;
+        remainingSeconds?: number | null;
     }>(),
-    { feedback: null, correctAnswer: '', revealed: false, disabled: false },
+    { feedback: null, correctAnswer: '', revealed: false, disabled: false, remainingSeconds: null },
 );
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>();
 
@@ -56,6 +57,11 @@ const derivedFeedback = computed<Record<string, boolean> | null>(() => {
     const correct = parse(props.correctAnswer);
     return Object.fromEntries(items.value.map((item) => [item.id, placements.value[item.id] === correct[item.id]]));
 });
+const clock = computed(() =>
+    props.remainingSeconds === null
+        ? null
+        : `${String(Math.floor(Math.max(0, props.remainingSeconds) / 60)).padStart(2, '0')}:${String(Math.max(0, props.remainingSeconds) % 60).padStart(2, '0')}`,
+);
 const correctCount = computed(() => Object.values(derivedFeedback.value ?? {}).filter(Boolean).length);
 
 const emitPlacements = () => {
@@ -114,9 +120,18 @@ const reset = () => {
                 <p class="text-xs font-black uppercase tracking-[0.18em] text-amber-300">{{ metadata.round_label ?? 'Classement royal' }}</p>
                 <p class="mt-1 text-sm text-violet-100/60">Glissez une photo ou touchez-la, puis choisissez un étage.</p>
             </div>
-            <button v-if="!locked" type="button" class="royal-button royal-button--ghost !px-4 !py-2" @click="reset">
-                <RotateCcw class="h-4 w-4" /> Réinitialiser
-            </button>
+            <div class="flex items-center gap-3">
+                <span
+                    v-if="clock"
+                    class="flex items-center gap-2 rounded-full bg-black/30 px-4 py-2 text-xl font-black tabular-nums"
+                    :class="(remainingSeconds ?? 0) <= 20 ? 'text-rose-300' : 'text-amber-200'"
+                >
+                    <Clock3 class="h-5 w-5" /> {{ clock }}
+                </span>
+                <button v-if="!locked" type="button" class="royal-button royal-button--ghost !px-4 !py-2" @click="reset">
+                    <RotateCcw class="h-4 w-4" /> Réinitialiser
+                </button>
+            </div>
         </div>
 
         <div class="pyramid-stage">
@@ -129,7 +144,7 @@ const reset = () => {
                 @drop="drop($event, category.level)"
                 @click.self="selectedItem && place(selectedItem, category.level)"
             >
-                <span class="floor-label">Étage {{ category.level }} · {{ category.label }}</span>
+                <span class="floor-label">Étage {{ category.level }}</span>
                 <div class="floor-slots">
                     <button
                         v-for="slot in category.slots"

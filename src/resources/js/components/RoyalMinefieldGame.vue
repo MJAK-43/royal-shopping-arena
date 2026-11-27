@@ -43,7 +43,7 @@ const props = withDefaults(
     }>(),
     { state: null, viewerTeamId: null, isStaff: false, disabled: false, demo: false, teamLabel: undefined },
 );
-const emit = defineEmits<{ pick: [cell: number]; expired: [] }>();
+const emit = defineEmits<{ pick: [cell: number]; expired: []; demoResult: [result: { player: number; bot: number }] }>();
 
 const DEMO_TEAMS: MinefieldTeam[] = [
     { id: 1, name: 'Rouge', color: '#fb7185' },
@@ -83,8 +83,13 @@ const activeTeamId = computed(() => {
     if (!props.demo) return props.state?.active_team_id ?? null;
     return board.value && !board.value.finished ? DEMO_TEAMS[demoTurn.value % DEMO_TEAMS.length].id : null;
 });
+// Test mode: the admin plays the Red team; the three other teams are played by the computer.
+const PLAYER_TEAM_ID = 1;
 const canPick = computed(
-    () => (props.demo ? Boolean(board.value && !board.value.finished) : Boolean(props.state?.can_pick)) && !props.disabled && !pending.value,
+    () =>
+        (props.demo ? Boolean(board.value && !board.value.finished && activeTeamId.value === PLAYER_TEAM_ID) : Boolean(props.state?.can_pick)) &&
+        !props.disabled &&
+        !pending.value,
 );
 const turnRemaining = computed(() => {
     if (props.demo || !props.state?.turn_ends_at) return null;
@@ -105,8 +110,8 @@ const scoreboard = computed(() => {
 });
 const ranking = computed(() => (props.demo ? null : board.value?.kind === 'tiebreak' ? (props.state?.teams ?? []) : null));
 
-const open = (index: number) => {
-    if (!canPick.value || board.value?.revealed[String(index)]) return;
+const open = (index: number, byComputer = false) => {
+    if ((!canPick.value && !byComputer) || board.value?.revealed[String(index)]) return;
     if (props.demo) {
         const teamId = activeTeamId.value as number;
         const cell = demoCells.value[index];
@@ -122,6 +127,10 @@ const open = (index: number) => {
         };
         demoTurn.value++;
         lastOpened.value = String(index);
+        if (board.value?.finished) {
+            const others = DEMO_TEAMS.filter((team) => team.id !== PLAYER_TEAM_ID).map((team) => demoPoints.value[String(team.id)] ?? 0);
+            emit('demoResult', { player: demoPoints.value[String(PLAYER_TEAM_ID)] ?? 0, bot: Math.max(...others) });
+        }
         return;
     }
     pending.value = true;
@@ -153,12 +162,25 @@ watch(
         if (added) lastOpened.value = added;
     },
 );
+// The computer teams think for a moment, then open a random hidden cell.
+let computerTimer: ReturnType<typeof setTimeout> | undefined;
+watch([activeTeamId, () => Object.keys(demoRevealed.value).length], ([teamId]) => {
+    if (!props.demo || !board.value || board.value.finished || teamId === PLAYER_TEAM_ID || teamId === null) return;
+    clearTimeout(computerTimer);
+    computerTimer = setTimeout(() => {
+        const hidden = demoCells.value.map((_, index) => index).filter((index) => !demoRevealed.value[String(index)]);
+        if (hidden.length) open(hidden[Math.floor(Math.random() * hidden.length)], true);
+    }, 900);
+});
 watch(turnRemaining, (value, previous) => {
     if (value === 0 && previous !== 0) emit('expired');
 });
 
 onMounted(() => (timer = setInterval(() => (now.value = Date.now()), 250)));
-onBeforeUnmount(() => timer && clearInterval(timer));
+onBeforeUnmount(() => {
+    if (timer) clearInterval(timer);
+    clearTimeout(computerTimer);
+});
 </script>
 
 <template>
@@ -184,7 +206,7 @@ onBeforeUnmount(() => timer && clearInterval(timer));
             <div v-if="board && !board.finished" class="turn-banner mt-4" :style="{ borderColor: teamById(activeTeamId)?.color }">
                 <Flag class="h-5 w-5" :style="{ color: teamById(activeTeamId)?.color }" />
                 <strong class="flex-1">
-                    {{ canPick && !demo ? 'À vous de jouer : choisissez une case !' : `Au tour de l’équipe ${label(teamById(activeTeamId))}` }}
+                    {{ canPick ? 'À vous de jouer : choisissez une case !' : `Au tour de l’équipe ${label(teamById(activeTeamId))}` }}
                 </strong>
                 <span
                     v-if="turnRemaining !== null"
@@ -247,7 +269,7 @@ onBeforeUnmount(() => timer && clearInterval(timer));
                 <RotateCcw v-if="board" class="h-5 w-5" /> {{ board ? 'Nouvelle partie' : 'Démarrer la partie' }}
             </button>
             <p class="text-center text-xs text-violet-100/50">
-                Prototype : 4 équipes, 16 cases, 3 bombes, redistribuées aléatoirement à chaque partie.
+                Mode test : vous jouez l’équipe Rouge contre 3 équipes jouées par l’ordinateur · 16 cases, 3 bombes, redistribuées à chaque partie.
             </p>
         </div>
 

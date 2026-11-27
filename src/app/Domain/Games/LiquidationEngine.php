@@ -50,12 +50,17 @@ final class LiquidationEngine
 
         if (! $match->mini_game_type_id && $match->duel_mode !== 'rps') {
             $inaugurationTypeId = $game->miniGameSessions()->latest('id')->value('mini_game_type_id');
-            $eligible = MiniGameType::query()
+            $liquidationGames = MiniGameType::query()
                 ->where('active', true)
                 ->whereIn('gameplay_scope', ['liquidation', 'both'])
                 ->when($inaugurationTypeId, fn ($query) => $query->whereKeyNot($inaugurationTypeId))
                 ->whereHas('contents', fn ($query) => $query->where('active', true), '>=', 3)
                 ->get();
+            // Prefer the games selected for this game; any duel game remains available as a fallback.
+            $selectedTypeIds = $game->settings?->mini_game_type_ids;
+            $eligible = $selectedTypeIds
+                ? $liquidationGames->whereIn('id', $selectedTypeIds)->values()->whenEmpty(fn () => $liquidationGames)
+                : $liquidationGames;
             if ($eligible->isEmpty()) {
                 throw ValidationException::withMessages(['liquidation' => 'Aucune épreuve de liquidation compatible n’est disponible.']);
             }

@@ -12,13 +12,14 @@ class Team extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['game_session_id', 'name', 'color', 'emblem', 'points', 'status', 'is_immune'];
+    protected $fillable = ['game_session_id', 'name', 'name_customized', 'color', 'emblem', 'points', 'status', 'is_immune'];
 
     protected function casts(): array
     {
         return [
             'status' => TeamStatus::class,
             'is_immune' => 'boolean',
+            'name_customized' => 'boolean',
         ];
     }
 

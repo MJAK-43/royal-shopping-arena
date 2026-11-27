@@ -23,7 +23,7 @@ const props = withDefaults(
     }>(),
     { presentedAt: null, hasAnswered: false, allAnswered: false, eligible: true, results: () => [], disabled: false, demo: false, canContinue: true },
 );
-const emit = defineEmits<{ finish: [clicks: number[]]; continue: [] }>();
+const emit = defineEmits<{ finish: [clicks: number[]]; continue: []; demoResult: [clicks: number] }>();
 const now = ref(Date.now());
 const demoPresentedAt = ref<number | null>(null);
 const clickTimes = ref<number[]>([]);
@@ -55,6 +55,7 @@ const finish = () => {
     if (submitted.value || !props.eligible || (props.disabled && !props.demo)) return;
     submitted.value = true;
     if (!props.demo) emit('finish', clickTimes.value);
+    else emit('demoResult', clickTimes.value.length);
 };
 
 const reset = () => {

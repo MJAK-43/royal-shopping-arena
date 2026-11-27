@@ -14,21 +14,35 @@ const props = defineProps<{
     disabled?: boolean;
     demo?: boolean;
 }>();
-const emit = defineEmits<{ click: [count: number] }>();
+const emit = defineEmits<{ click: [count: number]; demoResult: [result: { player: number; bot: number }] }>();
 const now = ref(Date.now());
 const optimisticRed = ref(0);
 const optimisticBlue = ref(0);
 const demoRed = ref(0);
 const demoBlue = ref(0);
-const demoColor = ref<'red' | 'blue'>('red');
+const demoStartedAt = ref<number | null>(null);
+const demoReported = ref(false);
 let clock: ReturnType<typeof setInterval>;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let pending = 0;
-const startsAt = computed(() => (props.presentedAt ? new Date(props.presentedAt).getTime() + 3000 : Date.now()));
+const startsAt = computed(() =>
+    props.demo ? (demoStartedAt.value ?? now.value) + 3000 : props.presentedAt ? new Date(props.presentedAt).getTime() + 3000 : Date.now(),
+);
 const endsAt = computed(() => startsAt.value + (props.durationSeconds ?? 30) * 1000);
 const countdown = computed(() => Math.max(0, Math.ceil((startsAt.value - now.value) / 1000)));
-const remaining = computed(() => (props.demo ? (props.durationSeconds ?? 30) : Math.max(0, (endsAt.value - now.value) / 1000)));
-const running = computed(() => props.demo || (countdown.value === 0 && remaining.value > 0));
+const remaining = computed(() =>
+    props.demo && demoStartedAt.value === null ? (props.durationSeconds ?? 30) : Math.max(0, (endsAt.value - now.value) / 1000),
+);
+const demoStarted = computed(() => demoStartedAt.value !== null);
+const running = computed(() => (!props.demo || demoStarted.value) && countdown.value === 0 && remaining.value > 0);
+const demoFinished = computed(() => props.demo && demoStarted.value && remaining.value === 0);
+// Test mode: the admin plays Red against the computer, which clicks Blue at a human-like pace.
+const startDemo = () => {
+    demoRed.value = 0;
+    demoBlue.value = 0;
+    demoReported.value = false;
+    demoStartedAt.value = Date.now();
+};
 const redTotal = computed(() => (props.demo ? demoRed.value : props.redClicks + optimisticRed.value));
 const blueTotal = computed(() => (props.demo ? demoBlue.value : props.blueClicks + optimisticBlue.value));
 const redPercent = computed(() => Math.max(0, Math.min(100, 50 + (redTotal.value - blueTotal.value) * 0.5)));
@@ -54,16 +68,27 @@ const press = (color?: 'red' | 'blue') => {
     const activeColor = color ?? props.viewerColor;
     if (!activeColor || !running.value || props.disabled) return;
     if (props.demo) {
-        activeColor === 'red' ? demoRed.value++ : demoBlue.value++;
+        if (activeColor === 'red') demoRed.value++;
         return;
     }
-    activeColor === 'red' ? optimisticRed.value++ : optimisticBlue.value++;
+    if (activeColor === 'red') optimisticRed.value++;
+    else optimisticBlue.value++;
     pending++;
     navigator.vibrate?.(12);
     if (flushTimer) clearTimeout(flushTimer);
     flushTimer = setTimeout(flush, 120);
 };
-onMounted(() => (clock = setInterval(() => (now.value = Date.now()), 50)));
+onMounted(
+    () =>
+        (clock = setInterval(() => {
+            now.value = Date.now();
+            if (props.demo && running.value && Math.random() < 0.31) demoBlue.value++;
+            if (demoFinished.value && !demoReported.value) {
+                demoReported.value = true;
+                emit('demoResult', { player: demoRed.value, bot: demoBlue.value });
+            }
+        }, 50)),
+);
 watch(
     () => props.redClicks,
     () => (optimisticRed.value = 0),
@@ -104,25 +129,27 @@ onBeforeUnmount(() => {
             <div class="red-fill" :style="{ width: redPercent + '%' }">{{ redPercent.toFixed(0) }}%</div>
             <div class="blue-fill" :style="{ width: bluePercent + '%' }">{{ bluePercent.toFixed(0) }}%</div>
         </div>
-        <div v-if="countdown > 0" class="countdown">
+        <div v-if="countdown > 0 && (!demo || demoStarted)" class="countdown">
             <span>Préparez-vous</span><strong>{{ countdown }}</strong>
         </div>
         <div v-if="demo" class="demo-switch">
-            <button :class="{ active: demoColor === 'red' }" @click="demoColor = 'red'">Jouer Rouge</button
-            ><button :class="{ active: demoColor === 'blue' }" @click="demoColor = 'blue'">Jouer Bleu</button>
+            <span v-if="demoFinished" class="demo-result">
+                {{ demoRed > demoBlue ? 'Victoire de Rouge (vous) !' : demoRed < demoBlue ? 'Victoire de Bleu (ordinateur)' : 'Égalité parfaite' }}
+            </span>
+            <button v-if="!demoStarted || demoFinished" class="active" @click="startDemo">
+                {{ demoStarted ? 'Rejouer contre l’ordinateur' : 'Lancer le duel contre l’ordinateur' }}
+            </button>
+            <span v-else class="demo-result">Vous êtes Rouge · l’ordinateur joue Bleu</span>
         </div>
         <button
             v-if="viewerColor || demo"
             type="button"
             class="battle-button"
-            :class="demo ? demoColor : viewerColor"
+            :class="demo ? 'red' : viewerColor"
             :disabled="disabled || !running"
-            @pointerdown.prevent="press(demo ? demoColor : undefined)"
+            @pointerdown.prevent="press(demo ? 'red' : undefined)"
         >
-            <span>CLIQUEZ !</span
-            ><strong>{{
-                demo ? (demoColor === 'red' ? demoRed : demoBlue) : personalClicks + (viewerColor === 'red' ? optimisticRed : optimisticBlue)
-            }}</strong
+            <span>CLIQUEZ !</span><strong>{{ demo ? demoRed : personalClicks + (viewerColor === 'red' ? optimisticRed : optimisticBlue) }}</strong
             ><small>clics personnels</small>
         </button>
         <p v-else class="spectator">Écran public · suivez la jauge en temps réel</p>
@@ -281,6 +308,11 @@ small {
     padding: 10px;
     border-radius: 12px;
     background: #ffffff12;
+}
+.demo-result {
+    align-self: center;
+    font-weight: 900;
+    color: #fde68a;
 }
 .demo-switch button.active {
     outline: 2px solid #fde68a;

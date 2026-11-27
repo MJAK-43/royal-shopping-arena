@@ -17,6 +17,7 @@ class GameSetting extends Model
             'last_place_revenge_round' => 'integer',
             'phase_duration_seconds' => 'integer',
             'question_duration_seconds' => 'integer',
+            'mini_game_type_ids' => 'array',
         ];
     }
 

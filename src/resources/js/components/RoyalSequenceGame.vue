@@ -66,7 +66,7 @@ const props = withDefaults(
     }>(),
     { state: null, position: 1, rounds: 3, isStaff: false, disabled: false, demo: false, demoRound: 1, teamLabel: undefined },
 );
-const emit = defineEmits<{ submit: [sequence: string[]]; expired: [] }>();
+const emit = defineEmits<{ submit: [sequence: string[]]; expired: []; demoResult: [result: { player: number; bot: number }] }>();
 
 const COLORS: Record<string, { label: string; color: string }> = {
     red: { label: 'Rouge', color: '#ef4444' },
@@ -89,9 +89,9 @@ const OBJECTS: Record<string, { label: string; icon: Component }> = {
     heart: { label: 'Cœur', icon: Heart },
 };
 const DEMO_ROUNDS = [
-    { length: 5, display_ms: 2000, answer_seconds: 30, mode: 'colors' },
-    { length: 7, display_ms: 1500, answer_seconds: 40, mode: 'objects' },
-    { length: 10, display_ms: 1000, answer_seconds: 50, mode: 'mixed' },
+    { length: 3, display_ms: 2000, answer_seconds: 20, mode: 'colors' },
+    { length: 4, display_ms: 1500, answer_seconds: 25, mode: 'objects' },
+    { length: 5, display_ms: 1200, answer_seconds: 30, mode: 'mixed' },
 ];
 
 type Timeline = {
@@ -110,6 +110,8 @@ const memorized = ref<string[] | null>(null);
 const picks = ref<(string | null)[]>([]);
 const demoTimeline = ref<Timeline | null>(null);
 const demoSubmitted = ref<string[] | null>(null);
+// Test mode: three rounds in a row against the computer, which also tries to remember each sequence.
+const match = ref({ round: 0, player: 0, bot: 0, botRound: null as number | null, settled: false });
 const notifiedEnd = ref(false);
 let frame = 0;
 
@@ -177,8 +179,24 @@ const submit = () => {
     if (props.demo) demoSubmitted.value = [...sequence];
     else emit('submit', [...sequence]);
 };
+const demoOver = computed(() => props.demo && match.value.round >= DEMO_ROUNDS.length && match.value.settled);
+const settleDemoRound = () => {
+    if (!props.demo || match.value.settled || !demoTimeline.value) return;
+    const length = demoTimeline.value.length;
+    // The computer forgets more elements as the sequence gets longer.
+    const botCorrect = Math.max(0, length - Math.floor(Math.random() * (match.value.round + 1)));
+    match.value.botRound = botCorrect;
+    match.value.player += correctPositions.value.length * 100;
+    match.value.bot += botCorrect * 100;
+    match.value.settled = true;
+    if (match.value.round >= DEMO_ROUNDS.length) emit('demoResult', { player: match.value.player, bot: match.value.bot });
+};
 const startDemo = () => {
-    const settings = DEMO_ROUNDS[Math.min(3, Math.max(1, props.demoRound)) - 1];
+    if (demoOver.value) Object.assign(match.value, { round: 0, player: 0, bot: 0 });
+    match.value.round++;
+    match.value.settled = false;
+    match.value.botRound = null;
+    const settings = DEMO_ROUNDS[match.value.round - 1];
     const palette =
         settings.mode === 'colors'
             ? Object.keys(COLORS)
@@ -207,6 +225,7 @@ const startDemo = () => {
 
 const tick = () => {
     now.value = Date.now();
+    if (props.demo && phase.value === 'reveal') settleDemoRound();
     frame = requestAnimationFrame(tick);
 };
 
@@ -242,14 +261,6 @@ watch(answerRemaining, (value) => {
         emit('expired');
     }
 });
-watch(
-    () => props.demoRound,
-    () => {
-        demoTimeline.value = null;
-        demoSubmitted.value = null;
-        memorized.value = null;
-    },
-);
 
 onMounted(() => (frame = requestAnimationFrame(tick)));
 onBeforeUnmount(() => cancelAnimationFrame(frame));
@@ -262,7 +273,11 @@ onBeforeUnmount(() => cancelAnimationFrame(frame));
                 <div>
                     <small class="text-[0.7rem] font-black uppercase tracking-widest text-amber-200">Défi de mémoire</small>
                     <strong class="block">
-                        {{ state?.tie_break ? 'Manche de départage' : `Manche ${demo ? demoRound : position} / ${rounds}` }}
+                        {{
+                            state?.tie_break
+                                ? 'Manche de départage'
+                                : `Manche ${demo ? Math.max(1, match.round) : position} / ${demo ? DEMO_ROUNDS.length : rounds}`
+                        }}
                         <span v-if="timeline" class="text-violet-100/55">· {{ timeline.length }} éléments</span>
                     </strong>
                 </div>
@@ -386,12 +401,23 @@ onBeforeUnmount(() => cancelAnimationFrame(frame));
         </div>
 
         <div v-if="demo" class="space-y-2">
-            <button type="button" class="royal-button royal-button--gold w-full" @click="startDemo">
-                {{ demoTimeline ? 'Rejouer la manche' : 'Commencer' }}
+            <div v-if="match.settled" class="rounded-2xl border border-amber-300/25 bg-amber-300/10 p-3 text-center">
+                <strong class="block text-amber-100"> Ordinateur : {{ match.botRound }} / {{ timeline?.length }} positions exactes </strong>
+                <small class="text-violet-100/60">Total : vous {{ match.player }} pts – ordinateur {{ match.bot }} pts</small>
+                <p v-if="demoOver" class="mt-2 text-lg font-black">
+                    {{ match.player > match.bot ? 'Victoire !' : match.player < match.bot ? 'L’ordinateur gagne' : 'Égalité' }}
+                </p>
+            </div>
+            <button v-if="!match.round || match.settled" type="button" class="royal-button royal-button--gold w-full" @click="startDemo">
+                {{
+                    !match.round
+                        ? 'Commencer la manche 1 contre l’ordinateur'
+                        : demoOver
+                          ? 'Rejouer les 3 manches'
+                          : `Manche suivante (${match.round + 1}/${DEMO_ROUNDS.length})`
+                }}
             </button>
-            <p class="text-center text-xs text-violet-100/50">
-                Démo locale : dans le jeu réel, la séquence est tirée et chronométrée par le serveur.
-            </p>
+            <p class="text-center text-xs text-violet-100/50">Mode test : dans le jeu réel, la séquence est tirée et chronométrée par le serveur.</p>
         </div>
 
         <div v-if="!demo && state" class="rounded-3xl border border-white/10 bg-black/20 p-4">

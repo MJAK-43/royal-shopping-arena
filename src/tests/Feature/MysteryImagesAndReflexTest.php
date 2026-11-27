@@ -118,7 +118,7 @@ class MysteryImagesAndReflexTest extends TestCase
     {
         ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGameWith('mystery_images', 2, 1);
         $session = MiniGameSession::query()->firstOrFail();
-        $this->assertSame(3, $session->question_count);
+        $this->assertSame(7, $session->question_count);
         $game = $this->launch($game, $organizer);
         $usage = $session->usages()->whereNull('resolved_at')->with('content')->firstOrFail();
         $word = $usage->content->correct_answer['value'];
@@ -156,29 +156,29 @@ class MysteryImagesAndReflexTest extends TestCase
 
         Carbon::setTestNow($game->phase_deadline_at);
         $this->artisan('games:advance-expired')->assertSuccessful();
-        $second = $session->usages()->whereNull('resolved_at')->with('content')->firstOrFail();
-        $this->assertSame(2, $second->position);
-        $this->assertSame(2, $second->content->metadata['round']);
-        $this->assertSame(60, $second->content->metadata['seconds']);
-
-        Carbon::setTestNow($second->presented_at->copy()->addSeconds(30));
-        $this->guess($game, $participants[2], $second->content->correct_answer['value'], 'team-two-second')->assertSessionHasNoErrors();
-        Carbon::setTestNow($second->presented_at->copy()->addSeconds(62));
-        $this->guess($game, $participants[0], $second->content->correct_answer['value'], 'too-late')->assertSessionHasErrors('mystery_images');
-        Carbon::setTestNow($second->presented_at->copy()->addSeconds(65));
-        $this->artisan('games:advance-expired')->assertSuccessful();
-
-        $third = $session->usages()->whereNull('resolved_at')->with('content')->firstOrFail();
-        $this->assertSame(3, $third->content->metadata['round']);
-        Carbon::setTestNow($third->presented_at->copy()->addSeconds(80));
-        $this->artisan('games:advance-expired')->assertSuccessful();
+        // Rounds 2 to 7 follow the progression 2 easy, 2 medium, 3 hard (45, 60 then 75 seconds).
+        foreach (array_slice(MiniGameEngine::MYSTERY_IMAGES_DIFFICULTIES, 1, null, true) as $index => $difficulty) {
+            $round = $session->usages()->whereNull('resolved_at')->with('content')->firstOrFail();
+            $this->assertSame($index + 1, $round->position);
+            $this->assertSame($difficulty, $round->content->metadata['round']);
+            $seconds = [1 => 45, 2 => 60, 3 => 75][$difficulty];
+            $this->assertSame($seconds, $round->content->metadata['seconds']);
+            if ($round->position === 2) {
+                Carbon::setTestNow($round->presented_at->copy()->addSeconds(30));
+                $this->guess($game, $participants[2], $round->content->correct_answer['value'], 'team-two-second')->assertSessionHasNoErrors();
+                Carbon::setTestNow($round->presented_at->copy()->addSeconds($seconds + 2));
+                $this->guess($game, $participants[0], $round->content->correct_answer['value'], 'too-late')->assertSessionHasErrors('mystery_images');
+            }
+            Carbon::setTestNow($round->presented_at->copy()->addSeconds($seconds + MiniGameEngine::MYSTERY_IMAGES_REVEAL_SECONDS));
+            $this->artisan('games:advance-expired')->assertSuccessful();
+        }
 
         $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
         $scores = $session->scores()->orderBy('team_id')->get();
         $this->assertSame([1, 2], $scores->pluck('correct_answers')->all());
         $this->assertSame([1, 0], $scores->pluck('error_count')->all());
         $this->assertSame([10000, 50000], $scores->pluck('response_time_ms')->all());
-        $this->assertSame([334, 667], $game->teams()->orderBy('id')->take(2)->pluck('points')->all());
+        $this->assertSame([148, 290], $game->teams()->orderBy('id')->take(2)->pluck('points')->all());
         app(InaugurationRankingResolver::class)->resolve($game->fresh());
         $this->assertSame($scores[1]->team_id, $session->fresh()->winner_team_id);
     }

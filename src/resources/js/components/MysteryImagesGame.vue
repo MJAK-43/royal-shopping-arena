@@ -44,7 +44,12 @@ const props = withDefaults(
     }>(),
     { state: null, round: 1, rounds: 3, disabled: false, demo: false, demoWord: null, teamLabel: undefined },
 );
-const emit = defineEmits<{ guess: [word: string]; expired: [] }>();
+const emit = defineEmits<{
+    guess: [word: string];
+    expired: [];
+    demoResult: [result: { found: boolean; errors: number; elapsedMs: number }];
+}>();
+const demoReported = ref(false);
 
 const CATEGORY_LABELS: Record<string, string> = {
     object: 'Objet ou élément',
@@ -130,12 +135,26 @@ watch(
     () => {
         demoStartedAt.value = Date.now();
         demoAttempts.value = [];
+        demoReported.value = false;
         guess.value = '';
     },
 );
 watch(remaining, (value, previous) => {
     if (previous > 0 && value === 0 && !props.demo) emit('expired');
 });
+// Test mode: report each puzzle once (found, or time over) so the page can compare with the computer.
+watch(
+    () => props.demo && (teamFound.value || remaining.value === 0),
+    (finished) => {
+        if (!finished || demoReported.value) return;
+        demoReported.value = true;
+        emit('demoResult', {
+            found: teamFound.value,
+            errors: errors.value,
+            elapsedMs: Math.min(Date.now() - demoStartedAt.value, seconds.value * 1000),
+        });
+    },
+);
 
 onMounted(() => (timer = setInterval(() => (now.value = Date.now()), 250)));
 onBeforeUnmount(() => timer && clearInterval(timer));

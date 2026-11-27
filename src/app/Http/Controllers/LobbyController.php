@@ -45,7 +45,10 @@ class LobbyController extends Controller
                 'participant_count' => $game->participants()->count(),
                 'max_participants' => $game->settings->max_participants,
                 'teams' => $game->teams,
+                // Games that may be drawn in this game; null in the settings means all of them.
+                'selected_mini_game_type_ids' => $game->settings->mini_game_type_ids,
             ],
+            'mini_games' => $staffCanView ? GameSessionController::selectableMiniGames() : [],
             'viewer' => [
                 'is_staff' => (bool) $staffCanView,
                 'participant_id' => $participant?->id,

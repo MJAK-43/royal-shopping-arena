@@ -36,6 +36,15 @@ final class MiniGameEngine
 
     public const MYSTERY_IMAGES_REVEAL_SECONDS = 5;
 
+    /** Team-against-team duels: the captain of each of the two teams plays for the team. */
+    public const CAPTAIN_DUELS = ['rock_paper_scissors', 'royal_duel', 'royal_coin_flip'];
+
+    /** Difficulty of each Images Mystères round: 2 easy, 2 medium, then 3 hard. */
+    public const MYSTERY_IMAGES_DIFFICULTIES = [1, 1, 2, 2, 3, 3, 3];
+
+    /** Difficulty of each Suite Éclair round: 2 easy, 2 medium, then 1 hard. */
+    public const SEQUENCE_DIFFICULTIES = [1, 1, 2, 2, 3];
+
     public function __construct(
         private readonly AdjustTeamPoints $points,
         private readonly GameEventRecorder $events,
@@ -59,10 +68,10 @@ final class MiniGameEngine
             ->where('active', true)
             ->whereNotIn('id', GameContentUsage::query()->where('game_session_id', $game->id)->select('mini_game_content_id'))
             ->count();
-        if (in_array($auction->miniGameType->slug, ['rock_paper_scissors', 'royal_duel', 'royal_coin_flip'], true) && $game->participants()->count() !== 2) {
-            throw ValidationException::withMessages(['mini_game' => 'Ce duel nécessite exactement deux joueurs.']);
-        }
         $representedTeamCount = $game->teams()->where('status', 'active')->whereHas('participants')->count();
+        if (in_array($auction->miniGameType->slug, self::CAPTAIN_DUELS, true) && $representedTeamCount !== 2) {
+            throw ValidationException::withMessages(['mini_game' => 'Ce duel nécessite exactement deux équipes représentées.']);
+        }
         if ($auction->miniGameType->slug === 'royal_minefield' && ! RoyalMinefield::supports($representedTeamCount)) {
             throw ValidationException::withMessages(['mini_game' => 'Le Champ Miné Royal nécessite entre 2 et 7 équipes représentées.']);
         }
@@ -77,7 +86,8 @@ final class MiniGameEngine
             'royal_number' => 3,
             'royal_coin_flip' => 5,
             'color_war', 'royal_secret_code' => 1,
-            'mystery_images' => 3,
+            'mystery_images' => count(self::MYSTERY_IMAGES_DIFFICULTIES),
+            'sequence' => count(self::SEQUENCE_DIFFICULTIES),
             'royal_sequence' => 3,
             'royal_minefield' => 1,
             'royal_reflex' => self::REFLEX_DEFAULT_CONFIG['rounds'],
@@ -535,10 +545,21 @@ final class MiniGameEngine
         if ($session->type()->value('slug') === 'click_royal') {
             $base->where('metadata->round', $session->current_position + 1);
         }
-        if (in_array($session->type()->value('slug'), ['mystery_images', 'royal_sequence'], true)) {
+        if ($session->type()->value('slug') === 'royal_sequence') {
             $base->where('metadata->round', min(3, $session->current_position + 1));
         }
+        if ($session->type()->value('slug') === 'mystery_images') {
+            $base->where('metadata->round', self::MYSTERY_IMAGES_DIFFICULTIES[min($session->current_position, count(self::MYSTERY_IMAGES_DIFFICULTIES) - 1)]);
+        }
+        if ($session->type()->value('slug') === 'sequence') {
+            $base->where('metadata->round', self::SEQUENCE_DIFFICULTIES[min($session->current_position, count(self::SEQUENCE_DIFFICULTIES) - 1)]);
+        }
         $available = $base->withMax('usages', 'id')->get();
+        if ($available->isEmpty() && in_array($session->type()->value('slug'), ['mystery_images', 'sequence', 'royal_sequence'], true)) {
+            // Every unused puzzle of this difficulty was already played in this game: take any other one.
+            $available = MiniGameContent::query()->where('mini_game_type_id', $session->mini_game_type_id)->where('active', true)
+                ->whereNotIn('id', $usedInGame)->withMax('usages', 'id')->get();
+        }
         if ($available->isEmpty()) {
             throw ValidationException::withMessages(['mini_game' => 'Aucun contenu inédit ne reste pour cette partie.']);
         }
@@ -1107,7 +1128,9 @@ final class MiniGameEngine
     /** @return array{complete: bool, position: int} */
     private function resolveMysteryImages(GameSession $game, MiniGameSession $session, GameContentUsage $usage): array
     {
-        $award = $session->gameRound->number === 1 ? ($usage->position === 1 ? 334 : 333) : self::CORRECT_POINTS;
+        // A first-round inauguration shares 1000 points across all rounds; later rounds pay 100 per word.
+        $count = max(1, (int) $session->question_count);
+        $award = $session->gameRound->number === 1 ? intdiv(1000, $count) + ($usage->position === 1 ? 1000 % $count : 0) : self::CORRECT_POINTS;
         foreach ($session->scores()->with('team')->get() as $score) {
             $attempts = MysteryImageAttempt::query()
                 ->where('mini_game_session_id', $session->id)

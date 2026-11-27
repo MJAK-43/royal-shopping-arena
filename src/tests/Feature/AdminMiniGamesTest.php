@@ -30,9 +30,9 @@ class AdminMiniGamesTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('admin/mini-games/Index')
-                ->has('mini_games', 40)
-                ->where('totals.games', 40)
-                ->where('totals.questions', 455));
+                ->has('mini_games', 23)
+                ->where('totals.games', 23)
+                ->where('totals.questions', 479));
     }
 
     public function test_admin_can_test_a_game_with_its_answers_without_creating_a_session(): void
@@ -46,8 +46,9 @@ class AdminMiniGamesTest extends TestCase
                 ->component('admin/mini-games/Test')
                 ->where('mini_game.slug', 'general_knowledge')
                 ->has('questions', 10)
-                ->where('questions.0.prompt', 'Quelle est la capitale de la France ?')
-                ->where('questions.0.correct_answer', 'Paris'));
+                // Every question of the draw offers its correct answer among the choices.
+                ->where('questions', fn ($questions) => collect($questions)
+                    ->every(fn ($question) => in_array($question['correct_answer'], $question['options'], true))));
 
         $this->assertDatabaseCount('game_sessions', 0);
         $this->assertDatabaseCount('answers', 0);
@@ -79,7 +80,7 @@ class AdminMiniGamesTest extends TestCase
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         $miniGames = MiniGameType::query()->with(['contents' => fn ($query) => $query->where('active', true)])->get();
 
-        $this->assertCount(40, $miniGames);
+        $this->assertCount(23, $miniGames);
 
         foreach ($miniGames as $miniGame) {
             $this->assertNotEmpty($miniGame->instructions, "Les règles de {$miniGame->slug} sont absentes.");

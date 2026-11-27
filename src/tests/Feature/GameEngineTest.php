@@ -173,6 +173,10 @@ class GameEngineTest extends TestCase
         AuctionResult::query()->firstOrFail()->update([
             'mini_game_type_id' => MiniGameType::query()->where('slug', 'general_knowledge')->value('id'),
         ]);
+        // Only question games for this cycle: a random duel in the liquidation could need extra rounds.
+        $game->settings()->update(['mini_game_type_ids' => json_encode(
+            MiniGameType::query()->whereIn('slug', ['general_knowledge', 'deduction'])->pluck('id')->all(),
+        )]);
 
         $this->post(route('games.advance', $game), [
             'expected_version' => 1,

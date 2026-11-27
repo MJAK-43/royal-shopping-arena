@@ -25,6 +25,8 @@ class CreateGameRequest extends FormRequest
             'last_place_revenge_enabled' => ['sometimes', 'boolean'],
             'mystery_box_price' => ['required', 'integer', 'between:0,100000'],
             'card_inventory_limit' => ['sometimes', 'integer', 'between:1,10'],
+            'mini_game_type_ids' => ['sometimes', 'nullable', 'array', 'min:1'],
+            'mini_game_type_ids.*' => ['integer', 'exists:mini_game_types,id'],
         ];
     }
 }

@@ -9,6 +9,7 @@ use App\Http\Controllers\GamePlayController;
 use App\Http\Controllers\GameSessionController;
 use App\Http\Controllers\JoinGameController;
 use App\Http\Controllers\LobbyController;
+use App\Http\Controllers\LobbySettingsController;
 use App\Http\Controllers\MemoryGameController;
 use App\Http\Controllers\MysteryImagesController;
 use App\Http\Controllers\ParticipantPresenceController;
@@ -87,6 +88,8 @@ Route::middleware('auth')->group(function () {
     Route::get('games/create', [GameSessionController::class, 'create'])->name('games.create');
     Route::post('games', [GameSessionController::class, 'store'])->name('games.store');
     Route::post('games/{game}/start', [GameControlController::class, 'start'])->name('games.start');
+    Route::post('games/{game}/teams/{team}/rename', [LobbySettingsController::class, 'renameTeam'])->name('games.teams.rename');
+    Route::post('games/{game}/mini-games', [LobbySettingsController::class, 'selectMiniGames'])->name('games.mini-games.select');
     Route::post('games/{game}/pause', [GameControlController::class, 'pause'])->name('games.pause');
     Route::post('games/{game}/resume', [GameControlController::class, 'resume'])->name('games.resume');
     Route::post('games/{game}/cancel', [GameControlController::class, 'cancel'])->name('games.cancel');

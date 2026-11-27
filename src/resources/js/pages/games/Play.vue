@@ -1159,7 +1159,7 @@ onBeforeUnmount(() => {
                                                             : phase_data.mini_game.type.slug === 'rock_paper_scissors'
                                                               ? 'Être le premier joueur à remporter 3 manches.'
                                                               : phase_data.mini_game.type.slug === 'royal_duel'
-                                                                ? 'Gagner le plus de points pendant 5 confrontations stratégiques.'
+                                                                ? '5 confrontations entre capitaines, chacune avec une main complète de 5 cartes.'
                                                                 : phase_data.mini_game.type.slug === 'royal_number'
                                                                   ? 'Être le plus proche du tirage secret pendant 3 manches.'
                                                                   : phase_data.mini_game.type.slug === 'royal_coin_flip'
@@ -1169,7 +1169,7 @@ onBeforeUnmount(() => {
                                                                       : phase_data.mini_game.type.slug === 'royal_secret_code'
                                                                         ? 'Retrouver les cinq images dans leur position exacte.'
                                                                         : phase_data.mini_game.type.slug === 'mystery_images'
-                                                                          ? 'Trouver le mot qui relie 4 images, sur 3 manches.'
+                                                                          ? 'Trouver le mot qui relie 4 images, sur 7 manches.'
                                                                           : phase_data.mini_game.type.slug === 'royal_reflex'
                                                                             ? 'Cliquer le plus vite dès que le bouton devient doré.'
                                                                             : phase_data.mini_game.type.slug === 'royal_sequence'
@@ -1215,7 +1215,7 @@ onBeforeUnmount(() => {
                                                                     : phase_data.mini_game.type.slug === 'royal_reflex'
                                                                       ? '3 secondes de départ, puis un signal entre 2 et 6 secondes.'
                                                                       : phase_data.mini_game.type.slug === 'royal_sequence'
-                                                                        ? 'Affichage de 2 s, 1,5 s puis 1 s par élément ; 30, 40 puis 50 s pour répondre.'
+                                                                        ? '3, 4 puis 5 éléments affichés ; 20, 25 puis 30 s pour répondre.'
                                                                         : phase_data.mini_game.type.slug === 'royal_minefield'
                                                                           ? 'Un tour par équipe, 20 secondes pour choisir une case.'
                                                                           : phase_data.mini_game.type.slug === 'word_scramble'
@@ -1596,6 +1596,7 @@ onBeforeUnmount(() => {
                             <RoyalPyramidGame
                                 v-model="answer"
                                 :metadata="phase_data.mini_game.question.metadata ?? {}"
+                                :remaining-seconds="remainingSeconds"
                                 :feedback="phase_data.mini_game.pyramid_feedback"
                                 :disabled="busy || questionExpired || viewer.is_staff || phase_data.mini_game.has_answered"
                             />
@@ -2152,7 +2153,7 @@ onBeforeUnmount(() => {
                                     phase_data.mini_game.status === 'briefing'
                                         ? "L'organisateur peut lancer l'épreuve même si tout le monde n'est pas prêt."
                                         : phase_data.mini_game.type.slug === 'royal_duel'
-                                          ? 'Les cartes restent secrètes jusqu’au dépôt des deux joueurs.'
+                                          ? 'Les capitaines jouent pour leur équipe ; les cartes restent secrètes jusqu’au double dépôt.'
                                           : "La majorité décide pour l'équipe. En cas d'égalité, la réponse du capitaine tranche."
                                 }}
                             </p>

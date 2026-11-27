@@ -17,7 +17,7 @@ const props = withDefaults(
     }>(),
     { presentedAt: null, hasStopped: false, allAnswered: false, results: () => [], disabled: false, demo: false, canContinue: true },
 );
-const emit = defineEmits<{ stop: []; continue: [] }>();
+const emit = defineEmits<{ stop: []; continue: []; demoResult: [differenceMs: number] }>();
 const now = ref(Date.now());
 const demoPresentedAt = ref<number | null>(null);
 const demoStoppedAt = ref<number | null>(null);
@@ -47,8 +47,10 @@ const resetDemo = () => {
 };
 const stop = () => {
     if (!running.value || props.disabled) return;
-    if (props.demo) demoStoppedAt.value = Date.now();
-    else emit('stop');
+    if (props.demo) {
+        demoStoppedAt.value = Date.now();
+        emit('demoResult', Math.abs(demoStoppedAt.value - (startAt.value ?? demoStoppedAt.value) - targetMs.value));
+    } else emit('stop');
 };
 onMounted(() => {
     timer = setInterval(() => (now.value = Date.now()), 25);

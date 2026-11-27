@@ -63,6 +63,9 @@ final class SubmitMiniGameAnswer
 
             $answer = ['value' => trim((string) $value)];
             $typeSlug = $session->type()->value('slug');
+            if (in_array($typeSlug, MiniGameEngine::CAPTAIN_DUELS, true) && ! $participant->is_captain) {
+                throw ValidationException::withMessages(['answer' => 'Seul le capitaine joue ce duel au nom de l’équipe.']);
+            }
             if ($typeSlug === 'royal_number') {
                 $eligibleIds = collect($session->runtime_state['eligible_participant_ids'] ?? []);
                 if (! $eligibleIds->contains($participant->id)) {
@@ -79,16 +82,10 @@ final class SubmitMiniGameAnswer
             if ($answer['value'] === '' || mb_strlen($answer['value']) > 200) {
                 throw ValidationException::withMessages(['answer' => 'La réponse est obligatoire et limitée à 200 caractères.']);
             }
-            if ($typeSlug === 'royal_duel') {
-                $limits = ['Roi' => 1, 'Citoyen' => 3, 'Esclave' => 1];
-                $used = Answer::query()
-                    ->where('mini_game_session_id', $session->id)
-                    ->where('participant_id', $participant->id)
-                    ->get(['answer'])
-                    ->countBy(fn (Answer $entry) => (string) data_get($entry->answer, 'value', ''));
-                if (($used[$answer['value']] ?? 0) >= ($limits[$answer['value']] ?? 0)) {
-                    throw ValidationException::withMessages(['answer' => "Vous n'avez plus de carte {$answer['value']} disponible."]);
-                }
+            // Royal Duel: every confrontation is a new game played with a full hand of 5 cards,
+            // so any of the three cards can be played each time.
+            if ($typeSlug === 'royal_duel' && ! in_array($answer['value'], ['Roi', 'Citoyen', 'Esclave'], true)) {
+                throw ValidationException::withMessages(['answer' => 'Choisissez le Roi, un Citoyen ou l’Esclave.']);
             }
 
             $record = Answer::query()->create([
@@ -128,7 +125,9 @@ final class SubmitMiniGameAnswer
             : collect();
         $expected = $eligibleParticipantIds->isNotEmpty()
             ? $game->participants()->whereIn('id', $eligibleParticipantIds)->count()
-            : $game->participants()->whereIn('team_id', $teamIds)->count();
+            : $game->participants()->whereIn('team_id', $teamIds)
+                ->when(in_array($session->type()->value('slug'), MiniGameEngine::CAPTAIN_DUELS, true), fn ($query) => $query->where('is_captain', true))
+                ->count();
         $received = Answer::query()
             ->where('mini_game_session_id', $session->id)
             ->where('mini_game_content_id', $contentId)

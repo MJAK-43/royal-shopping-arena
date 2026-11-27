@@ -45,7 +45,7 @@ class RoyalChanceGameController extends Controller
         $usage = $session->usages()->whereNull('resolved_at')->latest('position')->firstOrFail();
         $eligibleIds = $slug === 'royal_number'
             ? collect($session->runtime_state['eligible_participant_ids'] ?? [])
-            : $game->participants()->whereIn('team_id', $session->scores()->pluck('team_id'))->pluck('id');
+            : $game->participants()->whereIn('team_id', $session->scores()->pluck('team_id'))->where('is_captain', true)->pluck('id');
         $received = Answer::query()->where('mini_game_session_id', $session->id)
             ->where('mini_game_content_id', $usage->mini_game_content_id)
             ->whereIn('participant_id', $eligibleIds)

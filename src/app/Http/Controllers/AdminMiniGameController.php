@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Games\MiniGameEngine;
 use App\Enums\UserRole;
 use App\Models\MiniGameType;
 use Illuminate\Http\Request;
@@ -15,6 +16,8 @@ class AdminMiniGameController extends Controller
         $this->authorizeAdmin($request);
 
         $miniGames = MiniGameType::query()
+            // Retired games stay in the database for the history of past games, but leave the catalog.
+            ->where('active', true)
             ->withCount([
                 'contents',
                 'contents as active_contents_count' => fn ($query) => $query->where('active', true),
@@ -37,9 +40,26 @@ class AdminMiniGameController extends Controller
 
         $contents = $miniGame->contents()
             ->where('active', true)
-            ->orderBy('id')
-            ->when($miniGame->slug === 'visual_memory', fn ($query) => $query->limit(1))
-            ->get();
+            ->get()
+            // Every test run draws a new selection, in a new order.
+            ->shuffle()
+            ->values();
+        if ($miniGame->slug === 'visual_memory') {
+            $contents = $contents->take(1)->values();
+        }
+        if (in_array($miniGame->slug, ['general_knowledge', 'deduction'], true)) {
+            $contents = $contents->take(10)->values();
+        }
+        if (in_array($miniGame->slug, ['color_war', 'royal_secret_code', 'royal_reflex', 'royal_minefield', 'royal_sequence'], true)) {
+            $contents = $contents->take(1)->values();
+        }
+        foreach (['mystery_images' => MiniGameEngine::MYSTERY_IMAGES_DIFFICULTIES, 'sequence' => MiniGameEngine::SEQUENCE_DIFFICULTIES] as $slug => $difficulties) {
+            if ($miniGame->slug === $slug) {
+                // Same progression as a real game: one puzzle per round, from easy to hard.
+                $pool = $contents->groupBy(fn ($content) => (int) ($content->metadata['round'] ?? 1));
+                $contents = collect($difficulties)->map(fn (int $difficulty) => $pool->get($difficulty)?->shift())->filter()->values();
+            }
+        }
         if ($miniGame->slug === 'logic') {
             $contents = $contents->groupBy(fn ($content) => $content->metadata['logic_category'] ?? 'legacy')
                 ->shuffle()->take(3)->map(fn ($category) => $category->random())->values();

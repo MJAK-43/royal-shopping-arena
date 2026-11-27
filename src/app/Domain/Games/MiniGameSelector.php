@@ -20,15 +20,17 @@ final class MiniGameSelector
         $usedContentIds = $game->miniGameSessions()
             ->join('game_content_usage', 'mini_game_sessions.id', '=', 'game_content_usage.mini_game_session_id')
             ->pluck('game_content_usage.mini_game_content_id');
-        $participantCount = $game->participants()->count();
         $representedTeamCount = $game->teams()->where('status', 'active')->whereHas('participants')->count();
 
-        $eligible = MiniGameType::query()
+        $selectedTypeIds = $game->settings?->mini_game_type_ids;
+        $eligible = fn (bool $avoidRepeats) => MiniGameType::query()
             ->where('active', true)
             ->whereIn('gameplay_scope', ['inauguration', 'both'])
-            ->when($lastTypeId, fn ($query) => $query->whereKeyNot($lastTypeId))
-            ->when($globalLastTypeId && $globalLastTypeId !== $lastTypeId, fn ($query) => $query->whereKeyNot($globalLastTypeId))
-            ->when($participantCount !== 2, fn ($query) => $query->whereNotIn('slug', ['rock_paper_scissors', 'royal_duel', 'royal_coin_flip']))
+            // Only the games the organiser selected for this game (all of them when nothing was chosen).
+            ->when($selectedTypeIds, fn ($query) => $query->whereIn('id', $selectedTypeIds))
+            ->when($avoidRepeats && $lastTypeId, fn ($query) => $query->whereKeyNot($lastTypeId))
+            ->when($avoidRepeats && $globalLastTypeId && $globalLastTypeId !== $lastTypeId, fn ($query) => $query->whereKeyNot($globalLastTypeId))
+            ->when($representedTeamCount !== 2, fn ($query) => $query->whereNotIn('slug', MiniGameEngine::CAPTAIN_DUELS))
             ->when(! in_array($representedTeamCount, [2, 4], true), fn ($query) => $query->where('slug', '!=', 'color_war'))
             // Champ Miné Royal is only drawn for 2 to 7 represented teams.
             ->when(! RoyalMinefield::supports($representedTeamCount), fn ($query) => $query->where('slug', '!=', 'royal_minefield'))
@@ -39,9 +41,11 @@ final class MiniGameSelector
                 $roundNumber === 1 ? 10 : 3,
             )
             ->get();
+        // With a short selection, replaying the previous game is better than blocking the round.
+        $eligible = $eligible(true)->whenEmpty(fn () => $eligible(false));
 
         if ($eligible->isEmpty()) {
-            throw ValidationException::withMessages(['mini_game' => 'Aucun contenu inédit compatible n’est disponible.']);
+            throw ValidationException::withMessages(['mini_game' => 'Aucun des jeux sélectionnés pour cette partie n’est jouable avec ces équipes ou n’a encore de contenu inédit.']);
         }
 
         return $this->secureChoice($eligible);
