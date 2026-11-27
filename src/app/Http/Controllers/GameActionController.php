@@ -169,8 +169,8 @@ class GameActionController extends Controller
         );
 
         $miniGameSlug = MiniGameSession::query()->whereKey($result['answer']->mini_game_session_id)->firstOrFail()->type()->value('slug');
-        $deferReveal = in_array($miniGameSlug, ['royal_pyramid', 'rock_paper_scissors', 'royal_duel', 'count_words'], true);
-        if ($result['all_answered'] && $miniGameSlug === 'royal_duel') {
+        $deferReveal = in_array($miniGameSlug, ['royal_pyramid', 'rock_paper_scissors', 'royal_duel', 'royal_number', 'royal_coin_flip', 'count_words'], true);
+        if ($result['all_answered'] && in_array($miniGameSlug, ['royal_duel', 'royal_number', 'royal_coin_flip'], true)) {
             $revealDeadline = now()->addSeconds(6);
             $game->update(['phase_deadline_at' => $revealDeadline]);
             $game->phases()->whereNull('completed_at')->latest('id')->first()?->update(['deadline_at' => $revealDeadline]);

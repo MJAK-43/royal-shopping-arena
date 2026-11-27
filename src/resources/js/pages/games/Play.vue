@@ -31,6 +31,8 @@ import RoyalBaccalaureateGame, { type BaccalaureateMetadata } from '@/components
 import RoyalPyramidGame, { type PyramidMetadata } from '@/components/RoyalPyramidGame.vue';
 import RpsDuelGame, { type RpsPlayer, type RpsReveal } from '@/components/RpsDuelGame.vue';
 import RoyalDuelGame, { type RoyalDuelPlayer, type RoyalDuelReveal } from '@/components/RoyalDuelGame.vue';
+import RoyalNumberGame, { type RoyalNumberPlayer, type RoyalNumberReveal } from '@/components/RoyalNumberGame.vue';
+import RoyalCoinFlipGame, { type RoyalCoinPlayer, type RoyalCoinReveal } from '@/components/RoyalCoinFlipGame.vue';
 import LettersInFolieGame, { type WordScrambleMetadata, type WordScrambleState } from '@/components/LettersInFolieGame.vue';
 import CountWordsRoyalGame, { type CountWordsMetadata, type CountWordsResult } from '@/components/CountWordsRoyalGame.vue';
 import MysteryTimerGame, { type MysteryTimerMetadata, type MysteryTimerResult } from '@/components/MysteryTimerGame.vue';
@@ -100,6 +102,24 @@ type MiniGame = {
         submitted_participant_ids: number[];
         reveal: RoyalDuelReveal[];
         inventory: Record<number, Record<'Roi' | 'Citoyen' | 'Esclave', number>>;
+    } | null;
+    royal_number?: {
+        players: RoyalNumberPlayer[];
+        participant_scores: Record<number, number>;
+        eligible: boolean;
+        eligible_participant_ids: number[];
+        submitted_participant_ids: number[];
+        sudden_death: boolean;
+        target: number | null;
+        reveal: RoyalNumberReveal[];
+    } | null;
+    royal_coin_flip?: {
+        players: RoyalCoinPlayer[];
+        scores: Record<number, number>;
+        submitted_participant_ids: number[];
+        sudden_death: boolean;
+        result: 'Pile' | 'Face' | null;
+        reveal: RoyalCoinReveal[];
     } | null;
     presented_at?: string | null;
     count_words?: { correct_count: number | null; results: CountWordsResult[] } | null;
@@ -359,6 +379,20 @@ const continueRoyalDuel = () => {
     busy.value = true;
     router.post(
         route('games.royal-duel.continue', { game: props.game.code }),
+        { expected_version: props.game.state_version, idempotency_key: key() },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+
+const submitRoyalChoice = (value: string | number) => {
+    answer.value = value;
+    submitAnswer();
+};
+
+const continueRoyalChance = (gameType: 'royal-number' | 'royal-coin-flip') => {
+    busy.value = true;
+    router.post(
+        route(`games.${gameType}.continue`, { game: props.game.code }),
         { expected_version: props.game.state_version, idempotency_key: key() },
         { preserveScroll: true, onFinish: () => (busy.value = false) },
     );
@@ -913,17 +947,21 @@ onBeforeUnmount(() => {
                                                               ? 'Être le premier joueur à remporter 3 manches.'
                                                               : phase_data.mini_game.type.slug === 'royal_duel'
                                                                 ? 'Gagner le plus de points pendant 5 confrontations stratégiques.'
-                                                                : phase_data.mini_game.type.slug === 'word_scramble'
-                                                                  ? 'Reconstituer 3 mots aux lettres mélangées.'
-                                                                  : phase_data.mini_game.type.slug === 'count_words'
-                                                                    ? 'Compter le mot doré dans 3 textes de difficulté croissante.'
-                                                                    : phase_data.mini_game.type.slug === 'mystery_timer'
-                                                                      ? 'Arrêter le temps invisible au plus près de la cible.'
-                                                                      : phase_data.mini_game.type.slug === 'royal_puzzle'
-                                                                        ? 'Reconstituer une photographie réelle découpée en 16 pièces.'
-                                                                        : phase_data.mini_game.type.slug === 'click_royal'
-                                                                          ? 'Réaliser le plus de clics valides pendant le défi.'
-                                                                          : 'Cumuler le plus de bonnes réponses.'
+                                                                : phase_data.mini_game.type.slug === 'royal_number'
+                                                                  ? 'Être le plus proche du tirage secret pendant 3 manches.'
+                                                                  : phase_data.mini_game.type.slug === 'royal_coin_flip'
+                                                                    ? 'Prédire correctement le résultat de 5 lancers.'
+                                                                    : phase_data.mini_game.type.slug === 'word_scramble'
+                                                                      ? 'Reconstituer 3 mots aux lettres mélangées.'
+                                                                      : phase_data.mini_game.type.slug === 'count_words'
+                                                                        ? 'Compter le mot doré dans 3 textes de difficulté croissante.'
+                                                                        : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                                          ? 'Arrêter le temps invisible au plus près de la cible.'
+                                                                          : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                                            ? 'Reconstituer une photographie réelle découpée en 16 pièces.'
+                                                                            : phase_data.mini_game.type.slug === 'click_royal'
+                                                                              ? 'Réaliser le plus de clics valides pendant le défi.'
+                                                                              : 'Cumuler le plus de bonnes réponses.'
                                             }}
                                         </p>
                                     </div>
@@ -939,17 +977,21 @@ onBeforeUnmount(() => {
                                                         ? '10 secondes pour verrouiller chaque choix.'
                                                         : phase_data.mini_game.type.slug === 'royal_duel'
                                                           ? '30 secondes pour déposer chaque carte, puis révélation en 3 secondes.'
-                                                          : phase_data.mini_game.type.slug === 'word_scramble'
-                                                            ? '45 secondes par mot.'
-                                                            : phase_data.mini_game.type.slug === 'count_words'
-                                                              ? '45, 60 puis 75 secondes.'
-                                                              : phase_data.mini_game.type.slug === 'mystery_timer'
-                                                                ? '3 secondes de départ, puis aucun temps visible.'
-                                                                : phase_data.mini_game.type.slug === 'royal_puzzle'
-                                                                  ? '5 secondes d’observation, 3 secondes de départ, puis 180 secondes.'
-                                                                  : phase_data.mini_game.type.slug === 'click_royal'
-                                                                    ? '3 secondes de départ, puis 30 secondes de clics.'
-                                                                    : 'Le chrono démarre au lancement de l’épreuve.'
+                                                          : phase_data.mini_game.type.slug === 'royal_number'
+                                                            ? '30 secondes pour choisir un nombre entre 0 et 100.'
+                                                            : phase_data.mini_game.type.slug === 'royal_coin_flip'
+                                                              ? '15 secondes pour choisir Pile ou Face.'
+                                                              : phase_data.mini_game.type.slug === 'word_scramble'
+                                                                ? '45 secondes par mot.'
+                                                                : phase_data.mini_game.type.slug === 'count_words'
+                                                                  ? '45, 60 puis 75 secondes.'
+                                                                  : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                                    ? '3 secondes de départ, puis aucun temps visible.'
+                                                                    : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                                      ? '5 secondes d’observation, 3 secondes de départ, puis 180 secondes.'
+                                                                      : phase_data.mini_game.type.slug === 'click_royal'
+                                                                        ? '3 secondes de départ, puis 30 secondes de clics.'
+                                                                        : 'Le chrono démarre au lancement de l’épreuve.'
                                             }}
                                         </p>
                                     </div>
@@ -971,17 +1013,21 @@ onBeforeUnmount(() => {
                                                               ? 'Les égalités sont rejouées et ne donnent aucun point.'
                                                               : phase_data.mini_game.type.slug === 'royal_duel'
                                                                 ? '1 point au vainqueur ; en cas d’égalité, 1 point à chaque joueur.'
-                                                                : phase_data.mini_game.type.slug === 'word_scramble'
-                                                                  ? 'Mots, lettres bien placées, erreurs, puis temps.'
-                                                                  : phase_data.mini_game.type.slug === 'count_words'
-                                                                    ? 'Réponses exactes, score, écart cumulé, puis temps.'
-                                                                    : phase_data.mini_game.type.slug === 'mystery_timer'
-                                                                      ? 'Le plus petit écart absolu gagne.'
-                                                                      : phase_data.mini_game.type.slug === 'royal_puzzle'
-                                                                        ? 'Puzzle terminé, pièces placées, temps, puis déplacements.'
-                                                                        : phase_data.mini_game.type.slug === 'click_royal'
-                                                                          ? 'Plus de clics ; égalité départagée par un duel de 10 secondes.'
-                                                                          : "Score, puis rapidité médiane de l'équipe."
+                                                                : phase_data.mini_game.type.slug === 'royal_number'
+                                                                  ? '1 point au plus proche ; mort subite entre les premiers ex æquo.'
+                                                                  : phase_data.mini_game.type.slug === 'royal_coin_flip'
+                                                                    ? '1 point par bonne prédiction ; mort subite après une égalité finale.'
+                                                                    : phase_data.mini_game.type.slug === 'word_scramble'
+                                                                      ? 'Mots, lettres bien placées, erreurs, puis temps.'
+                                                                      : phase_data.mini_game.type.slug === 'count_words'
+                                                                        ? 'Réponses exactes, score, écart cumulé, puis temps.'
+                                                                        : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                                          ? 'Le plus petit écart absolu gagne.'
+                                                                          : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                                            ? 'Puzzle terminé, pièces placées, temps, puis déplacements.'
+                                                                            : phase_data.mini_game.type.slug === 'click_royal'
+                                                                              ? 'Plus de clics ; égalité départagée par un duel de 10 secondes.'
+                                                                              : "Score, puis rapidité médiane de l'équipe."
                                             }}
                                         </p>
                                     </div>
@@ -1178,6 +1224,49 @@ onBeforeUnmount(() => {
                             @continue="continueRoyalDuel"
                         />
 
+                        <RoyalNumberGame
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug === 'royal_number' &&
+                                phase_data.mini_game.royal_number
+                            "
+                            class="mt-7"
+                            :players="phase_data.mini_game.royal_number.players"
+                            :participant-scores="phase_data.mini_game.royal_number.participant_scores"
+                            :eligible-participant-ids="phase_data.mini_game.royal_number.eligible_participant_ids"
+                            :submitted-participant-ids="phase_data.mini_game.royal_number.submitted_participant_ids"
+                            :reveal="phase_data.mini_game.royal_number.reveal"
+                            :target="phase_data.mini_game.royal_number.target"
+                            :sudden-death="phase_data.mini_game.royal_number.sudden_death"
+                            :round="phase_data.mini_game.position"
+                            :viewer-participant-id="viewer.participant_id"
+                            :all-answered="phase_data.mini_game.all_answered"
+                            :disabled="busy || viewer.is_staff || phase_data.mini_game.has_answered || questionExpired"
+                            @answer="submitRoyalChoice"
+                            @continue="continueRoyalChance('royal-number')"
+                        />
+
+                        <RoyalCoinFlipGame
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug === 'royal_coin_flip' &&
+                                phase_data.mini_game.royal_coin_flip
+                            "
+                            class="mt-7"
+                            :players="phase_data.mini_game.royal_coin_flip.players"
+                            :scores="phase_data.mini_game.royal_coin_flip.scores"
+                            :submitted-participant-ids="phase_data.mini_game.royal_coin_flip.submitted_participant_ids"
+                            :reveal="phase_data.mini_game.royal_coin_flip.reveal"
+                            :result="phase_data.mini_game.royal_coin_flip.result"
+                            :sudden-death="phase_data.mini_game.royal_coin_flip.sudden_death"
+                            :round="phase_data.mini_game.position"
+                            :viewer-participant-id="viewer.participant_id"
+                            :all-answered="phase_data.mini_game.all_answered"
+                            :disabled="busy || viewer.is_staff || phase_data.mini_game.has_answered || questionExpired"
+                            @answer="submitRoyalChoice"
+                            @continue="continueRoyalChance('royal-coin-flip')"
+                        />
+
                         <LettersInFolieGame
                             v-if="
                                 phase_data.mini_game.status === 'active' &&
@@ -1286,6 +1375,8 @@ onBeforeUnmount(() => {
                                     'extreme_wheel',
                                     'rock_paper_scissors',
                                     'royal_duel',
+                                    'royal_number',
+                                    'royal_coin_flip',
                                     'word_scramble',
                                     'count_words',
                                     'mystery_timer',
@@ -1336,6 +1427,8 @@ onBeforeUnmount(() => {
                                     'royal_pyramid',
                                     'rock_paper_scissors',
                                     'royal_duel',
+                                    'royal_number',
+                                    'royal_coin_flip',
                                     'word_scramble',
                                     'count_words',
                                     'mystery_timer',

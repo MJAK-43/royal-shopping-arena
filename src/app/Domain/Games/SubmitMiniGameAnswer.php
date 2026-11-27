@@ -62,13 +62,24 @@ final class SubmitMiniGameAnswer
             }
 
             $answer = ['value' => trim((string) $value)];
+            $typeSlug = $session->type()->value('slug');
+            if ($typeSlug === 'royal_number') {
+                $eligibleIds = collect($session->runtime_state['eligible_participant_ids'] ?? []);
+                if (! $eligibleIds->contains($participant->id)) {
+                    throw ValidationException::withMessages(['answer' => 'Vous observez ce départage : seuls les joueurs ex æquo peuvent répondre.']);
+                }
+                if (filter_var($answer['value'], FILTER_VALIDATE_INT) === false || (int) $answer['value'] < 0 || (int) $answer['value'] > 100) {
+                    throw ValidationException::withMessages(['answer' => 'Choisissez un nombre entier entre 0 et 100.']);
+                }
+                $answer['value'] = (string) ((int) $answer['value']);
+            }
             if ($usage->content->options && ! in_array($answer['value'], $usage->content->options, true)) {
                 throw ValidationException::withMessages(['answer' => 'Cette réponse ne fait pas partie des choix proposés.']);
             }
             if ($answer['value'] === '' || mb_strlen($answer['value']) > 200) {
                 throw ValidationException::withMessages(['answer' => 'La réponse est obligatoire et limitée à 200 caractères.']);
             }
-            if ($session->type()->value('slug') === 'royal_duel') {
+            if ($typeSlug === 'royal_duel') {
                 $limits = ['Roi' => 1, 'Citoyen' => 3, 'Esclave' => 1];
                 $used = Answer::query()
                     ->where('mini_game_session_id', $session->id)
@@ -112,10 +123,16 @@ final class SubmitMiniGameAnswer
     private function allAnswered(GameSession $game, MiniGameSession $session, int $contentId): bool
     {
         $teamIds = $session->scores()->pluck('team_id');
-        $expected = $game->participants()->whereIn('team_id', $teamIds)->count();
+        $eligibleParticipantIds = $session->type()->value('slug') === 'royal_number'
+            ? collect($session->runtime_state['eligible_participant_ids'] ?? [])->map(fn (mixed $id) => (int) $id)
+            : collect();
+        $expected = $eligibleParticipantIds->isNotEmpty()
+            ? $game->participants()->whereIn('id', $eligibleParticipantIds)->count()
+            : $game->participants()->whereIn('team_id', $teamIds)->count();
         $received = Answer::query()
             ->where('mini_game_session_id', $session->id)
             ->where('mini_game_content_id', $contentId)
+            ->when($eligibleParticipantIds->isNotEmpty(), fn ($query) => $query->whereIn('participant_id', $eligibleParticipantIds))
             ->distinct()
             ->count('participant_id');
 

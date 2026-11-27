@@ -28,6 +28,8 @@ class MiniGameCatalogSeeder extends Seeder
             ['mystery_timer', 'Chrono Mystère', 'number', 'invisible-timer', 'inauguration', 'Après un compte à rebours commun, arrêtez le chronomètre invisible au plus près du temps cible. Le temps est mesuré côté serveur en millisecondes.', '/images/games/watch.webp'],
             ['royal_puzzle', 'Puzzle Royal', 'text', 'royal-image-puzzle', 'inauguration', 'Observez une photographie réelle pendant 5 secondes, puis replacez ses 16 pièces avant la fin des 3 minutes.', '/images/games/puzzles/puzzle-01.webp'],
             ['click_royal', 'Click Royal', 'number', 'server-click-challenge', 'inauguration', 'Après un départ commun, réalisez le plus de clics valides possible en 30 secondes. Une égalité déclenche un duel de 10 secondes.', '/images/games/pyramid-crown.webp'],
+            ['royal_number', 'Le Nombre Royal', 'number', 'secret-number-draw', 'inauguration', 'Choisissez secrètement un nombre entre 0 et 100. Le ou les joueurs les plus proches du tirage gagnent 1 point pendant trois manches, puis les premiers ex æquo se départagent.', '/images/games/watch.webp'],
+            ['royal_coin_flip', 'Pile ou Face Royal', 'choice', 'server-coin-duel', 'inauguration', 'Deux joueurs choisissent secrètement Pile ou Face pendant cinq lancers. Chaque bonne prédiction rapporte 1 point et une égalité finale déclenche une mort subite.', '/images/games/pyramid-crown.webp'],
             ['ranking', 'Ordre Royal', 'choice', 'order-board', 'inauguration', 'Reconstituez le bon ordre du premier au dernier.', '/images/games/watch.webp'],
             ['mystery_word', 'Mot Mystère', 'text', 'word-reveal', 'inauguration', 'Retrouvez le mot caché grâce aux indices révélés.', '/images/games/camera.webp'],
             ['sequence', 'Suite Éclair', 'text', 'sequence-board', 'both', 'Trouvez l’élément qui complète la suite visuelle ou numérique.', '/images/games/watch.webp'],
@@ -151,6 +153,8 @@ class MiniGameCatalogSeeder extends Seeder
         $this->seedMysteryTimers();
         $this->seedRoyalPuzzles();
         $this->seedClickRoyal();
+        $this->seedRoyalNumber();
+        $this->seedRoyalCoinFlip();
 
         $this->content('ranking', 'rank-sizes', 'Quel ordre va du plus petit au plus grand ?', ['Fourmi, chat, éléphant', 'Chat, fourmi, éléphant', 'Éléphant, chat, fourmi', 'Fourmi, éléphant, chat'], 'Fourmi, chat, éléphant');
         $this->content('ranking', 'rank-time', 'Quel ordre chronologique est correct ?', ['Matin, midi, soir', 'Soir, matin, midi', 'Midi, matin, soir', 'Matin, soir, midi'], 'Matin, midi, soir');
@@ -560,6 +564,31 @@ class MiniGameCatalogSeeder extends Seeder
             'countdown_seconds' => 3,
             'tie_break' => true,
         ]);
+    }
+
+    private function seedRoyalNumber(): void
+    {
+        $targets = [7, 42, 88, 19, 63, 3, 74, 51, 96, 28, 11, 67, 35, 82, 0, 100, 46, 23, 91, 58, 14, 79, 32, 69, 5, 54, 86, 39, 72, 17];
+
+        foreach ($targets as $index => $target) {
+            $this->content('royal_number', 'royal-number-'.($index + 1), 'Choisissez secrètement un nombre entre 0 et 100.', null, (string) $target, [
+                'min' => 0,
+                'max' => 100,
+                'choice_seconds' => 30,
+                'variant' => $index + 1,
+            ]);
+        }
+    }
+
+    private function seedRoyalCoinFlip(): void
+    {
+        foreach (range(1, 30) as $number) {
+            $result = $number % 2 === 1 ? 'Pile' : 'Face';
+            $this->content('royal_coin_flip', "royal-coin-flip-{$number}", 'Choisissez secrètement Pile ou Face.', ['Pile', 'Face'], $result, [
+                'choice_seconds' => 15,
+                'variant' => $number,
+            ]);
+        }
     }
 
     private function observationParagraph(string $theme, string $word, int $length, int $occurrences, int $offset): string

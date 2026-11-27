@@ -43,7 +43,7 @@ final class MiniGameEngine
             ->where('active', true)
             ->whereNotIn('id', GameContentUsage::query()->where('game_session_id', $game->id)->select('mini_game_content_id'))
             ->count();
-        if (in_array($auction->miniGameType->slug, ['rock_paper_scissors', 'royal_duel'], true) && $game->participants()->count() !== 2) {
+        if (in_array($auction->miniGameType->slug, ['rock_paper_scissors', 'royal_duel', 'royal_coin_flip'], true) && $game->participants()->count() !== 2) {
             throw ValidationException::withMessages(['mini_game' => 'Ce duel nécessite exactement deux joueurs.']);
         }
         $questionCount = match ($auction->miniGameType->slug) {
@@ -51,6 +51,8 @@ final class MiniGameEngine
             'logic', 'royal_pyramid', 'royal_baccalaureate', 'word_scramble', 'count_words' => 3,
             'rock_paper_scissors' => 5,
             'royal_duel' => 5,
+            'royal_number' => 3,
+            'royal_coin_flip' => 5,
             default => $round->number === 1 ? 10 : min(3, $availableCount),
         };
         if ($availableCount < $questionCount || $questionCount === 0) {
@@ -69,6 +71,14 @@ final class MiniGameEngine
         $game->teams()->whereHas('participants')->where('status', 'active')->each(
             fn ($team) => $session->scores()->create(['team_id' => $team->id]),
         );
+        if ($auction->miniGameType->slug === 'royal_number') {
+            $participantIds = $game->participants()->whereIn('team_id', $session->scores()->pluck('team_id'))->orderBy('id')->pluck('id');
+            $session->update(['runtime_state' => [
+                'eligible_participant_ids' => $participantIds->all(),
+                'participant_scores' => $participantIds->mapWithKeys(fn (int $id) => [(string) $id => 0])->all(),
+                'sudden_death' => false,
+            ]]);
+        }
 
         $game->update(['phase_deadline_at' => null]);
         $game->phases()->whereNull('completed_at')->latest('id')->firstOrFail()->update(['deadline_at' => null]);
@@ -116,6 +126,12 @@ final class MiniGameEngine
         }
         if ($typeSlug === 'royal_duel') {
             return $this->resolveRoyalDuel($game, $session, $usage);
+        }
+        if ($typeSlug === 'royal_number') {
+            return $this->resolveRoyalNumber($game, $session, $usage);
+        }
+        if ($typeSlug === 'royal_coin_flip') {
+            return $this->resolveRoyalCoinFlip($game, $session, $usage);
         }
 
         foreach ($session->scores()->with('team')->lockForUpdate()->get() as $score) {
@@ -448,6 +464,8 @@ final class MiniGameEngine
             'extreme_wheel' => now()->addSeconds(180),
             'rock_paper_scissors' => now()->addSeconds(10),
             'royal_duel' => now()->addSeconds(30),
+            'royal_number' => now()->addSeconds(30),
+            'royal_coin_flip' => now()->addSeconds(15),
             'word_scramble' => now()->addSeconds(45),
             'count_words' => now()->addSeconds((int) data_get($content->metadata, 'seconds', 45)),
             'mystery_timer' => now()->addMilliseconds((int) data_get($content->metadata, 'target_ms', 30000) + 33000),
@@ -665,6 +683,175 @@ final class MiniGameEngine
             'mini_game_session_id' => $session->id,
             'position' => $usage->position,
             'winner' => $winner,
+            'complete' => $complete,
+        ]);
+
+        return ['complete' => $complete, 'position' => $usage->position];
+    }
+
+    /** @return array{complete: bool, position: int} */
+    private function resolveRoyalNumber(GameSession $game, MiniGameSession $session, GameContentUsage $usage): array
+    {
+        $state = $session->runtime_state ?? [];
+        $participantScores = collect($state['participant_scores'] ?? [])->mapWithKeys(
+            fn (mixed $score, string|int $id) => [(string) $id => (int) $score],
+        );
+        $eligibleIds = collect($state['eligible_participant_ids'] ?? [])->map(fn (mixed $id) => (int) $id)->values();
+        if ($eligibleIds->isEmpty()) {
+            $eligibleIds = $game->participants()->whereIn('team_id', $session->scores()->pluck('team_id'))->pluck('id');
+        }
+        foreach ($eligibleIds as $participantId) {
+            $participantScores->put((string) $participantId, (int) $participantScores->get((string) $participantId, 0));
+        }
+
+        $target = (int) data_get($usage->content->correct_answer, 'value', 0);
+        $answers = Answer::query()
+            ->where('mini_game_session_id', $session->id)
+            ->where('mini_game_content_id', $usage->mini_game_content_id)
+            ->whereIn('participant_id', $eligibleIds)
+            ->with('participant:id,nickname,avatar,team_id')
+            ->get();
+        $distances = $answers->mapWithKeys(fn (Answer $answer) => [
+            $answer->participant_id => abs((int) data_get($answer->answer, 'value', 0) - $target),
+        ]);
+        $nearestIds = $distances->isEmpty()
+            ? $eligibleIds
+            : $distances->filter(fn (int $distance) => $distance === $distances->min())->keys()->map(fn (mixed $id) => (int) $id)->values();
+
+        if ($usage->position <= 3) {
+            foreach ($nearestIds as $participantId) {
+                if ($distances->has($participantId)) {
+                    $participantScores->put((string) $participantId, (int) $participantScores->get((string) $participantId, 0) + 1);
+                }
+            }
+        }
+
+        foreach ($session->scores()->get() as $teamScore) {
+            $teamParticipantIds = $game->participants()->where('team_id', $teamScore->team_id)->pluck('id')->map(fn (int $id) => (string) $id);
+            $best = (int) $teamParticipantIds->map(fn (string $id) => $participantScores->get($id, 0))->max();
+            $elapsed = $answers->where('team_id', $teamScore->team_id)
+                ->sum(fn (Answer $answer) => max(0, (int) $usage->presented_at->diffInMilliseconds($answer->submitted_at)));
+            $teamScore->update([
+                'score' => $best,
+                'correct_answers' => $best,
+                'response_time_ms' => (int) $teamScore->response_time_ms + $elapsed,
+            ]);
+        }
+
+        $complete = false;
+        $winnerParticipantId = null;
+        if ($usage->position < 3) {
+            $nextEligibleIds = $eligibleIds;
+        } elseif ($usage->position === 3) {
+            $maximum = (int) $participantScores->max();
+            $nextEligibleIds = $participantScores->filter(fn (int $score) => $score === $maximum)->keys()->map(fn (string $id) => (int) $id)->values();
+            $complete = $nextEligibleIds->count() === 1;
+        } else {
+            $nextEligibleIds = $nearestIds;
+            $complete = $distances->isNotEmpty() && $nextEligibleIds->count() === 1;
+        }
+        if ($complete) {
+            $winnerParticipantId = (int) $nextEligibleIds->first();
+        }
+
+        $state = [
+            'eligible_participant_ids' => $nextEligibleIds->all(),
+            'participant_scores' => $participantScores->all(),
+            'sudden_death' => $usage->position >= 3 && ! $complete,
+            'winner_participant_id' => $winnerParticipantId,
+        ];
+        $usage->update(['resolved_at' => now()]);
+        $session->update(['runtime_state' => $state]);
+
+        if ($complete) {
+            $winner = $game->participants()->findOrFail($winnerParticipantId);
+            $winnerScore = $session->scores()->where('team_id', $winner->team_id)->firstOrFail();
+            $winnerScore->update(['score' => max(1, (int) $winnerScore->score)]);
+            $session->update(['status' => MiniGameStatus::Completed, 'completed_at' => now()]);
+            $this->points->handle(
+                $winner->team,
+                $session->gameRound->number === 1 ? 1000 : 300,
+                'royal_number_victory',
+                "royal-number-victory:{$session->id}",
+                'mini_game_session',
+                $session->id,
+            );
+        } else {
+            if ($usage->position >= $session->question_count) {
+                $session->increment('question_count');
+            }
+            $this->presentNext($game, $session->fresh());
+        }
+
+        $this->events->record($game, 'mini_game.royal_number_round_resolved', [
+            'mini_game_session_id' => $session->id,
+            'position' => $usage->position,
+            'target' => $target,
+            'nearest_participant_ids' => $nearestIds->all(),
+            'complete' => $complete,
+        ]);
+
+        return ['complete' => $complete, 'position' => $usage->position];
+    }
+
+    /** @return array{complete: bool, position: int} */
+    private function resolveRoyalCoinFlip(GameSession $game, MiniGameSession $session, GameContentUsage $usage): array
+    {
+        $result = (string) data_get($usage->content->correct_answer, 'value', '');
+        $answers = Answer::query()
+            ->where('mini_game_session_id', $session->id)
+            ->where('mini_game_content_id', $usage->mini_game_content_id)
+            ->orderBy('id')
+            ->get();
+        $correctAnswers = $answers->filter(fn (Answer $answer) => (string) data_get($answer->answer, 'value', '') === $result);
+
+        foreach ($answers as $answer) {
+            $session->scores()->where('team_id', $answer->team_id)->increment(
+                'response_time_ms',
+                max(0, (int) $usage->presented_at->diffInMilliseconds($answer->submitted_at)),
+            );
+        }
+        foreach ($correctAnswers as $answer) {
+            $session->scores()->where('team_id', $answer->team_id)->increment('score');
+            $session->scores()->where('team_id', $answer->team_id)->increment('correct_answers');
+        }
+
+        $usage->update(['resolved_at' => now()]);
+        $scores = $session->scores()->get();
+        $complete = false;
+        if ($usage->position === 5) {
+            $complete = $scores->pluck('score')->unique()->count() > 1;
+        } elseif ($usage->position > 5) {
+            $complete = $correctAnswers->pluck('participant_id')->unique()->count() === 1;
+        }
+
+        if ($complete) {
+            $winnerScore = $session->scores()->with('team')->orderByDesc('score')->orderBy('response_time_ms')->firstOrFail();
+            if ($usage->position > 5) {
+                $winnerAnswer = $correctAnswers->first();
+                $winnerScore = $session->scores()->with('team')->where('team_id', $winnerAnswer->team_id)->firstOrFail();
+            }
+            $session->update(['status' => MiniGameStatus::Completed, 'completed_at' => now()]);
+            $this->points->handle(
+                $winnerScore->team,
+                $session->gameRound->number === 1 ? 1000 : 300,
+                'royal_coin_flip_victory',
+                "royal-coin-flip-victory:{$session->id}",
+                'mini_game_session',
+                $session->id,
+            );
+        } else {
+            if ($usage->position >= $session->question_count) {
+                $session->increment('question_count');
+            }
+            $this->presentNext($game, $session->fresh());
+        }
+
+        $this->events->record($game, 'mini_game.royal_coin_flip_round_resolved', [
+            'mini_game_session_id' => $session->id,
+            'position' => $usage->position,
+            'result' => $result,
+            'correct_participant_ids' => $correctAnswers->pluck('participant_id')->all(),
             'complete' => $complete,
         ]);
 

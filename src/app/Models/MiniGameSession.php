@@ -18,6 +18,7 @@ class MiniGameSession extends Model
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
             'winner_tie_break' => 'array',
+            'runtime_state' => 'array',
         ];
     }
 

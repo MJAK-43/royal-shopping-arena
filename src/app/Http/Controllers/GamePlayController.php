@@ -120,6 +120,14 @@ class GamePlayController extends Controller
                 $participantCount = $game->participants()->whereIn('team_id', $clickEligibleTeamIds)->count();
                 $clickEligible = ! $participant || $clickEligibleTeamIds->contains($participant->team_id);
             }
+            $royalNumberEligibleIds = collect();
+            $royalNumberEligible = true;
+            if ($miniGame->type->slug === 'royal_number') {
+                $royalNumberEligibleIds = collect($miniGame->runtime_state['eligible_participant_ids'] ?? [])
+                    ->map(fn (mixed $id) => (int) $id);
+                $participantCount = $royalNumberEligibleIds->count();
+                $royalNumberEligible = ! $participant || $royalNumberEligibleIds->contains($participant->id);
+            }
             $pyramidFeedback = null;
             if ($miniGame->type->slug === 'royal_pyramid' && $ownAnswer && $usage) {
                 $submitted = $this->parsePyramidPlacements((string) data_get($ownAnswer->answer, 'value', ''));
@@ -182,6 +190,36 @@ class GamePlayController extends Controller
                         'Esclave' => max(0, 1 - (int) ($used['Esclave'] ?? 0)),
                     ]];
                 })
+                : collect();
+            $royalChancePlayers = in_array($miniGame->type->slug, ['royal_number', 'royal_coin_flip'], true)
+                ? $game->participants()->whereIn('team_id', $miniGame->scores()->pluck('team_id'))
+                    ->orderBy('id')->get(['id', 'nickname', 'avatar', 'team_id'])
+                : collect();
+            $royalChanceAnswers = in_array($miniGame->type->slug, ['royal_number', 'royal_coin_flip'], true) && $usage
+                ? Answer::query()
+                    ->where('mini_game_session_id', $miniGame->id)
+                    ->where('mini_game_content_id', $usage->mini_game_content_id)
+                    ->with('participant:id,nickname,avatar,team_id')
+                    ->get()
+                : collect();
+            $royalChanceRevealed = $usage && $participantCount > 0 && $answerCount >= $participantCount;
+            $royalNumberReveal = $miniGame->type->slug === 'royal_number' && $royalChanceRevealed
+                ? $royalChanceAnswers->map(function (Answer $entry) use ($usage) {
+                    $guess = (int) data_get($entry->answer, 'value', 0);
+                    $target = (int) data_get($usage->content->correct_answer, 'value', 0);
+
+                    return [
+                        'participant' => $entry->participant,
+                        'value' => $guess,
+                        'difference' => abs($guess - $target),
+                    ];
+                })->sortBy('difference')->values()
+                : collect();
+            $royalCoinReveal = $miniGame->type->slug === 'royal_coin_flip' && $royalChanceRevealed
+                ? $royalChanceAnswers->map(fn (Answer $entry) => [
+                    'participant' => $entry->participant,
+                    'choice' => (string) data_get($entry->answer, 'value', ''),
+                ])->values()
                 : collect();
             $countWordsReveal = collect();
             $countWordsCorrect = null;
@@ -262,7 +300,9 @@ class GamePlayController extends Controller
                     'all_answered' => $participantCount > 0 && $answerCount >= $participantCount,
                     'has_answered' => $isMemory
                         ? (bool) $memoryAttempt?->completed_at
-                        : ((bool) $ownAnswer || ($miniGame->type->slug === 'click_royal' && ! $clickEligible)),
+                        : ((bool) $ownAnswer
+                            || ($miniGame->type->slug === 'click_royal' && ! $clickEligible)
+                            || ($miniGame->type->slug === 'royal_number' && ! $royalNumberEligible)),
                     'own_answer' => $ownAnswer ? (string) data_get($ownAnswer->answer, 'value', '') : null,
                     'pyramid_feedback' => $pyramidFeedback,
                     'word' => $miniGame->type->slug === 'word_scramble' ? [
@@ -286,6 +326,24 @@ class GamePlayController extends Controller
                         'submitted_participant_ids' => $royalDuelAnswers->pluck('participant_id'),
                         'reveal' => $royalDuelReveal,
                         'inventory' => $royalDuelInventory,
+                    ] : null,
+                    'royal_number' => $miniGame->type->slug === 'royal_number' ? [
+                        'players' => $royalChancePlayers,
+                        'participant_scores' => $miniGame->runtime_state['participant_scores'] ?? [],
+                        'eligible' => $royalNumberEligible,
+                        'eligible_participant_ids' => $royalNumberEligibleIds,
+                        'submitted_participant_ids' => $royalChanceAnswers->pluck('participant_id'),
+                        'sudden_death' => (bool) data_get($miniGame->runtime_state, 'sudden_death', false),
+                        'target' => $royalChanceRevealed ? (int) data_get($usage?->content?->correct_answer, 'value', 0) : null,
+                        'reveal' => $royalNumberReveal,
+                    ] : null,
+                    'royal_coin_flip' => $miniGame->type->slug === 'royal_coin_flip' ? [
+                        'players' => $royalChancePlayers,
+                        'scores' => $miniGame->scores()->pluck('score', 'team_id'),
+                        'submitted_participant_ids' => $royalChanceAnswers->pluck('participant_id'),
+                        'sudden_death' => $miniGame->current_position > 5,
+                        'result' => $royalChanceRevealed ? (string) data_get($usage?->content?->correct_answer, 'value', '') : null,
+                        'reveal' => $royalCoinReveal,
                     ] : null,
                     'count_words' => $miniGame->type->slug === 'count_words' ? [
                         'correct_count' => $countWordsCorrect,

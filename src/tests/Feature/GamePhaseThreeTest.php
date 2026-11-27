@@ -102,8 +102,8 @@ class GamePhaseThreeTest extends TestCase
 
     public function test_catalog_contains_diverse_types_and_a_testable_content_bank(): void
     {
-        $this->assertDatabaseCount('mini_game_types', 32);
-        $this->assertDatabaseCount('mini_game_contents', 322);
+        $this->assertDatabaseCount('mini_game_types', 34);
+        $this->assertDatabaseCount('mini_game_contents', 382);
         $this->assertDatabaseCount('auction_advantages', 6);
         $this->assertSame(2, AuctionAdvantage::query()->where('active', true)->count());
     }
@@ -130,8 +130,8 @@ class GamePhaseThreeTest extends TestCase
         $this->assertContains($miniGame->type->gameplay_scope, ['inauguration', 'both']);
         $this->assertSame(match ($miniGame->type->slug) {
             'visual_memory', 'extreme_wheel', 'mystery_timer', 'royal_puzzle', 'click_royal' => 1,
-            'logic', 'royal_pyramid', 'royal_baccalaureate', 'word_scramble', 'count_words' => 3,
-            'rock_paper_scissors', 'royal_duel' => 5,
+            'logic', 'royal_pyramid', 'royal_baccalaureate', 'word_scramble', 'count_words', 'royal_number' => 3,
+            'rock_paper_scissors', 'royal_duel', 'royal_coin_flip' => 5,
             default => 10,
         }, $miniGame->question_count);
         $this->assertSame(0, $miniGame->current_position);
@@ -145,6 +145,8 @@ class GamePhaseThreeTest extends TestCase
             'royal_baccalaureate' => 60,
             'rock_paper_scissors' => 10,
             'royal_duel' => 30,
+            'royal_number' => 30,
+            'royal_coin_flip' => 15,
             'word_scramble' => 45,
             'count_words' => (int) data_get($miniGame->usages()->with('content')->firstOrFail()->content->metadata, 'seconds', 45),
             'mystery_timer' => (int) ceil(data_get($miniGame->usages()->with('content')->firstOrFail()->content->metadata, 'target_ms', 30000) / 1000) + 33,
@@ -579,6 +581,104 @@ class GamePhaseThreeTest extends TestCase
         $this->assertSame([2, 5], $session->scores()->orderBy('team_id')->pluck('score')->all());
         $this->assertSame([0, 1000], $game->teams()->whereHas('participants')->orderBy('id')->pluck('points')->all());
         $this->assertDatabaseCount('answers', 10);
+        $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
+    }
+
+    public function test_royal_number_keeps_the_draw_secret_scores_three_rounds_and_rejects_out_of_range_values(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame();
+        $this->start($game, $organizer);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        AuctionResult::query()->firstOrFail()->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'royal_number')->value('id'),
+        ]);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        $game = $this->launchMiniGame($game, $organizer, 'launch-royal-number');
+        $session = MiniGameSession::query()->firstOrFail();
+
+        $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.answer', $game), [
+            'answer' => 101,
+            'idempotency_key' => 'royal-number-invalid',
+        ])->assertRedirect()->assertSessionHasErrors('answer');
+
+        foreach ([0, 1, 0] as $round => $winnerIndex) {
+            $usage = $session->usages()->whereNull('resolved_at')->with('content')->firstOrFail();
+            $target = (int) data_get($usage->content->correct_answer, 'value');
+            $values = [$target === 100 ? 0 : 100, $target === 100 ? 0 : 100];
+            $values[$winnerIndex] = $target;
+
+            $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.answer', $game), [
+                'answer' => $values[0],
+                'idempotency_key' => "royal-number-{$round}-0",
+            ])->assertRedirect()->assertSessionHasNoErrors();
+            $this->actingAs($organizer)->get(route('games.play', $game))->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->where('phase_data.mini_game.royal_number.target', null)
+                ->has('phase_data.mini_game.royal_number.reveal', 0));
+
+            $this->withCookie('rsa_reconnect', $participants[1]['token'])->post(route('games.answer', $game), [
+                'answer' => $values[1],
+                'idempotency_key' => "royal-number-{$round}-1",
+            ])->assertRedirect()->assertSessionHasNoErrors();
+            $this->actingAs($organizer)->get(route('games.play', $game))->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->where('phase_data.mini_game.royal_number.target', $target)
+                ->has('phase_data.mini_game.royal_number.reveal', 2));
+
+            $game->refresh();
+            $this->actingAs($organizer)->post(route('games.royal-number.continue', $game), [
+                'expected_version' => $game->state_version,
+                'idempotency_key' => "royal-number-continue-{$round}",
+            ])->assertRedirect()->assertSessionHasNoErrors();
+        }
+
+        $this->assertSame([2, 1], $session->fresh()->scores()->orderBy('team_id')->pluck('score')->all());
+        $this->assertSame([1000, 0], $game->teams()->whereHas('participants')->orderBy('id')->pluck('points')->all());
+        $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
+    }
+
+    public function test_royal_coin_flip_is_server_drawn_and_uses_sudden_death_after_five_tied_lancers(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame();
+        $this->start($game, $organizer);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        AuctionResult::query()->firstOrFail()->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'royal_coin_flip')->value('id'),
+        ]);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        $game = $this->launchMiniGame($game, $organizer, 'launch-royal-coin-flip');
+        $session = MiniGameSession::query()->firstOrFail();
+
+        for ($round = 0; $round < 6; $round++) {
+            $usage = $session->usages()->whereNull('resolved_at')->with('content')->firstOrFail();
+            $result = (string) data_get($usage->content->correct_answer, 'value');
+            $opposite = $result === 'Pile' ? 'Face' : 'Pile';
+            $choices = $round < 5 ? [$result, $result] : [$result, $opposite];
+
+            $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.answer', $game), [
+                'answer' => $choices[0],
+                'idempotency_key' => "royal-coin-{$round}-0",
+            ])->assertRedirect()->assertSessionHasNoErrors();
+            $this->actingAs($organizer)->get(route('games.play', $game))->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->where('phase_data.mini_game.royal_coin_flip.result', null)
+                ->has('phase_data.mini_game.royal_coin_flip.reveal', 0));
+
+            $this->withCookie('rsa_reconnect', $participants[1]['token'])->post(route('games.answer', $game), [
+                'answer' => $choices[1],
+                'idempotency_key' => "royal-coin-{$round}-1",
+            ])->assertRedirect()->assertSessionHasNoErrors();
+            $this->actingAs($organizer)->get(route('games.play', $game))->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->where('phase_data.mini_game.royal_coin_flip.result', $result)
+                ->has('phase_data.mini_game.royal_coin_flip.reveal', 2));
+
+            $game->refresh();
+            $this->actingAs($organizer)->post(route('games.royal-coin-flip.continue', $game), [
+                'expected_version' => $game->state_version,
+                'idempotency_key' => "royal-coin-continue-{$round}",
+            ])->assertRedirect()->assertSessionHasNoErrors();
+        }
+
+        $this->assertSame(6, $session->fresh()->question_count);
+        $this->assertSame([6, 5], $session->scores()->orderBy('team_id')->pluck('score')->all());
+        $this->assertSame([1000, 0], $game->teams()->whereHas('participants')->orderBy('id')->pluck('points')->all());
         $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
     }
 

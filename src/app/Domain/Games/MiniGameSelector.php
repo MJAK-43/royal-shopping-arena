@@ -27,7 +27,7 @@ final class MiniGameSelector
             ->whereIn('gameplay_scope', ['inauguration', 'both'])
             ->when($lastTypeId, fn ($query) => $query->whereKeyNot($lastTypeId))
             ->when($globalLastTypeId && $globalLastTypeId !== $lastTypeId, fn ($query) => $query->whereKeyNot($globalLastTypeId))
-            ->when($participantCount !== 2, fn ($query) => $query->whereNotIn('slug', ['rock_paper_scissors', 'royal_duel']))
+            ->when($participantCount !== 2, fn ($query) => $query->whereNotIn('slug', ['rock_paper_scissors', 'royal_duel', 'royal_coin_flip']))
             ->whereHas(
                 'contents',
                 fn ($query) => $query->where('active', true)->whereNotIn('id', $usedContentIds),

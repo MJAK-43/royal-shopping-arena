@@ -15,6 +15,8 @@ import CountWordsRoyalGame, { type CountWordsMetadata } from '@/components/Count
 import MysteryTimerGame, { type MysteryTimerMetadata } from '@/components/MysteryTimerGame.vue';
 import RoyalPuzzleGame, { type RoyalPuzzleMetadata } from '@/components/RoyalPuzzleGame.vue';
 import ClickRoyalGame, { type ClickRoyalMetadata } from '@/components/ClickRoyalGame.vue';
+import RoyalNumberGame, { type RoyalNumberReveal } from '@/components/RoyalNumberGame.vue';
+import RoyalCoinFlipGame, { type RoyalCoinReveal } from '@/components/RoyalCoinFlipGame.vue';
 
 type Question = {
     id: number;
@@ -64,12 +66,23 @@ const royalDuelInventory = ref({
     1: { Roi: 1, Citoyen: 3, Esclave: 1 },
     2: { Roi: 1, Citoyen: 3, Esclave: 1 },
 });
+const royalNumberScores = ref<Record<number, number>>({ 1: 0, 2: 0, 3: 0, 4: 0 });
+const royalNumberReveal = ref<RoyalNumberReveal[]>([]);
+const royalCoinScores = ref<Record<number, number>>({ 1: 0, 2: 0 });
+const royalCoinReveal = ref<RoyalCoinReveal[]>([]);
 const rpsPlayers = [
     { id: 1, nickname: 'Administrateur', team_id: 1 },
     { id: 2, nickname: 'Adversaire test', team_id: 2 },
 ];
+const royalNumberPlayers = [...rpsPlayers, { id: 3, nickname: 'Joueur test 3', team_id: 3 }, { id: 4, nickname: 'Joueur test 4', team_id: 4 }];
 const activeQuestions = computed(() =>
-    props.mini_game.slug === 'royal_baccalaureate' ? props.questions.slice(0, baccalaureateRoundCount.value) : props.questions,
+    props.mini_game.slug === 'royal_baccalaureate'
+        ? props.questions.slice(0, baccalaureateRoundCount.value)
+        : props.mini_game.slug === 'royal_number'
+          ? props.questions.slice(0, 3)
+          : props.mini_game.slug === 'royal_coin_flip'
+            ? props.questions.slice(0, 5)
+            : props.questions,
 );
 const currentQuestion = computed(() => activeQuestions.value[currentIndex.value] ?? null);
 const normalized = (value: string | number) => String(value).trim().toLocaleLowerCase('fr-FR');
@@ -176,6 +189,48 @@ const nextRoyalDuel = () => {
     royalDuelReveal.value = [];
 };
 
+const testRoyalNumber = (value: number) => {
+    const target = Number(currentQuestion.value?.correct_answer ?? 50);
+    const values = [value, Math.floor(Math.random() * 101), Math.floor(Math.random() * 101), Math.floor(Math.random() * 101)];
+    royalNumberReveal.value = royalNumberPlayers.map((participant, index) => ({
+        participant,
+        value: values[index],
+        difference: Math.abs(values[index] - target),
+    }));
+    const best = Math.min(...royalNumberReveal.value.map((entry) => entry.difference));
+    royalNumberReveal.value.filter((entry) => entry.difference === best).forEach((entry) => (royalNumberScores.value[entry.participant.id] += 1));
+};
+
+const nextRoyalNumber = () => {
+    if (currentIndex.value >= 2) {
+        score.value = royalNumberScores.value[1];
+        completed.value = true;
+        return;
+    }
+    currentIndex.value += 1;
+    royalNumberReveal.value = [];
+};
+
+const testRoyalCoin = (choice: 'Pile' | 'Face') => {
+    const opponent: 'Pile' | 'Face' = Math.random() < 0.5 ? 'Pile' : 'Face';
+    const result = currentQuestion.value?.correct_answer as 'Pile' | 'Face';
+    royalCoinReveal.value = [
+        { participant: rpsPlayers[0], choice },
+        { participant: rpsPlayers[1], choice: opponent },
+    ];
+    royalCoinReveal.value.filter((entry) => entry.choice === result).forEach((entry) => (royalCoinScores.value[entry.participant.team_id] += 1));
+};
+
+const nextRoyalCoin = () => {
+    if (currentIndex.value >= 4) {
+        score.value = royalCoinScores.value[1];
+        completed.value = true;
+        return;
+    }
+    currentIndex.value += 1;
+    royalCoinReveal.value = [];
+};
+
 const completeWord = (found: boolean) => {
     if (found) score.value += 1;
     revealed.value = true;
@@ -194,6 +249,10 @@ const restart = () => {
     royalDuelScores.value = { 1: 0, 2: 0 };
     royalDuelReveal.value = [];
     royalDuelInventory.value = { 1: { Roi: 1, Citoyen: 3, Esclave: 1 }, 2: { Roi: 1, Citoyen: 3, Esclave: 1 } };
+    royalNumberScores.value = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    royalNumberReveal.value = [];
+    royalCoinScores.value = { 1: 0, 2: 0 };
+    royalCoinReveal.value = [];
 };
 
 const completeMemory = (state: MemoryGameState) => {
@@ -350,6 +409,35 @@ const completeMemory = (state: MemoryGameState) => {
                                 @submit="validate"
                                 @continue="nextRoyalDuel"
                             />
+                            <RoyalNumberGame
+                                v-else-if="mini_game.slug === 'royal_number'"
+                                :players="royalNumberPlayers"
+                                :participant-scores="royalNumberScores"
+                                :eligible-participant-ids="royalNumberPlayers.map((player) => player.id)"
+                                :submitted-participant-ids="royalNumberReveal.length ? royalNumberPlayers.map((player) => player.id) : []"
+                                :reveal="royalNumberReveal"
+                                :target="royalNumberReveal.length ? Number(currentQuestion.correct_answer) : null"
+                                :sudden-death="false"
+                                :round="currentIndex + 1"
+                                :viewer-participant-id="1"
+                                :all-answered="royalNumberReveal.length > 0"
+                                @answer="testRoyalNumber"
+                                @continue="nextRoyalNumber"
+                            />
+                            <RoyalCoinFlipGame
+                                v-else-if="mini_game.slug === 'royal_coin_flip'"
+                                :players="rpsPlayers"
+                                :scores="royalCoinScores"
+                                :submitted-participant-ids="royalCoinReveal.length ? [1, 2] : []"
+                                :reveal="royalCoinReveal"
+                                :result="royalCoinReveal.length ? (currentQuestion.correct_answer as 'Pile' | 'Face') : null"
+                                :sudden-death="false"
+                                :round="currentIndex + 1"
+                                :viewer-participant-id="1"
+                                :all-answered="royalCoinReveal.length > 0"
+                                @answer="testRoyalCoin"
+                                @continue="nextRoyalCoin"
+                            />
                             <LettersInFolieGame
                                 v-else-if="mini_game.slug === 'word_scramble'"
                                 :key="currentQuestion.id"
@@ -413,6 +501,8 @@ const completeMemory = (state: MemoryGameState) => {
                                     'extreme_wheel',
                                     'rock_paper_scissors',
                                     'royal_duel',
+                                    'royal_number',
+                                    'royal_coin_flip',
                                     'word_scramble',
                                     'count_words',
                                     'mystery_timer',
@@ -438,6 +528,8 @@ const completeMemory = (state: MemoryGameState) => {
                                 ![
                                     'rock_paper_scissors',
                                     'royal_duel',
+                                    'royal_number',
+                                    'royal_coin_flip',
                                     'word_scramble',
                                     'count_words',
                                     'mystery_timer',
