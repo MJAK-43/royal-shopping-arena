@@ -320,7 +320,17 @@ WantedBy=multi-user.target
         sftp.close()
 
         remote.run(f"plesk sbin httpdmng --reconfigure-domain {shell(DOMAIN)}", timeout=300)
-        remote.run(f"plesk bin extension --exec letsencrypt cli.php -d {shell(DOMAIN)} -m inovixora@gmail.com", timeout=300)
+        # Let's Encrypt allows only 5 certificates per week for the same domain: renew only when the
+        # current certificate expires within 30 days, and never let a renewal failure abort the deploy.
+        certificate_valid = remote.run(
+            f"echo | openssl s_client -connect {shell(DOMAIN)}:443 -servername {shell(DOMAIN)} 2>/dev/null "
+            "| openssl x509 -noout -checkend 2592000 >/dev/null && echo valid || echo renew",
+            check=False,
+        ) == "valid"
+        if not certificate_valid:
+            renewal = remote.run(f"plesk bin extension --exec letsencrypt cli.php -d {shell(DOMAIN)} -m inovixora@gmail.com || echo RENEWAL_FAILED", timeout=300, check=False)
+            if "RENEWAL_FAILED" in renewal:
+                print("WARNING certificate renewal failed; the current certificate is kept.")
         remote.run("systemctl daemon-reload && systemctl enable --now royal-arena-reverb royal-arena-queue royal-arena-scheduler", timeout=180)
         remote.run("systemctl restart royal-arena-reverb royal-arena-queue royal-arena-scheduler", timeout=180)
         remote.run(f"rm -f {shell(remote_archive)}")
