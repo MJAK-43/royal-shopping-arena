@@ -42,6 +42,8 @@ const blankState = (): MemoryGameState => ({
     completed_at: null,
     pending_hide_at: null,
 });
+// Vue reactive proxies (such as Inertia page props) cannot go through structuredClone: copy the plain data.
+const cloneState = (state: MemoryGameState): MemoryGameState => JSON.parse(JSON.stringify(state));
 const shuffle = <T,>(items: T[]) => {
     const result = [...items];
     for (let index = result.length - 1; index > 0; index -= 1) {
@@ -50,7 +52,7 @@ const shuffle = <T,>(items: T[]) => {
     }
     return result;
 };
-const current = ref<MemoryGameState>(props.state ? structuredClone(props.state) : blankState());
+const current = ref<MemoryGameState>(props.state ? cloneState(props.state) : blankState());
 const demoDeck = ref<string[]>([]);
 const busy = ref(false);
 const error = ref('');
@@ -91,7 +93,7 @@ const flipDemo = (index: number) => {
         if (current.value.matched_pairs === 8) {
             current.value.completed_at = new Date().toISOString();
             current.value.duration_ms = elapsedMs.value;
-            emit('completed', structuredClone(current.value));
+            emit('completed', cloneState(current.value));
         }
     } else {
         current.value.error_count += 1;
@@ -134,7 +136,7 @@ const restartDemo = () => {
 watch(
     () => props.state,
     (state) => {
-        if (!props.demo && state) current.value = structuredClone(state);
+        if (!props.demo && state) current.value = cloneState(state);
     },
     { deep: true },
 );
