@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Domain\Games\AdvanceGamePhase;
 use App\Domain\Games\ControlGameState;
 use App\Domain\Games\LaunchMiniGame;
+use App\Domain\Games\RestartGame;
 use App\Domain\Games\StartGame;
 use App\Http\Requests\GameControlRequest;
 use App\Models\GameSession;
@@ -43,6 +44,13 @@ class GameControlController extends Controller
         $action->cancel($game, $request->integer('expected_version'), $request->validated('idempotency_key'), $request->user());
 
         return back(303)->with('success', 'La partie est annulée.');
+    }
+
+    public function restart(GameControlRequest $request, GameSession $game, RestartGame $action): RedirectResponse
+    {
+        $new = $action->handle($game, $request->user(), $request->integer('expected_version'), $request->validated('idempotency_key'));
+
+        return to_route('games.lobby', $new, 303)->with('success', 'La partie est relancée : tous les joueurs sont dans le nouveau salon.');
     }
 
     public function advance(GameControlRequest $request, GameSession $game, AdvanceGamePhase $action): RedirectResponse

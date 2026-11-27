@@ -9,6 +9,7 @@ import {
     PackageOpen,
     Pause,
     Play,
+    RotateCcw,
     Shield,
     Sparkles,
     Store,
@@ -291,7 +292,8 @@ type CardDefinition = {
     hostile?: boolean;
     counter_card?: boolean;
 };
-type PowerCard = { id: number; status?: string; price: number; definition: CardDefinition; can_activate?: boolean };
+type PowerCard = { id: number; status?: string; price: number; definition: CardDefinition; can_activate?: boolean; windows_label?: string };
+type RecentActivation = { id: number; card: string; source: string; targets: string[]; result: string; failed: boolean };
 type PendingCard = {
     id: number;
     source_team: Team;
@@ -322,6 +324,7 @@ const props = defineProps<{
         targets: Team[];
         stores: { id: number; name: string; owner_team_id: number }[];
         pending_activations: PendingCard[];
+        recent_activations?: RecentActivation[];
         latest_reveal: { revealed_team_id: number; points: number; cards: { id: number; name: string }[] } | null;
     };
     mall: { stores: MallStore[] };
@@ -353,6 +356,30 @@ const distributionTeams = ref<Record<number, number>>(
 const activeCardId = ref<number | null>(null);
 const cardTargetTeams = ref<number[]>([]);
 const cardTargetStores = ref<number[]>([]);
+const cardError = ref('');
+/** How many teams and stores a card needs before it can be confirmed. */
+const cardTargetNeeds = (card: PowerCard) =>
+    ({
+        team: { teams: 1, stores: 0 },
+        two_teams: { teams: 2, stores: 0 },
+        team_store: { teams: 1, stores: 1 },
+        two_stores: { teams: 0, stores: 2 },
+    })[card.definition.target_mode ?? ''] ?? { teams: 0, stores: 0 };
+const cardTargetsReady = (card: PowerCard) =>
+    cardTargetTeams.value.length === cardTargetNeeds(card).teams && cardTargetStores.value.length === cardTargetNeeds(card).stores;
+/** Stores a card may target: your own for a gift, the others' for a heist. */
+const cardStores = (card: PowerCard) =>
+    props.cards.stores.filter((storeItem) =>
+        card.definition.target_mode === 'team_store'
+            ? storeItem.owner_team_id === props.viewer.team_id
+            : storeItem.owner_team_id !== props.viewer.team_id,
+    );
+const toggleCardPanel = (card: PowerCard) => {
+    activeCardId.value = activeCardId.value === card.id ? null : card.id;
+    cardTargetTeams.value = [];
+    cardTargetStores.value = [];
+    cardError.value = '';
+};
 const surpriseTargetId = ref<number | null>(props.phase_data.surprise?.own_vote_team_id ?? null);
 const redAssignmentIds = ref<number[]>(props.phase_data.mini_game?.color_war?.assignments.red ?? []);
 const colorDurationSeconds = ref(props.phase_data.mini_game?.color_war?.duration_seconds ?? 30);
@@ -735,6 +762,7 @@ const skipShop = () => {
 };
 
 const activateCard = (card: PowerCard) => {
+    cardError.value = '';
     busy.value = true;
     router.post(
         route('games.cards.activate', { game: props.game.code }),
@@ -745,7 +773,9 @@ const activateCard = (card: PowerCard) => {
                 activeCardId.value = null;
                 cardTargetTeams.value = [];
                 cardTargetStores.value = [];
+                cardError.value = '';
             },
+            onError: (errors) => (cardError.value = errors.card ?? errors.targets ?? Object.values(errors)[0] ?? "La carte n'a pas pu être activée."),
             onFinish: () => (busy.value = false),
         },
     );
@@ -801,7 +831,15 @@ const rewardLabel = (type: string | null, payload: { amount?: number; card_name?
     return 'Aucune récompense disponible';
 };
 
-const control = (action: 'pause' | 'resume' | 'cancel' | 'advance') => {
+const control = (action: 'pause' | 'resume' | 'cancel' | 'advance' | 'restart') => {
+    if (
+        action === 'restart' &&
+        !window.confirm(
+            'Relancer la partie depuis le début ? Les scores sont effacés et tous les joueurs (ordinateurs compris) repartent dans un nouveau salon.',
+        )
+    ) {
+        return;
+    }
     busy.value = true;
     router.post(
         route(`games.${action}`, { game: props.game.code }),
@@ -2688,6 +2726,25 @@ onBeforeUnmount(() => {
                 </section>
             </div>
 
+            <section v-if="cards.recent_activations?.length" class="royal-glass mt-5 p-5 sm:p-6">
+                <div class="flex items-center gap-3">
+                    <Sparkles class="h-6 w-6 text-amber-300" />
+                    <h2 class="text-lg font-black">Pouvoirs joués cette manche</h2>
+                </div>
+                <ul class="mt-4 space-y-2">
+                    <li
+                        v-for="activation in cards.recent_activations"
+                        :key="activation.id"
+                        class="rounded-xl border p-3 text-sm"
+                        :class="activation.failed ? 'border-rose-300/25 bg-rose-300/5' : 'border-white/10 bg-white/5'"
+                    >
+                        <strong class="text-amber-100">{{ activation.source }}</strong> · {{ activation.card
+                        }}<span v-if="activation.targets.length"> → {{ activation.targets.join(', ') }}</span>
+                        <span class="mt-1 block" :class="activation.failed ? 'text-rose-200' : 'text-violet-100/60'">{{ activation.result }}</span>
+                    </li>
+                </ul>
+            </section>
+
             <section v-if="cards.pending_activations.length" class="royal-glass mt-5 border-rose-300/25 p-5 sm:p-6">
                 <div v-for="activation in cards.pending_activations" :key="activation.id" class="border-b border-white/10 py-4 last:border-0">
                     <div class="flex flex-wrap items-center gap-3">
@@ -2740,14 +2797,20 @@ onBeforeUnmount(() => {
                     <article v-for="card in cards.inventory" :key="card.id" class="rounded-2xl border border-white/10 bg-white/5 p-4">
                         <p class="font-black text-amber-100">{{ card.definition.name }}</p>
                         <p class="mt-2 text-sm text-violet-100/50">{{ card.definition.description }}</p>
+                        <p v-if="card.status === 'pending'" class="mt-3 text-xs font-bold text-amber-200">
+                            En cours : les cibles peuvent réagir pendant 10 s.
+                        </p>
+                        <p v-else-if="!card.can_activate && card.windows_label" class="mt-3 text-xs text-violet-100/45">
+                            Utilisable pendant : {{ card.windows_label }}
+                        </p>
                         <button
-                            v-if="card.can_activate"
+                            v-if="card.can_activate && card.status !== 'pending'"
                             class="mt-4 rounded-xl bg-violet-500/25 px-3 py-2 text-sm font-bold"
-                            @click="activeCardId = activeCardId === card.id ? null : card.id"
+                            @click="toggleCardPanel(card)"
                         >
                             {{ activeCardId === card.id ? 'Fermer' : 'Activer' }}
                         </button>
-                        <div v-if="activeCardId === card.id" class="mt-4 space-y-3 border-t border-white/10 pt-4">
+                        <div v-if="card.can_activate && activeCardId === card.id" class="mt-4 space-y-3 border-t border-white/10 pt-4">
                             <div v-if="['team', 'two_teams', 'team_store'].includes(card.definition.target_mode ?? '')" class="space-y-2">
                                 <label
                                     v-for="team in cards.targets.filter((item) => item.id !== viewer.team_id)"
@@ -2760,11 +2823,29 @@ onBeforeUnmount(() => {
                                 v-if="['two_stores', 'team_store'].includes(card.definition.target_mode ?? '')"
                                 class="max-h-40 space-y-2 overflow-auto"
                             >
-                                <label v-for="storeItem in cards.stores" :key="storeItem.id" class="flex items-center gap-2 text-sm"
+                                <label v-for="storeItem in cardStores(card)" :key="storeItem.id" class="flex items-center gap-2 text-sm"
                                     ><input v-model="cardTargetStores" type="checkbox" :value="storeItem.id" /> {{ storeItem.name }}</label
                                 >
                             </div>
-                            <button class="royal-button royal-button--gold w-full" :disabled="busy" @click="activateCard(card)">
+                            <p v-if="cardTargetNeeds(card).teams || cardTargetNeeds(card).stores" class="text-xs text-violet-100/50">
+                                Choisissez
+                                {{
+                                    [
+                                        cardTargetNeeds(card).teams ? `${cardTargetNeeds(card).teams} équipe(s)` : '',
+                                        cardTargetNeeds(card).stores ? `${cardTargetNeeds(card).stores} boutique(s)` : '',
+                                    ]
+                                        .filter(Boolean)
+                                        .join(' et ')
+                                }}.
+                            </p>
+                            <p v-if="cardError" class="rounded-xl border border-rose-300/30 bg-rose-300/10 p-3 text-sm font-bold text-rose-100">
+                                {{ cardError }}
+                            </p>
+                            <button
+                                class="royal-button royal-button--gold w-full"
+                                :disabled="busy || !cardTargetsReady(card)"
+                                @click="activateCard(card)"
+                            >
                                 Confirmer l’activation
                             </button>
                         </div>
@@ -2799,6 +2880,9 @@ onBeforeUnmount(() => {
                     @click="control('cancel')"
                 >
                     Annuler
+                </button>
+                <button class="royal-button border border-white/10 bg-white/10" :disabled="busy" @click="control('restart')">
+                    <RotateCcw class="mr-2 inline h-4 w-4" /> Relancer la partie
                 </button>
             </section>
         </div>

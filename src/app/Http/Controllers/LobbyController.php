@@ -14,6 +14,10 @@ class LobbyController extends Controller
 {
     public function show(Request $request, GameSession $game, ParticipantSession $sessions): Response|RedirectResponse
     {
+        // A restarted game sends everyone to the game that replaced it.
+        if ($game->restarted_as_id && ($next = GameSession::query()->find($game->restarted_as_id))) {
+            return to_route('games.lobby', $next);
+        }
         $participant = $sessions->resolve($request, $game);
         $user = $request->user();
         $staffCanView = $user && ($game->organizer_id === $user->id || $user->role === UserRole::Admin);

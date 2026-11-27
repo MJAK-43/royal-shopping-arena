@@ -1,0 +1,279 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Domain\Games\Bots\BotRoster;
+use App\Domain\Games\CardActivationEngine;
+use App\Domain\Games\LiquidationEngine;
+use App\Domain\Games\MiniGameSelector;
+use App\Enums\CardActivationStatus;
+use App\Enums\CardInstanceStatus;
+use App\Enums\GamePhaseType;
+use App\Enums\GameStatus;
+use App\Enums\LiquidationStatus;
+use App\Events\GameStateChanged;
+use App\Models\CardActivation;
+use App\Models\CardInstance;
+use App\Models\GameSession;
+use App\Models\LiquidationMatch;
+use App\Models\MiniGameType;
+use App\Models\Participant;
+use App\Models\User;
+use Database\Seeders\AuctionAdvantageSeeder;
+use Database\Seeders\MiniGameCatalogSeeder;
+use Database\Seeders\PowerCardCatalogSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
+use Tests\TestCase;
+
+class RestartCardsAndVarietyTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Event::fake([GameStateChanged::class]);
+        $this->seed([MiniGameCatalogSeeder::class, PowerCardCatalogSeeder::class]);
+        if (class_exists(AuctionAdvantageSeeder::class)) {
+            $this->seed(AuctionAdvantageSeeder::class);
+        }
+    }
+
+    /** @return array{game: GameSession, organizer: User, players: list<array{token: string, model: Participant}>} */
+    private function createGame(int $teamCount = 4, bool $start = true): array
+    {
+        $organizer = User::factory()->create();
+        $this->actingAs($organizer)->post(route('games.store'), [
+            'name' => 'Partie à relancer',
+            'team_count' => $teamCount,
+            'max_participants' => 8,
+            'store_count' => 8,
+            'stores_per_inauguration' => 2,
+            'phase_duration_seconds' => 60,
+            'mystery_box_price' => 600,
+            'card_inventory_limit' => 3,
+        ])->assertRedirect();
+        $game = GameSession::query()->latest('id')->firstOrFail();
+        $players = [];
+        foreach ($game->teams()->orderBy('id')->get() as $index => $team) {
+            $token = bin2hex(random_bytes(32));
+            $players[] = ['token' => $token, 'model' => Participant::query()->create([
+                'game_session_id' => $game->id,
+                'team_id' => $team->id,
+                'nickname' => "Capitaine {$index}",
+                'session_token_hash' => hash('sha256', $token),
+                'is_captain' => true,
+                'is_ready' => true,
+                'last_seen_at' => now(),
+            ])];
+        }
+        if ($start) {
+            $this->actingAs($organizer)->post(route('games.start', $game), [
+                'expected_version' => 0,
+                'idempotency_key' => 'start-restart-test',
+            ])->assertRedirect();
+        }
+
+        return ['game' => $game->fresh('settings'), 'organizer' => $organizer, 'players' => $players];
+    }
+
+    private function giveCard(GameSession $game, int $teamId, string $key): CardInstance
+    {
+        $card = CardInstance::query()->where('game_session_id', $game->id)
+            ->whereHas('stock.definition', fn ($query) => $query->where('key', $key))->where('status', 'available')->firstOrFail();
+        $card->update(['owner_team_id' => $teamId, 'status' => CardInstanceStatus::Owned, 'acquired_at' => now()]);
+
+        return $card->fresh('stock.definition');
+    }
+
+    public function test_the_organiser_restarts_a_game_with_the_same_teams_and_players(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'players' => $players] = $this->createGame(4, false);
+        // Two computer players replace two of the people before the start.
+        $players[2]['model']->delete();
+        $players[3]['model']->delete();
+        app(BotRoster::class)->fill($game->fresh(), 'hard');
+        $game->teams()->orderBy('id')->first()->update(['name' => 'Les Rois', 'name_customized' => true]);
+        $this->actingAs($organizer)->post(route('games.start', $game), ['expected_version' => $game->fresh()->state_version, 'idempotency_key' => 'start'])
+            ->assertRedirect();
+        $game->refresh()->teams()->orderBy('id')->first()->update(['points' => 900]);
+
+        $response = $this->actingAs($organizer)->post(route('games.restart', $game), [
+            'expected_version' => $game->state_version,
+            'idempotency_key' => 'restart-1',
+        ]);
+
+        $game->refresh();
+        $new = GameSession::query()->findOrFail($game->restarted_as_id);
+        $response->assertRedirect(route('games.lobby', $new));
+        $this->assertSame(GameStatus::Cancelled, $game->status);
+        $this->assertSame(GameStatus::Lobby, $new->status);
+        $this->assertSame($game->settings->store_count, $new->settings->store_count);
+        $this->assertSame(['Les Rois', 'Équipe 2', 'Équipe 3', 'Équipe 4'], $new->teams()->orderBy('id')->pluck('name')->all());
+        $this->assertSame([0, 0, 0, 0], $new->teams()->orderBy('id')->pluck('points')->map(fn ($points) => (int) $points)->all());
+        $this->assertSame(4, $new->participants()->count());
+        $this->assertSame(2, $new->participants()->where('is_bot', true)->count());
+        $this->assertSame(0, $game->participants()->count());
+        $this->assertSame(4, $new->participants()->whereIn('team_id', $new->teams()->pluck('id'))->distinct()->count('team_id'));
+
+        // A player still on the old game page is sent to the new lobby, where their cookie works.
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->get(route('games.play', $game))->assertRedirect(route('games.lobby', $new));
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->get(route('games.lobby', $new))->assertOk();
+
+        // Retrying the same restart does not create another game.
+        $this->actingAs($organizer)->post(route('games.restart', $game), ['expected_version' => $game->state_version, 'idempotency_key' => 'restart-2'])
+            ->assertRedirect(route('games.lobby', $new));
+        $this->assertSame(2, GameSession::query()->count());
+
+        // The new game starts normally with the same players.
+        $this->actingAs($organizer)->post(route('games.start', $new), ['expected_version' => $new->fresh()->state_version, 'idempotency_key' => 'start-again'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(GameStatus::InProgress, $new->fresh()->status);
+    }
+
+    public function test_a_game_in_the_lobby_cannot_be_restarted(): void
+    {
+        ['game' => $game, 'organizer' => $organizer] = $this->createGame(2, false);
+
+        $this->actingAs($organizer)->from(route('games.lobby', $game))->post(route('games.restart', $game), [
+            'expected_version' => $game->state_version,
+            'idempotency_key' => 'restart-lobby',
+        ])->assertSessionHasErrors('game');
+        $this->assertNull($game->fresh()->restarted_as_id);
+    }
+
+    public function test_black_market_is_refused_with_a_message_when_the_target_has_no_card(): void
+    {
+        ['game' => $game, 'players' => $players] = $this->createGame();
+        $game->update(['current_phase' => GamePhaseType::Rewards]);
+        $card = $this->giveCard($game, $players[0]['model']->team_id, 'black_market');
+
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->from(route('games.play', $game))->post(route('games.cards.activate', $game), [
+            'card_instance_id' => $card->id,
+            'target_team_ids' => [$players[1]['model']->team_id],
+            'idempotency_key' => 'black-market-empty',
+        ])->assertSessionHasErrors(['card' => 'Équipe 2 ne possède aucune carte inutilisée à voler.']);
+
+        $this->assertSame(CardInstanceStatus::Owned, $card->fresh()->status);
+        $this->assertSame(0, CardActivation::query()->count());
+    }
+
+    public function test_black_market_outside_its_window_explains_why(): void
+    {
+        ['game' => $game, 'players' => $players] = $this->createGame();
+        $game->update(['current_phase' => GamePhaseType::StoreDistribution]);
+        $card = $this->giveCard($game, $players[0]['model']->team_id, 'black_market');
+
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->from(route('games.play', $game))->post(route('games.cards.activate', $game), [
+            'card_instance_id' => $card->id,
+            'target_team_ids' => [$players[1]['model']->team_id],
+            'idempotency_key' => 'black-market-closed',
+        ])->assertSessionHasErrors('card');
+
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('cards.inventory.0.can_activate', false)
+                ->where('cards.inventory.0.windows_label', 'Récompenses, Boutique des pouvoirs'));
+    }
+
+    public function test_black_market_steals_a_card_after_the_reaction_window_and_blocks_the_phase_until_then(): void
+    {
+        ['game' => $game, 'players' => $players, 'organizer' => $organizer] = $this->createGame();
+        $game->update(['current_phase' => GamePhaseType::Rewards]);
+        $card = $this->giveCard($game, $players[0]['model']->team_id, 'black_market');
+        $loot = $this->giveCard($game, $players[1]['model']->team_id, 'royal_spy');
+
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->post(route('games.cards.activate', $game), [
+            'card_instance_id' => $card->id,
+            'target_team_ids' => [$players[1]['model']->team_id],
+            'idempotency_key' => 'black-market-go',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $activation = CardActivation::query()->firstOrFail();
+        $this->assertSame(CardActivationStatus::PendingReaction, $activation->status);
+
+        // The game waits for the card before moving on.
+        $this->actingAs($organizer)->post(route('games.advance', $game), ['expected_version' => $game->fresh()->state_version, 'idempotency_key' => 'advance-blocked'])
+            ->assertSessionHasErrors('card');
+        $this->assertSame(GamePhaseType::Rewards, $game->fresh()->current_phase);
+
+        $this->travel(11)->seconds();
+        $this->artisan('cards:resolve-expired')->assertSuccessful();
+
+        $this->assertSame(CardActivationStatus::Resolved, $activation->fresh()->status);
+        $this->assertSame($players[0]['model']->team_id, $loot->fresh()->owner_team_id);
+        $this->assertSame(CardInstanceStatus::Used, $card->fresh()->status);
+        $this->withCookie('rsa_reconnect', $players[2]['token'])->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('cards.recent_activations.0.card', 'Marché Noir')
+                ->where('cards.recent_activations.0.result', 'Une carte a été volée.'));
+    }
+
+    public function test_a_card_that_can_no_longer_apply_never_blocks_the_game(): void
+    {
+        ['game' => $game, 'players' => $players] = $this->createGame();
+        $game->update(['current_phase' => GamePhaseType::Rewards]);
+        $card = $this->giveCard($game, $players[0]['model']->team_id, 'black_market');
+        $loot = $this->giveCard($game, $players[1]['model']->team_id, 'royal_spy');
+        $activation = app(CardActivationEngine::class)->activate($game, $players[0]['model'], $card->id, [$players[1]['model']->team_id], [], 'black-market-race');
+        // During the reaction window, the target plays its only card.
+        $loot->update(['status' => CardInstanceStatus::Used]);
+
+        $this->travel(11)->seconds();
+        $this->artisan('cards:resolve-expired')->assertSuccessful();
+
+        $activation->refresh();
+        $this->assertSame(CardActivationStatus::Resolved, $activation->status);
+        $this->assertArrayHasKey('failed', $activation->effect_payload);
+        // The card had no effect: its team gets it back.
+        $this->assertSame(CardInstanceStatus::Owned, $card->fresh()->status);
+        $this->assertFalse($game->cardActivations()->where('status', 'pending_reaction')->exists());
+    }
+
+    public function test_an_inauguration_never_replays_the_previous_inauguration_or_duel_game(): void
+    {
+        ['game' => $game] = $this->createGame(3);
+        $playable = MiniGameType::query()->where('active', true)->whereIn('gameplay_scope', ['inauguration', 'both'])
+            ->whereNotIn('slug', ['rock_paper_scissors', 'royal_duel', 'royal_number', 'royal_coin_flip', 'color_war'])->pluck('id')->take(3)->values();
+        $game->settings->update(['mini_game_type_ids' => $playable->all()]);
+        $round = $game->rounds()->firstOrFail();
+        $game->miniGameSessions()->create([
+            'game_round_id' => $round->id, 'mini_game_type_id' => $playable[0], 'status' => 'completed', 'question_count' => 1, 'started_at' => now(),
+        ]);
+        LiquidationMatch::query()->create([
+            'game_session_id' => $game->id, 'game_round_id' => $round->id, 'selector_team_id' => $game->teams()->value('id'),
+            'status' => LiquidationStatus::Resolved, 'mini_game_type_id' => $playable[1],
+        ]);
+
+        foreach (range(1, 15) as $attempt) {
+            $this->assertSame($playable[2], app(MiniGameSelector::class)->choose($game->fresh('settings'), 2)->id);
+        }
+    }
+
+    public function test_a_liquidation_never_replays_the_previous_duel_game(): void
+    {
+        ['game' => $game] = $this->createGame(3);
+        $duelGames = MiniGameType::query()->where('active', true)->whereIn('gameplay_scope', ['liquidation', 'both'])
+            ->whereHas('contents', fn ($query) => $query->where('active', true), '>=', 3)->pluck('id');
+        $this->assertGreaterThanOrEqual(3, $duelGames->count());
+        $teams = $game->teams()->orderBy('id')->pluck('id');
+
+        foreach (range(1, 10) as $attempt) {
+            // One liquidation per round: the previous one, then the current one.
+            $previousRound = $game->rounds()->create(['number' => 2 * $attempt, 'started_at' => now()]);
+            $round = $game->rounds()->create(['number' => 2 * $attempt + 1, 'started_at' => now()]);
+            $game->update(['current_round' => $round->number]);
+            $previous = LiquidationMatch::query()->create([
+                'game_session_id' => $game->id, 'game_round_id' => $previousRound->id, 'selector_team_id' => $teams[0],
+                'status' => LiquidationStatus::Resolved, 'mini_game_type_id' => $duelGames[$attempt % $duelGames->count()],
+            ]);
+            $current = LiquidationMatch::query()->create([
+                'game_session_id' => $game->id, 'game_round_id' => $round->id, 'selector_team_id' => $teams[0],
+                'first_team_id' => $teams[1], 'second_team_id' => $teams[2], 'status' => LiquidationStatus::InProgress, 'question_count' => 3,
+            ]);
+            $game->update(['current_phase' => GamePhaseType::Liquidation]);
+            app(LiquidationEngine::class)->start($game->fresh('settings'));
+
+            $this->assertNotSame($previous->mini_game_type_id, $current->fresh()->mini_game_type_id);
+            $current->update(['status' => LiquidationStatus::Resolved]);
+        }
+    }
+}

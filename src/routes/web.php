@@ -95,6 +95,7 @@ Route::middleware('auth')->group(function () {
     Route::post('games/{game}/pause', [GameControlController::class, 'pause'])->name('games.pause');
     Route::post('games/{game}/resume', [GameControlController::class, 'resume'])->name('games.resume');
     Route::post('games/{game}/cancel', [GameControlController::class, 'cancel'])->name('games.cancel');
+    Route::post('games/{game}/restart', [GameControlController::class, 'restart'])->name('games.restart');
     Route::post('games/{game}/advance', [GameControlController::class, 'advance'])->name('games.advance');
     Route::post('games/{game}/mini-game/launch', [GameControlController::class, 'launchMiniGame'])->name('games.mini-game.launch');
 });

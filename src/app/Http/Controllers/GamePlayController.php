@@ -37,6 +37,10 @@ class GamePlayController extends Controller
 {
     public function show(Request $request, GameSession $game, ParticipantSession $sessions, MemoryGameDeck $memoryDecks, MiniGameEngine $miniGameEngine): Response|RedirectResponse
     {
+        // A restarted game sends everyone to the game that replaced it.
+        if ($game->restarted_as_id && ($next = GameSession::query()->find($game->restarted_as_id))) {
+            return to_route('games.lobby', $next);
+        }
         $participant = $sessions->resolve($request, $game);
         $user = $request->user();
         $isStaff = (bool) ($user && ($game->organizer_id === $user->id || $user->role === UserRole::Admin));
@@ -607,6 +611,9 @@ class GamePlayController extends Controller
                 'definition' => $card->stock->definition,
                 'can_activate' => $participant->is_captain && ! $card->stock->definition->counter_card
                     && in_array($game->current_phase?->value, $card->stock->definition->activation_windows, true),
+                'windows_label' => $card->stock->definition->counter_card
+                    ? 'En réaction à une carte hostile'
+                    : collect($card->stock->definition->activation_windows)->map(fn ($window) => GamePhaseType::tryFrom($window)?->label() ?? $window)->join(', '),
             ]) : collect();
 
         if ($round && $game->current_phase === GamePhaseType::PowerShop) {
@@ -640,6 +647,19 @@ class GamePlayController extends Controller
                 'has_reacted' => (bool) ($participant && $activation->reactions->contains('responder_team_id', $participant->team_id)),
                 'can_refuse' => (bool) ($participant?->is_captain && $activation->instance->stock->definition->key === 'poisoned_gift' && in_array($participant->team_id, $activation->target_team_ids ?? [], true)),
             ])->values();
+
+        // The cards played during this round, with what they did, for everyone to follow.
+        $teamNames = $game->teams()->pluck('name', 'id');
+        $recentActivations = $round ? CardActivation::query()->where('game_round_id', $round->id)->where('status', 'resolved')
+            ->with('instance.stock.definition:id,key,name')->latest('id')->limit(6)->get()
+            ->map(fn ($activation) => [
+                'id' => $activation->id,
+                'card' => $activation->instance->stock->definition->name,
+                'source' => $teamPlayerNames[$activation->source_team_id] ?? $teamNames[$activation->source_team_id] ?? '—',
+                'targets' => collect($activation->target_team_ids ?? [])->map(fn ($id) => $teamPlayerNames[$id] ?? $teamNames[$id] ?? '—')->values(),
+                'result' => $this->describeCardResult($activation->instance->stock->definition->key, $activation->effect_payload ?? []),
+                'failed' => isset($activation->effect_payload['failed']),
+            ])->values() : collect();
 
         $latestReveal = $participant ? CardActivation::query()->where('game_session_id', $game->id)->where('source_team_id', $participant->team_id)
             ->where('status', 'resolved')->whereHas('instance.stock.definition', fn ($query) => $query->where('key', 'royal_spy'))->latest('id')->first() : null;
@@ -733,6 +753,7 @@ class GamePlayController extends Controller
                 'targets' => $game->teams()->where('status', 'active')->get(['id', 'name', 'color']),
                 'stores' => $game->stores()->whereNotNull('owner_team_id')->get(['id', 'name', 'owner_team_id']),
                 'pending_activations' => $pendingCards,
+                'recent_activations' => $recentActivations,
                 'latest_reveal' => $latestReveal?->effect_payload,
             ],
         ]);
@@ -1070,5 +1091,28 @@ class GamePlayController extends Controller
                 'bombs' => (int) $score->error_count,
             ])->sortByDesc('points')->values(),
         ];
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function describeCardResult(string $key, array $payload): string
+    {
+        if (isset($payload['failed'])) {
+            return 'Sans effet : '.$payload['failed'];
+        }
+        if (! empty($payload['cancelled_for_team_ids'])) {
+            return 'Annulée par une contre-carte.';
+        }
+
+        return match (true) {
+            array_key_exists('stolen_card_id', $payload) => $payload['stolen_card_id'] ? 'Une carte a été volée.' : 'Bloquée : aucune carte volée.',
+            array_key_exists('points_transferred', $payload) => "{$payload['points_transferred']} points transférés.",
+            array_key_exists('exchanged', $payload) => 'Les points ont été échangés.',
+            array_key_exists('stores_transferred', $payload) => "{$payload['stores_transferred']} boutique(s) transférée(s).",
+            array_key_exists('distribution_controller_team_id', $payload) => 'La distribution a changé de main.',
+            array_key_exists('vetoed_team_id', $payload) => 'Le premier choix de liquidation est refusé.',
+            array_key_exists('replacement_team_id', $payload) => 'La première équipe désignée est remplacée.',
+            $key === 'royal_spy' => 'Inventaire et points révélés.',
+            default => 'Effet activé.',
+        };
     }
 }

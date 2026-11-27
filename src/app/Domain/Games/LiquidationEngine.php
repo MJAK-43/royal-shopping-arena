@@ -50,10 +50,13 @@ final class LiquidationEngine
 
         if (! $match->mini_game_type_id && $match->duel_mode !== 'rps') {
             $inaugurationTypeId = $game->miniGameSessions()->latest('id')->value('mini_game_type_id');
+            // Never the same duel game as the previous liquidation, nor as the inauguration just played.
+            $previousDuelTypeId = LiquidationMatch::query()->where('game_session_id', $game->id)->whereKeyNot($match->id)
+                ->whereNotNull('mini_game_type_id')->latest('id')->value('mini_game_type_id');
             $liquidationGames = MiniGameType::query()
                 ->where('active', true)
                 ->whereIn('gameplay_scope', ['liquidation', 'both'])
-                ->when($inaugurationTypeId, fn ($query) => $query->whereKeyNot($inaugurationTypeId))
+                ->whereNotIn('id', array_filter([$inaugurationTypeId, $previousDuelTypeId]))
                 ->whereHas('contents', fn ($query) => $query->where('active', true), '>=', 3)
                 ->get();
             // Prefer the games selected for this game; any duel game remains available as a fallback.

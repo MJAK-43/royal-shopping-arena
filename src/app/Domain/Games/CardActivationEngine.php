@@ -5,6 +5,7 @@ namespace App\Domain\Games;
 use App\Enums\CardActivationStatus;
 use App\Enums\CardInstanceStatus;
 use App\Enums\GameStatus;
+use App\Enums\LiquidationStatus;
 use App\Events\GameStateChanged;
 use App\Models\CardActivation;
 use App\Models\CardInstance;
@@ -52,6 +53,7 @@ final class CardActivationEngine
                 $teamIds = [StoreDistributionBatch::query()->where('game_session_id', $game->id)->latest('id')->value('winner_team_id')];
             }
             [$teamIds, $storeIds] = $this->validateTargets($game, $actor, $definition->target_mode, $teamIds, $storeIds, $definition->key);
+            $this->ensureEffectIsPossible($game, $actor, $definition->key, $teamIds, $storeIds);
             if ($definition->key === 'devils_pact' && $game->teams()->where('status', 'active')->count() < 4) {
                 throw ValidationException::withMessages(['card' => 'Pacte avec le Diable exige au moins quatre équipes actives.']);
             }
@@ -169,9 +171,16 @@ final class CardActivationEngine
             }
             $blocked = $activation->reactions()->whereIn('reaction_type', ['cancel', 'refuse'])->pluck('protected_team_id')->all();
             $reflected = $activation->reactions()->where('reaction_type', 'reflect')->pluck('protected_team_id')->all();
-            $payload = $this->effects->apply($activation, $blocked, $reflected);
+            try {
+                $payload = $this->effects->apply($activation, $blocked, $reflected);
+                $activation->instance()->update(['status' => CardInstanceStatus::Used, 'used_at' => now()]);
+            } catch (ValidationException $exception) {
+                // The situation changed during the reaction window: the card has no effect and goes back to its
+                // team, and the game never stays blocked on a card that cannot apply.
+                $payload = ['failed' => collect($exception->errors())->flatten()->first() ?? "L'effet n'a pas pu s'appliquer."];
+                $activation->instance()->update(['status' => CardInstanceStatus::Owned, 'used_at' => null]);
+            }
             $activation->update(['status' => CardActivationStatus::Resolved, 'effect_payload' => $payload, 'resolved_at' => now()]);
-            $activation->instance()->update(['status' => CardInstanceStatus::Used, 'used_at' => now()]);
             $game = $activation->sourceTeam->gameSession()->firstOrFail();
             $game->increment('state_version');
             $this->events->record($game, 'card.resolved', ['activation_id' => $activation->id, 'blocked_team_ids' => $blocked, 'reflected_team_ids' => $reflected]);
@@ -179,6 +188,37 @@ final class CardActivationEngine
 
             return $activation->fresh();
         });
+    }
+
+    /** Refuses a card whose effect could not apply now, before it is spent. */
+    private function ensureEffectIsPossible(GameSession $game, Participant $actor, string $key, array $teamIds, array $storeIds): void
+    {
+        $fail = fn (string $message) => throw ValidationException::withMessages(['card' => $message]);
+        $target = $teamIds !== [] ? Team::query()->find($teamIds[0]) : null;
+        $match = in_array($key, ['veto_right', 'royal_reversal'], true)
+            ? LiquidationMatch::query()->where('game_session_id', $game->id)->latest('id')->first()
+            : null;
+
+        match ($key) {
+            'black_market' => CardInstance::query()->where('game_session_id', $game->id)->where('owner_team_id', $target?->id)
+                ->where('status', CardInstanceStatus::Owned->value)->exists()
+                    ?: $fail("{$target?->name} ne possède aucune carte inutilisée à voler."),
+            'total_robbery' => (int) $target?->points > 0 ?: $fail("{$target?->name} n'a aucun point à prendre."),
+            'half_and_half' => (int) $target?->points >= 2 ?: $fail("{$target?->name} n'a pas assez de points à partager."),
+            'royal_exchange' => (int) $target?->points !== (int) $actor->team->points ?: $fail('Les deux équipes ont déjà le même nombre de points.'),
+            'royal_tax' => $game->teams()->where('status', 'active')->whereKeyNot($actor->team_id)->where('points', '>=', 100)->exists()
+                ?: $fail('Aucune équipe adverse ne possède 100 points.'),
+            'double_heist' => Store::query()->whereIn('id', $storeIds)->where('owner_team_id', $actor->team_id)->doesntExist()
+                ?: $fail('Choisissez deux boutiques adverses.'),
+            'veto_right' => ($match && $match->status === LiquidationStatus::SelectingOpponent && $match->first_team_id === $actor->team_id)
+                ?: $fail("Le Droit de Veto ne sert qu'à l'équipe désignée pour la liquidation."),
+            'royal_reversal' => ($match && $match->status === LiquidationStatus::SelectingOpponent && $match->first_team_id && $target
+                && $target->id !== $match->first_team_id && ! ($target->is_immune && $game->teams()->where('status', 'active')->count() > 2))
+                ?: $fail('Choisissez une autre équipe non immunisée pour remplacer la première désignée.'),
+            'coup_detat' => StoreDistributionBatch::query()->where('game_session_id', $game->id)->latest('id')->first()?->winner_team_id !== $actor->team_id
+                ?: $fail('Votre équipe contrôle déjà la distribution.'),
+            default => true,
+        };
     }
 
     private function validateTargets(GameSession $game, Participant $actor, string $mode, array $teamIds, array $storeIds, string $key): array
