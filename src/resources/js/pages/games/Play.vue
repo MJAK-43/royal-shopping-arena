@@ -115,6 +115,9 @@ type MiniGame = {
         submitted_participant_ids: number[];
         reveal: RoyalDuelReveal[];
         inventory: Record<number, Record<'Roi' | 'Citoyen' | 'Esclave', number>>;
+        game: number;
+        games: number;
+        confrontation: number;
     } | null;
     royal_number?: {
         players: RoyalNumberPlayer[];
@@ -1159,7 +1162,7 @@ onBeforeUnmount(() => {
                                                             : phase_data.mini_game.type.slug === 'rock_paper_scissors'
                                                               ? 'Être le premier joueur à remporter 3 manches.'
                                                               : phase_data.mini_game.type.slug === 'royal_duel'
-                                                                ? '5 confrontations entre capitaines, chacune avec une main complète de 5 cartes.'
+                                                                ? 'Remporter le plus de parties sur 5 ; chaque partie se joue avec 5 cartes.'
                                                                 : phase_data.mini_game.type.slug === 'royal_number'
                                                                   ? 'Être le plus proche du tirage secret pendant 3 manches.'
                                                                   : phase_data.mini_game.type.slug === 'royal_coin_flip'
@@ -1201,7 +1204,7 @@ onBeforeUnmount(() => {
                                                       : phase_data.mini_game.type.slug === 'rock_paper_scissors'
                                                         ? '10 secondes pour verrouiller chaque choix.'
                                                         : phase_data.mini_game.type.slug === 'royal_duel'
-                                                          ? '30 secondes pour déposer chaque carte, puis révélation en 3 secondes.'
+                                                          ? '15 secondes pour déposer chaque carte, puis révélation en 3 secondes.'
                                                           : phase_data.mini_game.type.slug === 'royal_number'
                                                             ? '30 secondes pour choisir un nombre entre 0 et 100.'
                                                             : phase_data.mini_game.type.slug === 'royal_coin_flip'
@@ -1249,7 +1252,7 @@ onBeforeUnmount(() => {
                                                             : phase_data.mini_game.type.slug === 'rock_paper_scissors'
                                                               ? 'Les égalités sont rejouées et ne donnent aucun point.'
                                                               : phase_data.mini_game.type.slug === 'royal_duel'
-                                                                ? '1 point au vainqueur ; en cas d’égalité, 1 point à chaque joueur.'
+                                                                ? 'Même carte : on continue ; mains vides = 1 point chacun ; égalité finale = partie décisive.'
                                                                 : phase_data.mini_game.type.slug === 'royal_number'
                                                                   ? '1 point au plus proche ; mort subite entre les premiers ex æquo.'
                                                                   : phase_data.mini_game.type.slug === 'royal_coin_flip'
@@ -1707,6 +1710,9 @@ onBeforeUnmount(() => {
                             :reveal="phase_data.mini_game.royal_duel.reveal"
                             :viewer-participant-id="viewer.participant_id"
                             :round="phase_data.mini_game.position"
+                            :game="phase_data.mini_game.royal_duel.game"
+                            :games="phase_data.mini_game.royal_duel.games"
+                            :confrontation="phase_data.mini_game.royal_duel.confrontation"
                             :all-answered="phase_data.mini_game.all_answered"
                             :can-continue="viewer.is_staff"
                             :disabled="busy || viewer.is_staff || phase_data.mini_game.has_answered || questionExpired"

@@ -17,6 +17,9 @@ const props = withDefaults(
         reveal?: RoyalDuelReveal[];
         viewerParticipantId?: number | null;
         round?: number;
+        game?: number;
+        games?: number;
+        confrontation?: number;
         disabled?: boolean;
         allAnswered?: boolean;
         canContinue?: boolean;
@@ -26,6 +29,9 @@ const props = withDefaults(
         reveal: () => [],
         viewerParticipantId: null,
         round: 1,
+        game: 1,
+        games: 5,
+        confrontation: 1,
         disabled: false,
         allAnswered: false,
         canContinue: false,
@@ -54,9 +60,15 @@ const winnerText = computed(() => {
     const first = revealFor(props.players[0]);
     const second = revealFor(props.players[1]);
     if (!first || !second) return '';
-    if (first.choice === second.choice) return 'Égalité : 1 point pour chaque joueur';
+    if (first.choice === second.choice) {
+        // Both hands are identical after a tie: the game ends when the last card has been played.
+        const cardsLeft = Object.values(props.inventory[first.participant.id] ?? {}).reduce((sum, count) => sum + Number(count), 0);
+        return cardsLeft <= 1
+            ? 'Plus aucune carte : partie nulle, 1 point pour chaque équipe'
+            : 'Même carte : la partie continue avec les cartes restantes';
+    }
     const wins: Record<string, string> = { Roi: 'Citoyen', Citoyen: 'Esclave', Esclave: 'Roi' };
-    return `${wins[first.choice] === second.choice ? first.participant.nickname : second.participant.nickname} remporte la confrontation`;
+    return `${wins[first.choice] === second.choice ? first.participant.nickname : second.participant.nickname} remporte la partie (+1 point)`;
 });
 
 const stopCountdown = () => {
@@ -99,11 +111,11 @@ onBeforeUnmount(stopCountdown);
     <section class="royal-duel" aria-live="polite">
         <header class="duel-heading">
             <div>
-                <p class="eyebrow">Duel stratégique · confrontation {{ round }} / 5</p>
+                <p class="eyebrow">{{ game > games ? 'Partie décisive' : `Partie ${game} / ${games}` }} · confrontation {{ confrontation }}</p>
                 <h2>Duel Royal</h2>
                 <p>Roi bat Citoyen · Citoyen bat Esclave · Esclave bat Roi</p>
             </div>
-            <span class="target"><Swords /> 5 confrontations</span>
+            <span class="target"><Swords /> {{ games }} parties</span>
         </header>
 
         <div class="scoreboard">
@@ -142,7 +154,7 @@ onBeforeUnmount(stopCountdown);
         <div v-if="revealed" class="result-banner">
             <Crown />
             <strong>{{ winnerText }}</strong>
-            <button v-if="canContinue" type="button" class="royal-button royal-button--gold" @click="emit('continue')">Confrontation suivante</button>
+            <button v-if="canContinue" type="button" class="royal-button royal-button--gold" @click="emit('continue')">Continuer</button>
         </div>
 
         <div v-else-if="isPrivatePlayer && !hasDeposited(viewer)" class="private-hand">
@@ -150,7 +162,7 @@ onBeforeUnmount(stopCountdown);
                 <LockKeyhole />
                 <div>
                     <strong>Votre main privée</strong
-                    ><span>Nouvelle main de 5 cartes à chaque confrontation · votre choix reste invisible jusqu’au second dépôt.</span>
+                    ><span>5 cartes par partie : une carte jouée en égalité est défaussée · votre choix reste invisible jusqu’au second dépôt.</span>
                 </div>
             </div>
             <div class="hand-grid">

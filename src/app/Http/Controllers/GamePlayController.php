@@ -34,7 +34,7 @@ use Inertia\Response;
 
 class GamePlayController extends Controller
 {
-    public function show(Request $request, GameSession $game, ParticipantSession $sessions, MemoryGameDeck $memoryDecks): Response|RedirectResponse
+    public function show(Request $request, GameSession $game, ParticipantSession $sessions, MemoryGameDeck $memoryDecks, MiniGameEngine $miniGameEngine): Response|RedirectResponse
     {
         $participant = $sessions->resolve($request, $game);
         $user = $request->user();
@@ -187,9 +187,10 @@ class GamePlayController extends Controller
                     'choice' => (string) data_get($answer->answer, 'value', ''),
                 ])->values()
                 : collect();
-            $royalDuelInventory = $miniGame->type->slug === 'royal_duel'
-                // Each confrontation starts again with a full hand: 1 Roi, 3 Citoyens, 1 Esclave.
-                ? $royalDuelPlayers->mapWithKeys(fn ($duelist) => [$duelist->id => ['Roi' => 1, 'Citoyen' => 3, 'Esclave' => 1]])
+            $royalDuelState = $miniGame->type->slug === 'royal_duel' ? $miniGameEngine->royalDuelState($game, $miniGame) : null;
+            // Cards still in each captain's hand for the current game.
+            $royalDuelInventory = $royalDuelState
+                ? $royalDuelPlayers->mapWithKeys(fn ($duelist) => [$duelist->id => $royalDuelState['hands'][(string) $duelist->id] ?? MiniGameEngine::ROYAL_DUEL_HAND])
                 : collect();
             $royalChancePlayers = in_array($miniGame->type->slug, ['royal_number', 'royal_coin_flip'], true)
                 ? $game->participants()->whereIn('team_id', $miniGame->scores()->pluck('team_id'))
@@ -363,6 +364,9 @@ class GamePlayController extends Controller
                         'submitted_participant_ids' => $royalDuelAnswers->pluck('participant_id'),
                         'reveal' => $royalDuelReveal,
                         'inventory' => $royalDuelInventory,
+                        'game' => $royalDuelState['game'] ?? 1,
+                        'games' => MiniGameEngine::ROYAL_DUEL_GAMES,
+                        'confrontation' => $royalDuelState['confrontation'] ?? 1,
                     ] : null,
                     'royal_number' => $miniGame->type->slug === 'royal_number' ? [
                         'players' => $royalChancePlayers,

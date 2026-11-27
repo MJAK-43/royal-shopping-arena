@@ -26,7 +26,7 @@ class MiniGameCatalogSeeder extends Seeder
             ['royal_baccalaureate', 'Baccalauréat Royal', 'text', 'word-columns', 'inauguration', 'Trouvez en 60 secondes un mot valide pour chacune des cinq catégories avec la lettre imposée. Trois manches par défaut, ou cinq en mode test.', '/images/games/covers/royal_baccalaureate.webp'],
             ['extreme_wheel', 'La Roue Extrême', 'number', 'extreme-wheel', 'inauguration', 'Tournez la roue trois fois. Les effets ×2 et ÷2 déclenchent une relance et se cumulent jusqu’à obtenir une valeur.', '/images/games/covers/extreme_wheel.webp'],
             ['rock_paper_scissors', 'Pierre, Feuille, Ciseaux', 'choice', 'secret-rps-duel', 'both', 'Deux capitaines choisissent secrètement leur symbole en 10 secondes. Les choix sont révélés ensemble et le premier à 3 victoires remporte le duel.', '/images/games/covers/rock_paper_scissors.webp'],
-            ['royal_duel', 'Duel Royal', 'choice', 'secret-royal-card-duel', 'inauguration', 'Deux joueurs utilisent secrètement un Roi, trois Citoyens et un Esclave pendant cinq confrontations. Roi bat Citoyen, Citoyen bat Esclave et Esclave bat Roi.', '/images/games/covers/royal_duel.webp'],
+            ['royal_duel', 'Duel Royal', 'choice', 'secret-royal-card-duel', 'inauguration', 'Deux capitaines s’affrontent en 5 parties, chacune avec une main de 5 cartes (1 Roi, 3 Citoyens, 1 Esclave). Roi bat Citoyen, Citoyen bat Esclave, Esclave bat Roi : la carte gagnante remporte la partie. Deux cartes identiques sont défaussées et la partie continue ; si les mains sont vides, chaque équipe marque 1 point.', '/images/games/covers/royal_duel.webp'],
             ['word_scramble', 'Lettres en Folie', 'text', 'letter-scramble', 'inauguration', 'Reconstituez trois mots en 45 secondes chacun. Après une erreur, seul le nombre de lettres bien placées est indiqué.', '/images/games/covers/word_scramble.webp'],
             ['count_words', 'Compte-Mots Royal', 'number', 'count-word-observation', 'inauguration', 'Comptez les occurrences exactes du mot doré dans trois paragraphes de difficulté croissante. Une seule réponse définitive est autorisée par manche.', '/images/games/covers/count_words.webp'],
             ['mystery_timer', 'Chrono Mystère', 'number', 'invisible-timer', 'inauguration', 'Après un compte à rebours commun, arrêtez le chronomètre invisible au plus près du temps cible. Le temps est mesuré côté serveur en millisecondes.', '/images/games/covers/mystery_timer.webp'],
@@ -363,13 +363,12 @@ class MiniGameCatalogSeeder extends Seeder
 
     private function seedRoyalDuel(): void
     {
-        $arenas = ['Salle du trône', 'Galerie d’or', 'Tour des duels', 'Atrium impérial', 'Place des couronnes', 'Salon rubis', 'Crypte violette', 'Jardin royal', 'Passage secret', 'Grande finale'];
-
-        foreach ($arenas as $index => $arena) {
-            $this->content('royal_duel', 'royal-duel-'.($index + 1), 'Choisissez secrètement une carte encore disponible.', ['Roi', 'Citoyen', 'Esclave'], 'Roi', [
-                'arena' => $arena,
-                'rounds' => 5,
-                'choice_seconds' => 30,
+        // Each confrontation uses one arena: a duel needs up to 5 per game when cards keep matching.
+        foreach (range(1, 60) as $number) {
+            $this->content('royal_duel', "royal-duel-{$number}", 'Choisissez secrètement une carte encore dans votre main.', ['Roi', 'Citoyen', 'Esclave'], 'Roi', [
+                'arena' => "Arène royale {$number}",
+                'games' => 5,
+                'choice_seconds' => 15,
                 'deck' => ['Roi' => 1, 'Citoyen' => 3, 'Esclave' => 1],
             ]);
         }

@@ -147,7 +147,7 @@ class GamePhaseThreeTest extends TestCase
             'royal_pyramid', 'extreme_wheel' => 180,
             'royal_baccalaureate' => 60,
             'rock_paper_scissors' => 10,
-            'royal_duel' => 30,
+            'royal_duel' => 15,
             'royal_number' => 30,
             'royal_coin_flip' => 15,
             'word_scramble' => 45,
@@ -540,8 +540,10 @@ class GamePhaseThreeTest extends TestCase
         $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
     }
 
-    public function test_royal_duel_keeps_cards_secret_and_restarts_each_confrontation_with_a_full_hand(): void
+    public function test_royal_duel_plays_five_games_with_discarded_ties_forfeits_and_a_deciding_game(): void
     {
+        // Thirteen confrontations in a few milliseconds would hit the per-minute request limit.
+        $this->withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class);
         ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame();
         $this->start($game, $organizer);
         $this->artisan('games:advance-expired')->assertSuccessful();
@@ -551,56 +553,72 @@ class GamePhaseThreeTest extends TestCase
         $this->artisan('games:advance-expired')->assertSuccessful();
         $game = $this->launchMiniGame($game, $organizer, 'launch-royal-duel');
         $session = MiniGameSession::query()->firstOrFail();
-        $this->assertTrue($game->phase_deadline_at->between(now()->addSeconds(28), now()->addSeconds(31)));
+        $this->assertTrue($game->phase_deadline_at->between(now()->addSeconds(13), now()->addSeconds(16)));
+        $step = 0;
 
-        $decks = [
-            // The Roi is played three times: each confrontation starts again with 5 cards.
-            ['Roi', 'Roi', 'Esclave', 'Citoyen', 'Roi'],
-            ['Citoyen', 'Esclave', 'Roi', 'Citoyen', 'Citoyen'],
-        ];
-
-        for ($round = 0; $round < 5; $round++) {
-            $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.answer', $game), [
-                'answer' => $decks[0][$round],
-                'idempotency_key' => "royal-duel-{$round}-0",
-            ])->assertRedirect()->assertSessionHasNoErrors();
-
-            if ($round === 0) {
-                $this->actingAs($organizer)->get(route('games.play', $game))->assertOk()->assertInertia(fn (Assert $page) => $page
-                    ->where('phase_data.mini_game.all_answered', false)
-                    ->has('phase_data.mini_game.royal_duel.submitted_participant_ids', 1)
-                    ->has('phase_data.mini_game.royal_duel.reveal', 0)
-                    ->where("phase_data.mini_game.royal_duel.inventory.{$participants[0]['model']->id}.Roi", 1));
+        $play = function (?string $first, ?string $second) use (&$game, &$step, $participants, $organizer, $session) {
+            $step++;
+            foreach ([$first, $second] as $index => $card) {
+                if ($card) {
+                    $this->withCookie('rsa_reconnect', $participants[$index]['token'])->post(route('games.answer', $game), [
+                        'answer' => $card,
+                        'idempotency_key' => "royal-duel-{$step}-{$index}",
+                    ])->assertRedirect()->assertSessionHasNoErrors();
+                }
             }
-
-            $this->withCookie('rsa_reconnect', $participants[1]['token'])->post(route('games.answer', $game), [
-                'answer' => $decks[1][$round],
-                'idempotency_key' => "royal-duel-{$round}-1",
-            ])->assertRedirect()->assertSessionHasNoErrors();
-
-            $this->actingAs($organizer)->get(route('games.play', $game))->assertOk()->assertInertia(fn (Assert $page) => $page
-                ->where('phase_data.mini_game.all_answered', true)
-                ->has('phase_data.mini_game.royal_duel.reveal', 2));
-
             $game->refresh();
-            $this->actingAs($organizer)->post(route('games.royal-duel.continue', $game), [
-                'expected_version' => $game->state_version,
-                'idempotency_key' => "royal-duel-continue-{$round}",
-            ])->assertRedirect()->assertSessionHasNoErrors();
-
-            if ($round === 0) {
-                $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.answer', $game), [
-                    'answer' => 'Reine',
-                    'idempotency_key' => 'royal-duel-unknown-card',
-                ])->assertRedirect()->assertSessionHasErrors('answer');
+            if ($first && $second) {
+                $this->actingAs($organizer)->post(route('games.royal-duel.continue', $game), [
+                    'expected_version' => $game->state_version,
+                    'idempotency_key' => "royal-duel-continue-{$step}",
+                ])->assertRedirect()->assertSessionHasNoErrors();
+            } else {
+                // A captain who plays no card within 15 seconds loses the game.
+                Carbon::setTestNow($game->phase_deadline_at->copy()->addSecond());
+                $this->artisan('games:advance-expired')->assertSuccessful();
+                Carbon::setTestNow();
             }
-        }
+            $game->refresh();
 
-        $this->assertSame(5, $session->fresh()->question_count);
-        // Roi>Citoyen, Esclave>Roi, Esclave>Roi, draw (1 point each), Roi>Citoyen.
-        $this->assertSame([4, 2], $session->scores()->orderBy('team_id')->pluck('score')->all());
+            return $session->fresh()->runtime_state;
+        };
+        $points = fn () => $session->scores()->orderBy('team_id')->pluck('score')->all();
+        $captainOne = (string) $participants[0]['model']->id;
+
+        // Game 1: identical Citoyens are discarded, then the Roi beats the Citoyen.
+        $state = $play('Citoyen', 'Citoyen');
+        $this->assertSame([1, 2, 2], [$state['game'], $state['confrontation'], $state['hands'][$captainOne]['Citoyen']]);
+        $this->actingAs($organizer)->get(route('games.play', $game))->assertInertia(fn (Assert $page) => $page
+            ->where('phase_data.mini_game.royal_duel.game', 1)
+            ->where('phase_data.mini_game.royal_duel.confrontation', 2)
+            ->where("phase_data.mini_game.royal_duel.inventory.{$captainOne}.Citoyen", 2));
+        $state = $play('Roi', 'Citoyen');
+        $this->assertSame([2, 1, 3], [$state['game'], $state['confrontation'], $state['hands'][$captainOne]['Citoyen']]);
+        $this->assertSame([1, 0], $points());
+
+        // Game 2: the five cards all match, so both hands run out and each team scores 1 point.
+        $play('Roi', 'Roi');
+        $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.answer', $game), [
+            'answer' => 'Roi',
+            'idempotency_key' => 'royal-duel-king-already-played',
+        ])->assertSessionHasErrors('answer');
+        $play('Esclave', 'Esclave');
+        $play('Citoyen', 'Citoyen');
+        $play('Citoyen', 'Citoyen');
+        $state = $play('Citoyen', 'Citoyen');
+        $this->assertSame(3, $state['game']);
+        $this->assertSame([2, 1], $points());
+
+        $play('Esclave', 'Roi');      // Game 3: the Esclave beats the Roi.
+        $play(null, 'Citoyen');       // Game 4: captain one forfeits.
+        $play('Roi', 'Esclave');      // Game 5: the Esclave beats the Roi → 3–3.
+        $this->assertSame([3, 3], $points());
+        $this->assertSame(GamePhaseType::Inauguration, $game->fresh()->current_phase);
+
+        $state = $play('Citoyen', 'Esclave'); // Deciding game.
+        $this->assertSame([4, 3], $points());
+        $this->assertSame(['win', 'tie', 'win'], [collect($state['history'])->last()['outcome'], $state['history'][0]['outcome'], $state['history'][1]['outcome']]);
         $this->assertSame([1000, 0], $game->teams()->whereHas('participants')->orderBy('id')->pluck('points')->all());
-        $this->assertDatabaseCount('answers', 10);
         $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
     }
 

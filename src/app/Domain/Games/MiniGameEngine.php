@@ -36,6 +36,12 @@ final class MiniGameEngine
 
     public const MYSTERY_IMAGES_REVEAL_SECONDS = 5;
 
+    public const ROYAL_DUEL_GAMES = 5;
+
+    public const ROYAL_DUEL_HAND = ['Roi' => 1, 'Citoyen' => 3, 'Esclave' => 1];
+
+    public const ROYAL_DUEL_SECONDS = 15;
+
     /** Team-against-team duels: the captain of each of the two teams plays for the team. */
     public const CAPTAIN_DUELS = ['rock_paper_scissors', 'royal_duel', 'royal_coin_flip'];
 
@@ -128,6 +134,9 @@ final class MiniGameEngine
                 'current' => ['red_clicks' => 0, 'blue_clicks' => 0, 'team_clicks' => [], 'participant_clicks' => []],
                 'history' => [],
             ]]);
+        }
+        if ($auction->miniGameType->slug === 'royal_duel') {
+            $session->update(['runtime_state' => $this->royalDuelState($game, $session)]);
         }
         if ($auction->miniGameType->slug === 'royal_secret_code') {
             $session->update(['runtime_state' => [
@@ -616,7 +625,7 @@ final class MiniGameEngine
             'royal_baccalaureate' => now()->addSeconds(60),
             'extreme_wheel' => now()->addSeconds(180),
             'rock_paper_scissors' => now()->addSeconds(10),
-            'royal_duel' => now()->addSeconds(30),
+            'royal_duel' => now()->addSeconds(self::ROYAL_DUEL_SECONDS),
             'royal_number' => now()->addSeconds(30),
             'royal_coin_flip' => now()->addSeconds(15),
             'color_war' => now()->addSeconds(3 + (int) data_get($session->runtime_state, 'duration_seconds', 30)),
@@ -791,20 +800,24 @@ final class MiniGameEngine
         return ['complete' => $complete, 'position' => $usage->position];
     }
 
-    /** @return array{complete: bool, position: int} */
+    /**
+     * Royal Duel: 5 games, each played with a full hand (1 Roi, 3 Citoyens, 1 Esclave).
+     * A confrontation with different cards wins the game (1 point); identical cards are discarded and
+     * the game goes on with the remaining cards; if both hands run out, each team scores 1 point.
+     * A captain who plays no card in time loses the game. A tie after 5 games adds a deciding game.
+     *
+     * @return array{complete: bool, position: int}
+     */
     private function resolveRoyalDuel(GameSession $game, MiniGameSession $session, GameContentUsage $usage): array
     {
+        $state = $this->royalDuelState($game, $session);
         $answers = Answer::query()
             ->where('mini_game_session_id', $session->id)
             ->where('mini_game_content_id', $usage->mini_game_content_id)
-            ->orderBy('id')
-            ->get();
-        $first = $answers->get(0);
-        $second = $answers->get(1);
-        $firstCard = $first ? $this->canonical($first->answer) : null;
-        $secondCard = $second ? $this->canonical($second->answer) : null;
-        $winner = $this->royalDuelWinner($firstCard, $secondCard);
-
+            ->get()
+            ->keyBy('participant_id');
+        $players = collect($state['players'])->map(fn (mixed $id) => (int) $id)->values();
+        $cards = $players->mapWithKeys(fn (int $id) => [$id => $answers->has($id) ? (string) data_get($answers->get($id)->answer, 'value') : null]);
         foreach ($answers as $answer) {
             $session->scores()->where('team_id', $answer->team_id)->increment(
                 'response_time_ms',
@@ -812,43 +825,102 @@ final class MiniGameEngine
             );
         }
 
-        if ($winner === 1 && $first) {
-            $session->scores()->where('team_id', $first->team_id)->increment('score');
-            $session->scores()->where('team_id', $first->team_id)->increment('correct_answers');
-        } elseif ($winner === 2 && $second) {
-            $session->scores()->where('team_id', $second->team_id)->increment('score');
-            $session->scores()->where('team_id', $second->team_id)->increment('correct_answers');
-        } elseif ($first && $second) {
-            $session->scores()->whereIn('team_id', [$first->team_id, $second->team_id])->increment('score');
-            $session->scores()->whereIn('team_id', [$first->team_id, $second->team_id])->increment('correct_answers');
+        [$firstId, $secondId] = [$players->get(0), $players->get(1)];
+        [$firstCard, $secondCard] = [$cards->get($firstId), $cards->get($secondId)];
+        $winnerId = null;
+        $gameOver = true;
+        if ($firstCard && $secondCard && $firstCard === $secondCard) {
+            // Same card: both are discarded and the game continues with the remaining cards.
+            foreach ([$firstId, $secondId] as $id) {
+                $state['hands'][(string) $id][$firstCard] = max(0, (int) $state['hands'][(string) $id][$firstCard] - 1);
+            }
+            $gameOver = array_sum($state['hands'][(string) $firstId]) === 0;
+            $outcome = $gameOver ? 'draw' : 'tie';
+        } elseif ($firstCard && $secondCard) {
+            $winnerId = $this->royalDuelWinner('value:'.mb_strtolower($firstCard), 'value:'.mb_strtolower($secondCard)) === 1 ? $firstId : $secondId;
+            $outcome = 'win';
+        } elseif ($firstCard || $secondCard) {
+            // The captain who did not play in time loses the game.
+            $winnerId = $firstCard ? $firstId : $secondId;
+            $outcome = 'forfeit';
+        } else {
+            $outcome = 'none';
         }
 
+        $teamOf = $game->participants()->whereIn('id', $players)->pluck('team_id', 'id');
+        if ($outcome === 'draw') {
+            $session->scores()->whereIn('team_id', $teamOf->values())->increment('score');
+        } elseif ($winnerId) {
+            $session->scores()->where('team_id', $teamOf->get($winnerId))->increment('score');
+            $session->scores()->where('team_id', $teamOf->get($winnerId))->increment('correct_answers');
+        }
+
+        $state['history'][] = [
+            'game' => $state['game'],
+            'confrontation' => $state['confrontation'],
+            'cards' => $cards->all(),
+            'outcome' => $outcome,
+            'winner_participant_id' => $winnerId,
+        ];
+        $complete = false;
+        if ($gameOver) {
+            $points = $session->scores()->pluck('score');
+            $complete = $state['game'] >= self::ROYAL_DUEL_GAMES && $points->unique()->count() > 1;
+            $state['game']++;
+            $state['confrontation'] = 1;
+            $state['hands'] = $players->mapWithKeys(fn (int $id) => [(string) $id => self::ROYAL_DUEL_HAND])->all();
+        } else {
+            $state['confrontation']++;
+        }
+        $session->update(['runtime_state' => $state]);
         $usage->update(['resolved_at' => now()]);
-        $complete = $usage->position >= 5;
+
         if ($complete) {
             $winnerScore = $session->scores()->with('team')->orderByDesc('score')->orderBy('response_time_ms')->firstOrFail();
             $session->update(['status' => MiniGameStatus::Completed, 'completed_at' => now()]);
-            $award = $session->gameRound->number === 1 ? 1000 : 300;
             $this->points->handle(
                 $winnerScore->team,
-                $award,
+                $session->gameRound->number === 1 ? 1000 : 300,
                 'royal_duel_victory',
                 "royal-duel-victory:{$session->id}",
                 'mini_game_session',
                 $session->id,
             );
         } else {
+            if ($usage->position >= $session->question_count) {
+                $session->increment('question_count');
+            }
             $this->presentNext($game, $session->fresh());
         }
 
         $this->events->record($game, 'mini_game.royal_duel_round_resolved', [
             'mini_game_session_id' => $session->id,
             'position' => $usage->position,
-            'winner' => $winner,
+            'outcome' => $outcome,
+            'winner_participant_id' => $winnerId,
             'complete' => $complete,
         ]);
 
         return ['complete' => $complete, 'position' => $usage->position];
+    }
+
+    /** @return array{players: list<int>, game: int, confrontation: int, hands: array<string, array<string, int>>, history: list<array<string, mixed>>} */
+    public function royalDuelState(GameSession $game, MiniGameSession $session): array
+    {
+        $state = $session->runtime_state ?? [];
+        if (! isset($state['players'])) {
+            $players = $game->participants()->whereIn('team_id', $session->scores()->pluck('team_id'))
+                ->where('is_captain', true)->orderBy('id')->pluck('id')->all();
+            $state = [
+                'players' => $players,
+                'game' => 1,
+                'confrontation' => 1,
+                'hands' => collect($players)->mapWithKeys(fn (int $id) => [(string) $id => self::ROYAL_DUEL_HAND])->all(),
+                'history' => [],
+            ];
+        }
+
+        return $state;
     }
 
     /** @return array{complete: bool, position: int} */

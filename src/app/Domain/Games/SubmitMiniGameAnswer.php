@@ -82,10 +82,15 @@ final class SubmitMiniGameAnswer
             if ($answer['value'] === '' || mb_strlen($answer['value']) > 200) {
                 throw ValidationException::withMessages(['answer' => 'La réponse est obligatoire et limitée à 200 caractères.']);
             }
-            // Royal Duel: every confrontation is a new game played with a full hand of 5 cards,
-            // so any of the three cards can be played each time.
-            if ($typeSlug === 'royal_duel' && ! in_array($answer['value'], ['Roi', 'Citoyen', 'Esclave'], true)) {
-                throw ValidationException::withMessages(['answer' => 'Choisissez le Roi, un Citoyen ou l’Esclave.']);
+            // Royal Duel: a card can only be played while it is still in the hand of the current game.
+            if ($typeSlug === 'royal_duel') {
+                if (! in_array($answer['value'], ['Roi', 'Citoyen', 'Esclave'], true)) {
+                    throw ValidationException::withMessages(['answer' => 'Choisissez le Roi, un Citoyen ou l’Esclave.']);
+                }
+                $hand = data_get($session->runtime_state, 'hands.'.$participant->id, MiniGameEngine::ROYAL_DUEL_HAND);
+                if ((int) ($hand[$answer['value']] ?? 0) < 1) {
+                    throw ValidationException::withMessages(['answer' => "Vous n'avez plus de carte {$answer['value']} dans cette partie."]);
+                }
             }
 
             $record = Answer::query()->create([

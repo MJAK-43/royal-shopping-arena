@@ -136,4 +136,21 @@ class LobbySettingsAndSelectionTest extends TestCase
         $this->withCookie('rsa_reconnect', $captainOne['token'])->get(route('games.play', $game))
             ->assertInertia(fn (Assert $page) => $page->where('phase_data.mini_game.all_answered', true));
     }
+
+    public function test_players_on_the_same_wifi_have_their_own_request_limit(): void
+    {
+        [$game, , $participants] = $this->lobby([1, 1]);
+        auth()->logout();
+
+        // 2 × 20 requests from one IP address: above the old shared limit of 30, but fine per player.
+        foreach (range(1, 20) as $attempt) {
+            foreach ($participants as $participant) {
+                $this->withCookie('rsa_reconnect', $participant['token'])->post(route('games.ready', $game))->assertRedirect();
+            }
+        }
+        foreach (range(21, 30) as $attempt) {
+            $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.ready', $game))->assertRedirect();
+        }
+        $this->withCookie('rsa_reconnect', $participants[0]['token'])->post(route('games.ready', $game))->assertStatus(429);
+    }
 }

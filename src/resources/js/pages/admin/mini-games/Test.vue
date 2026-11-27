@@ -75,10 +75,11 @@ const rpsScores = ref<Record<number, number>>({ 1: 0, 2: 0 });
 const rpsReveal = ref<RpsReveal[]>([]);
 const royalDuelScores = ref<Record<number, number>>({ 1: 0, 2: 0 });
 const royalDuelReveal = ref<RoyalDuelReveal[]>([]);
-const royalDuelInventory = ref({
-    1: { Roi: 1, Citoyen: 3, Esclave: 1 },
-    2: { Roi: 1, Citoyen: 3, Esclave: 1 },
-});
+type DuelCard = 'Roi' | 'Citoyen' | 'Esclave';
+const fullHand = (): Record<DuelCard, number> => ({ Roi: 1, Citoyen: 3, Esclave: 1 });
+const royalDuelInventory = ref<Record<number, Record<DuelCard, number>>>({ 1: fullHand(), 2: fullHand() });
+// Royal Duel: 5 games (plus deciding games on a tie); each game is played with a full hand of 5 cards.
+const royalDuelMatch = ref({ game: 1, confrontation: 1, pending: null as null | 'player' | 'bot' | 'tie' | 'draw' });
 const royalNumberScores = ref<Record<number, number>>({ 1: 0, 2: 0, 3: 0, 4: 0 });
 const royalNumberReveal = ref<RoyalNumberReveal[]>([]);
 const royalCoinScores = ref<Record<number, number>>({ 1: 0, 2: 0 });
@@ -250,15 +251,14 @@ const validate = () => {
         return;
     }
     if (props.mini_game.slug === 'royal_duel') {
-        const player = String(answer.value) as 'Roi' | 'Citoyen' | 'Esclave';
-        const opponentCards = ['Roi', 'Citoyen', 'Citoyen', 'Citoyen', 'Esclave'] as const;
-        const opponent = opponentCards[Math.floor(Math.random() * opponentCards.length)];
+        const player = String(answer.value) as DuelCard;
+        if (royalDuelInventory.value[1][player] < 1) return;
+        // The computer plays a random card from what is left in its own hand.
+        const opponentCards = (['Roi', 'Citoyen', 'Esclave'] as const).flatMap((card) => Array(royalDuelInventory.value[2][card]).fill(card));
+        const opponent = opponentCards[Math.floor(Math.random() * opponentCards.length)] as DuelCard;
         const wins: Record<string, string> = { Roi: 'Citoyen', Citoyen: 'Esclave', Esclave: 'Roi' };
-        if (player === opponent) {
-            royalDuelScores.value[1] += 1;
-            royalDuelScores.value[2] += 1;
-        } else if (wins[player] === opponent) royalDuelScores.value[1] += 1;
-        else royalDuelScores.value[2] += 1;
+        const cardsLeft = Object.values(royalDuelInventory.value[1]).reduce((sum, count) => sum + count, 0);
+        royalDuelMatch.value.pending = player === opponent ? (cardsLeft <= 1 ? 'draw' : 'tie') : wins[player] === opponent ? 'player' : 'bot';
         royalDuelReveal.value = [
             { participant: rpsPlayers[0], choice: player },
             { participant: rpsPlayers[1], choice: opponent },
@@ -406,12 +406,27 @@ const nextRps = () => {
 };
 
 const nextRoyalDuel = () => {
-    if (currentIndex.value >= 4) {
-        score.value = royalDuelScores.value[1];
-        completed.value = true;
-        return;
+    const match = royalDuelMatch.value;
+    const [player, opponent] = royalDuelReveal.value.map((entry) => entry.choice as DuelCard);
+    if (match.pending === 'tie' || match.pending === 'draw') {
+        royalDuelInventory.value[1][player] -= 1;
+        royalDuelInventory.value[2][opponent] -= 1;
     }
-    currentIndex.value += 1;
+    if (match.pending === 'tie') {
+        match.confrontation += 1;
+    } else {
+        if (match.pending === 'player' || match.pending === 'draw') royalDuelScores.value[1] += 1;
+        if (match.pending === 'bot' || match.pending === 'draw') royalDuelScores.value[2] += 1;
+        if (match.game >= 5 && royalDuelScores.value[1] !== royalDuelScores.value[2]) {
+            score.value = royalDuelScores.value[1];
+            completed.value = true;
+            return;
+        }
+        match.game += 1;
+        match.confrontation = 1;
+        royalDuelInventory.value = { 1: fullHand(), 2: fullHand() };
+    }
+    match.pending = null;
     answer.value = '';
     revealed.value = false;
     royalDuelReveal.value = [];
@@ -489,7 +504,8 @@ const restart = () => {
     rpsReveal.value = [];
     royalDuelScores.value = { 1: 0, 2: 0 };
     royalDuelReveal.value = [];
-    royalDuelInventory.value = { 1: { Roi: 1, Citoyen: 3, Esclave: 1 }, 2: { Roi: 1, Citoyen: 3, Esclave: 1 } };
+    royalDuelInventory.value = { 1: fullHand(), 2: fullHand() };
+    royalDuelMatch.value = { game: 1, confrontation: 1, pending: null };
     royalNumberScores.value = { 1: 0, 2: 0, 3: 0, 4: 0 };
     royalNumberReveal.value = [];
     royalCoinScores.value = { 1: 0, 2: 0 };
@@ -712,7 +728,9 @@ const verdict = computed(() => {
                                 :submitted-participant-ids="revealed ? [1, 2] : []"
                                 :reveal="royalDuelReveal"
                                 :viewer-participant-id="1"
-                                :round="currentIndex + 1"
+                                :game="royalDuelMatch.game"
+                                :games="5"
+                                :confrontation="royalDuelMatch.confrontation"
                                 :all-answered="revealed"
                                 can-continue
                                 @submit="validate"
