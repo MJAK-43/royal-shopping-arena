@@ -365,47 +365,16 @@ class MiniGameCatalogSeeder extends Seeder
 
     private function seedRoyalBaccalaureate(): void
     {
-        $rounds = [
-            'M' => [
-                ["McDonald's", 'Mercedes', 'Microsoft', 'Michelin', 'Mattel', 'Monoprix', 'Maggi', 'Milka', 'Mango', 'Moulinex', 'Mastercard', 'Marvel'], ['Maroc', 'Marseille', 'Madrid', 'Monaco'], ['Mouton', 'Marmotte', 'Morse', 'Moustique'], ['Médecin', 'Menuisier', 'Mécanicien', 'Musicien'], ['Mangue', 'Melon', 'Mandarine', 'Mirabelle'],
-            ],
-            'B' => [
-                ['BMW', 'Burberry', 'Bic', 'Boulanger', 'Bonduelle', 'Burger King', 'Bose', 'Balenciaga', 'Barbie', 'Bugatti', 'Benetton', 'Bjorg'], ['Belgique', 'Berlin', 'Bordeaux', 'Brésil'], ['Baleine', 'Bison', 'Blaireau', 'Boa'], ['Boulanger', 'Boucher', 'Bibliothécaire', 'Bijoutier'], ['Banane', 'Betterave', 'Brocoli', 'Brugnon'],
-            ],
-            'C' => [
-                ['Chanel', 'Coca-Cola', 'Carrefour', 'Citroën', 'Canon', 'Cartier', 'Casio', 'Converse', 'Colgate', 'Chupa Chups', 'Céline', 'Clarins'], ['Canada', 'Cannes', 'Chili', 'Colmar'], ['Chat', 'Chien', 'Cheval', 'Crocodile'], ['Cuisinier', 'Coiffeur', 'Comptable', 'Chirurgien'], ['Cerise', 'Citron', 'Carotte', 'Chou'],
-            ],
-            'L' => [
-                ['Lacoste', "L'Oréal", 'Lego', 'Louis Vuitton', 'Leclerc', "Levi's", 'Lindt', 'Lu', 'Lancôme', 'Lamborghini', 'Lenovo', 'Lidl'], ['Lille', 'Londres', 'Liban', 'Lisbonne'], ['Lion', 'Loup', 'Loutre', 'Lama'], ['Libraire', 'Livreur', 'Linguiste', 'Laborantin'], ['Litchi', 'Laitue', 'Lentille', 'Lime'],
-            ],
-            'S' => [
-                ['Samsung', 'Sony', 'Sephora', 'Swatch', 'Starbucks', 'Skoda', 'Suzuki', 'Spotify', 'Seat', 'Shell', 'Supreme', 'Schweppes'], ['Suisse', 'Séoul', 'Sénégal', 'Strasbourg'], ['Singe', 'Serpent', 'Saumon', 'Souris'], ['Serrurier', 'Serveur', 'Styliste', 'Sculpteur'], ['Salade', 'Salsifis', 'Safran', 'Soja'],
-            ],
-            'R' => [
-                ['Renault', 'Rolex', 'Ray-Ban', 'Red Bull', 'Reebok', 'Ricard', 'Rossignol', 'Roxy', 'Rolls-Royce', 'Ricoré', 'Revlon', 'Rowenta'], ['Rome', 'Rouen', 'Russie', 'Rabat'], ['Renard', 'Rhinocéros', 'Raie', 'Raton'], ['Réalisateur', 'Réceptionniste', 'Radiologue', 'Restaurateur'], ['Raisin', 'Radis', 'Rhubarbe', 'Roquette'],
-            ],
-            'A' => [
-                ['Adidas', 'Apple', 'Amazon', 'Audi', 'Asus', 'Air France', 'Armani', 'Asics', 'Alfa Romeo', 'Activia', 'Auchan', 'Airbus'], ['Allemagne', 'Annecy', 'Algérie', 'Athènes'], ['Aigle', 'Âne', 'Antilope', 'Abeille'], ['Architecte', 'Avocat', 'Artiste', 'Agriculteur'], ['Abricot', 'Ananas', 'Artichaut', 'Avocat'],
-            ],
-            'P' => [
-                ['Puma', 'Peugeot', 'Philips', 'Pepsi', 'Porsche', 'Prada', 'Panasonic', 'Paco Rabanne', 'Picard', 'Playmobil', 'Pampers', 'Perrier'], ['Paris', 'Portugal', 'Pérou', 'Poitiers'], ['Panda', 'Poule', 'Panthère', 'Pingouin'], ['Pompier', 'Pâtissier', 'Peintre', 'Pharmacien'], ['Pomme', 'Poire', 'Pêche', 'Poireau'],
-            ],
-            'D' => [
-                ['Dior', 'Danone', 'Dyson', 'Decathlon', 'Disney', 'Dacia', 'Dell', 'Diesel', 'Dolce & Gabbana', 'Darty', "Domino's", 'Doritos'], ['Danemark', 'Dakar', 'Dijon', 'Dublin'], ['Dauphin', 'Dromadaire', 'Dindon', 'Dragon'], ['Dentiste', 'Décorateur', 'Développeur', 'Danseur'], ['Datte', 'Durian', 'Dolique', 'Doubeurre'],
-            ],
-            'T' => [
-                ['Toyota', 'Tesla', 'Tefal', 'Twix', 'Tissot', 'Timberland', 'TotalEnergies', 'Toblerone', 'Tommy Hilfiger', 'TikTok', 'Tropicana', 'Toshiba'], ['Tunisie', 'Tokyo', 'Toulouse', 'Turin'], ['Tigre', 'Taupe', 'Tortue', 'Toucan'], ['Tailleur', 'Traducteur', 'Technicien', 'Tapissier'], ['Tomate', 'Topinambour', 'Tangerine', 'Taro'],
-            ],
-        ];
-        $labels = ['Marque', 'Pays / Ville', 'Animal', 'Métier', 'Fruit / Légume'];
+        /** @var array<string, array<string, list<string>>> $rounds */
+        $rounds = require __DIR__.'/data/royal_baccalaureate.php';
 
         foreach ($rounds as $letter => $wordLists) {
             $categories = [];
-            foreach ($labels as $index => $label) {
+            foreach (array_keys($wordLists) as $index => $label) {
                 $categories[] = [
                     'key' => 'category_'.($index + 1),
                     'label' => $label,
-                    'accepted_words' => $wordLists[$index],
+                    'accepted_words' => $wordLists[$label],
                 ];
             }
             $sampleAnswer = implode('|', array_map(fn (array $words) => $words[0], $wordLists));
