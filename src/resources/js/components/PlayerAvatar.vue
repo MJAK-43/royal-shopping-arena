@@ -19,6 +19,7 @@ const avatars: Record<string, { emoji: string; gradient: string; label: string }
     'moon-koala': { emoji: '🐨', gradient: 'from-slate-300 to-violet-700', label: 'Koala lunaire' },
     'spark-tiger': { emoji: '🐯', gradient: 'from-yellow-300 to-red-600', label: 'Tigre étincelle' },
     'velvet-deer': { emoji: '🦌', gradient: 'from-emerald-300 to-teal-800', label: 'Cerf velours' },
+    robot: { emoji: '🤖', gradient: 'from-cyan-300 to-slate-700', label: 'Joueur ordinateur' },
 };
 const current = computed(() => avatars[props.avatar ?? ''] ?? avatars['crown-fox']);
 const sizes = { sm: 'h-10 w-10 text-xl', md: 'h-14 w-14 text-3xl', lg: 'h-20 w-20 text-5xl' };

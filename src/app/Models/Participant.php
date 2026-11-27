@@ -18,6 +18,8 @@ class Participant extends Model
         'session_token_hash',
         'is_captain',
         'is_ready',
+        'is_bot',
+        'bot_level',
         'last_seen_at',
     ];
 
@@ -28,6 +30,7 @@ class Participant extends Model
         return [
             'is_captain' => 'boolean',
             'is_ready' => 'boolean',
+            'is_bot' => 'boolean',
             'last_seen_at' => 'datetime',
         ];
     }

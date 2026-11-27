@@ -7,6 +7,8 @@ import {
     Download,
     Gamepad2,
     Pencil,
+    Bot,
+    UserMinus,
     Link as LinkIcon,
     Maximize2,
     Pause,
@@ -20,7 +22,16 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { echo } from '@/lib/echo';
 import PlayerAvatar from '@/components/PlayerAvatar.vue';
 
-type Participant = { id: number; nickname: string; avatar: string; is_captain: boolean; is_ready: boolean; last_seen_at: string | null };
+type Participant = {
+    id: number;
+    nickname: string;
+    avatar: string;
+    is_captain: boolean;
+    is_ready: boolean;
+    is_bot: boolean;
+    bot_level: 'easy' | 'medium' | 'hard' | null;
+    last_seen_at: string | null;
+};
 type Team = { id: number; name: string; color: string; emblem: string; participants: Participant[] };
 const props = defineProps<{
     game: {
@@ -66,6 +77,34 @@ const saveTeamName = (team: Team) => {
             preserveScroll: true,
             onSuccess: () => (editingTeamId.value = null),
             onError: (errors) => (settingsError.value = errors.name ?? errors.game ?? 'Le nom n’a pas pu être enregistré.'),
+        },
+    );
+};
+// Computer players fill the empty teams, so that a single person can play a full game.
+const botLevels = { easy: 'Facile', medium: 'Moyen', hard: 'Difficile' } as const;
+const botLevel = ref<keyof typeof botLevels>('medium');
+const emptyTeamCount = computed(() => props.game.teams.filter((team) => team.participants.length === 0).length);
+const botCount = computed(() => props.game.teams.flatMap((team) => team.participants).filter((participant) => participant.is_bot).length);
+const addBots = () => {
+    settingsError.value = '';
+    router.post(
+        route('games.bots.add', { game: props.game.code }),
+        { level: botLevel.value },
+        {
+            preserveScroll: true,
+            onError: (errors) =>
+                (settingsError.value = errors.bots ?? errors.level ?? errors.game ?? 'Les joueurs ordinateurs n’ont pas pu être ajoutés.'),
+        },
+    );
+};
+const removeBots = () => {
+    settingsError.value = '';
+    router.post(
+        route('games.bots.remove', { game: props.game.code }),
+        {},
+        {
+            preserveScroll: true,
+            onError: (errors) => (settingsError.value = errors.bots ?? errors.game ?? 'Les joueurs ordinateurs n’ont pas pu être retirés.'),
         },
     );
 };
@@ -152,7 +191,8 @@ const downloadQrCode = () => {
 const closeQrOnEscape = (event: KeyboardEvent) => {
     if (event.key === 'Escape') qrOpen.value = false;
 };
-const isOnline = (participant: Participant) => participant.last_seen_at && Date.now() - new Date(participant.last_seen_at).getTime() < 45000;
+const isOnline = (participant: Participant) =>
+    participant.is_bot || (participant.last_seen_at && Date.now() - new Date(participant.last_seen_at).getTime() < 45000);
 
 watch(
     () => currentTeam.value?.id,
@@ -361,6 +401,41 @@ onBeforeUnmount(() => {
                             {{ settingsError }}
                         </p>
                     </div>
+                    <section v-if="viewer.is_staff && game.status === 'lobby'" class="royal-glass mb-5 p-5">
+                        <h3 class="flex items-center gap-2 text-xl font-black"><Bot class="h-5 w-5 text-amber-300" /> Joueurs ordinateurs</h3>
+                        <p class="mt-1 text-sm text-violet-100/55">
+                            Seul ou à peu de joueurs ? Les équipes vides sont jouées par l’ordinateur : enchères, mini-jeux, boutique, duels et
+                            liquidations.
+                        </p>
+                        <div class="mt-3 flex flex-wrap items-center gap-2">
+                            <div class="flex rounded-xl border border-white/10 bg-white/5 p-1" role="radiogroup" aria-label="Niveau des ordinateurs">
+                                <button
+                                    v-for="(label, level) in botLevels"
+                                    :key="level"
+                                    type="button"
+                                    role="radio"
+                                    :aria-checked="botLevel === level"
+                                    class="rounded-lg px-3 py-1.5 text-sm font-bold"
+                                    :class="botLevel === level ? 'bg-amber-300 text-slate-950' : 'text-violet-100/70'"
+                                    @click="botLevel = level"
+                                >
+                                    {{ label }}
+                                </button>
+                            </div>
+                            <button
+                                type="button"
+                                class="royal-button royal-button--gold !py-2 text-sm"
+                                :disabled="emptyTeamCount === 0"
+                                @click="addBots"
+                            >
+                                <Bot class="h-4 w-4" /> Compléter {{ emptyTeamCount }} équipe(s) vide(s)
+                            </button>
+                            <button v-if="botCount" type="button" class="royal-button royal-button--ghost !py-2 text-sm" @click="removeBots">
+                                <UserMinus class="h-4 w-4" /> Retirer les ordinateurs
+                            </button>
+                        </div>
+                        <p v-if="emptyTeamCount === 0 && !botCount" class="mt-2 text-xs text-violet-100/45">Toutes les équipes ont déjà un joueur.</p>
+                    </section>
                     <section v-if="viewer.is_staff && game.status === 'lobby' && mini_games.length" class="royal-glass mb-5 p-5">
                         <div class="flex flex-wrap items-center justify-between gap-3">
                             <h3 class="flex items-center gap-2 text-xl font-black"><Gamepad2 class="h-5 w-5 text-amber-300" /> Jeux de la partie</h3>
@@ -456,7 +531,9 @@ onBeforeUnmount(() => {
                                                 :class="isOnline(participant) ? 'bg-emerald-400' : 'bg-slate-500'" /></span
                                         ><span
                                             ><strong class="block">{{ participant.nickname }}</strong
-                                            ><small v-if="participant.is_captain" class="text-amber-300">Capitaine</small></span
+                                            ><small v-if="participant.is_bot" class="text-cyan-300"
+                                                >Ordinateur · {{ botLevels[participant.bot_level ?? 'medium'] }}</small
+                                            ><small v-else-if="participant.is_captain" class="text-amber-300">Capitaine</small></span
                                         >
                                     </div>
                                     <span class="text-sm" :class="participant.is_ready ? 'text-emerald-300' : 'text-violet-200/40'">{{

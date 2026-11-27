@@ -439,8 +439,13 @@ final class LiquidationEngine
 
     private function rpsWinner(?string $first, ?string $second): int
     {
-        if (! $first || ! $second || $first === $second) {
+        // A captain who plays no symbol loses the round, as in the inauguration duel; otherwise an absent
+        // player would make the duel loop until the bank of arenas runs out and the game is stuck.
+        if ((! $first && ! $second) || $first === $second) {
             return 0;
+        }
+        if (! $first || ! $second) {
+            return $first ? 1 : 2;
         }
         $wins = ['value:pierre' => 'value:ciseaux', 'value:feuille' => 'value:pierre', 'value:ciseaux' => 'value:feuille'];
 

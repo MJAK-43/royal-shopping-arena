@@ -33,6 +33,10 @@ final class ChangeParticipantTeam
                 ]);
             }
 
+            if ($targetTeam->participants()->where('is_bot', true)->exists()) {
+                throw ValidationException::withMessages(['team_id' => 'Cette équipe est jouée par un ordinateur : choisissez-en une autre.']);
+            }
+
             $lockedParticipant = Participant::query()
                 ->whereKey($participant->id)
                 ->where('game_session_id', $lockedGame->id)

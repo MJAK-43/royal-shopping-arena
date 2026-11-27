@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Games\Bots\BotRoster;
 use App\Enums\GameStatus;
 use App\Enums\UserRole;
 use App\Events\GameStateChanged;
@@ -54,6 +55,27 @@ class LobbySettingsController extends Controller
         GameStateChanged::dispatch($game->fresh());
 
         return back(303)->with('success', 'Sélection des jeux enregistrée.');
+    }
+
+    /** Fills the empty teams with computer players, so that a single person can play a full game. */
+    public function addBots(Request $request, GameSession $game, BotRoster $roster): RedirectResponse
+    {
+        $this->authorizeLobby($request, $game);
+        $validated = $request->validate([
+            'level' => ['required', Rule::in(array_keys(BotRoster::LEVELS))],
+            'count' => ['nullable', 'integer', 'min:1', 'max:20'],
+        ]);
+        $added = $roster->fill($game, $validated['level'], isset($validated['count']) ? (int) $validated['count'] : null);
+
+        return back(303)->with('success', $added > 1 ? "{$added} joueurs ordinateurs ont rejoint la partie." : 'Un joueur ordinateur a rejoint la partie.');
+    }
+
+    public function removeBots(Request $request, GameSession $game, BotRoster $roster): RedirectResponse
+    {
+        $this->authorizeLobby($request, $game);
+        $roster->clear($game);
+
+        return back(303)->with('success', 'Les joueurs ordinateurs ont quitté la partie.');
     }
 
     private function authorizeLobby(Request $request, GameSession $game): void

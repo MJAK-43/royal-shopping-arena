@@ -39,6 +39,10 @@ final class JoinGame
                 throw ValidationException::withMessages(['team_id' => 'Cette équipe n’appartient pas à la partie.']);
             }
 
+            if ($team->participants()->where('is_bot', true)->exists()) {
+                throw ValidationException::withMessages(['team_id' => 'Cette équipe est jouée par un ordinateur : choisissez-en une autre.']);
+            }
+
             $plainToken = bin2hex(random_bytes(32));
             $participant = $lockedGame->participants()->create([
                 'team_id' => $team->id,

@@ -10,3 +10,5 @@ Artisan::command('inspire', function () {
 
 Schedule::command('games:advance-expired')->everySecond()->withoutOverlapping();
 Schedule::command('cards:resolve-expired')->everySecond()->withoutOverlapping();
+// Computer players run in the background so that they never delay the phase timers.
+Schedule::command('games:play-bots')->everySecond()->withoutOverlapping()->runInBackground();
