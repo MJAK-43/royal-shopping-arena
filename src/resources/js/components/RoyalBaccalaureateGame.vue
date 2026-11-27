@@ -41,6 +41,10 @@ watch(
 
 const sync = () => emit('update:modelValue', words.value.map((word) => word.trim()).join('|'));
 const seconds = computed(() => (props.demo ? demoSeconds.value : props.remainingSeconds));
+const clock = computed(() => {
+    const total = Math.max(0, seconds.value ?? 60);
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+});
 const letter = computed(() => (props.metadata.letter ?? '?').toLocaleUpperCase('fr-FR'));
 const feedback = computed(() =>
     (props.metadata.categories ?? []).map((category, index) => {
@@ -59,6 +63,13 @@ if (props.demo) {
         if (demoSeconds.value === 0) emit('submit');
     }, 1000);
 }
+// Each round has its own letter: the demo timer restarts at one full minute.
+watch(
+    () => props.metadata.letter,
+    () => {
+        demoSeconds.value = 60;
+    },
+);
 watch(
     () => props.remainingSeconds,
     (value, old) => {
@@ -78,7 +89,7 @@ onBeforeUnmount(() => timer && clearInterval(timer));
             <div class="text-right">
                 <p class="text-xs font-black uppercase tracking-[0.18em] text-violet-200/60">Temps par manche</p>
                 <strong class="mt-2 flex items-center gap-2 text-2xl font-black" :class="(seconds ?? 60) <= 10 ? 'text-rose-300' : 'text-white'">
-                    <Clock3 class="h-5 w-5" /> 00:{{ String(seconds ?? 60).padStart(2, '0') }}
+                    <Clock3 class="h-5 w-5" /> {{ clock }}
                 </strong>
             </div>
         </div>
