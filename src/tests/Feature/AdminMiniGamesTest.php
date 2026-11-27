@@ -32,7 +32,7 @@ class AdminMiniGamesTest extends TestCase
                 ->component('admin/mini-games/Index')
                 ->has('mini_games', 23)
                 ->where('totals.games', 23)
-                ->where('totals.questions', 479));
+                ->where('totals.questions', 529));
     }
 
     public function test_admin_can_test_a_game_with_its_answers_without_creating_a_session(): void

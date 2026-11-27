@@ -104,7 +104,7 @@ class GamePhaseThreeTest extends TestCase
     public function test_catalog_contains_diverse_types_and_a_testable_content_bank(): void
     {
         $this->assertDatabaseCount('mini_game_types', 23);
-        $this->assertDatabaseCount('mini_game_contents', 489);
+        $this->assertDatabaseCount('mini_game_contents', 539);
         $this->assertDatabaseCount('auction_advantages', 6);
         $this->assertSame(2, AuctionAdvantage::query()->where('active', true)->count());
     }
