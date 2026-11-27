@@ -32,6 +32,8 @@ class MiniGameCatalogSeeder extends Seeder
             ['royal_coin_flip', 'Pile ou Face Royal', 'choice', 'server-coin-duel', 'inauguration', 'Deux joueurs choisissent secrètement Pile ou Face pendant cinq lancers. Chaque bonne prédiction rapporte 1 point et une égalité finale déclenche une mort subite.', '/images/games/pyramid-crown.webp'],
             ['color_war', 'Guerre des Couleurs', 'number', 'live-team-color-war', 'both', 'Deux camps Rouge et Bleu disposent de 30 secondes pour conquérir la jauge adverse. Chaque clic compte et une égalité à 50/50 relance immédiatement le duel.', '/images/games/mall.webp'],
             ['royal_secret_code', 'Code Secret Royal', 'text', 'shared-image-mastermind', 'inauguration', 'Replacez cinq photographies dans l’ordre secret généré par le serveur. Les positions exactes sont verrouillées et les équipes disposent de 3 minutes.', '/images/games/camera.webp'],
+            ['mystery_images', 'Images Mystères', 'text', 'four-images-one-word', 'inauguration', 'Quatre photographies partagent un point commun : trouvez le mot qui les relie avant la fin du chronomètre. Trois manches de difficulté croissante, une réponse correcte termine la manche pour toute l’équipe.', '/images/games/camera.webp'],
+            ['royal_reflex', 'Réflexe Royal', 'number', 'surprise-reflex-button', 'inauguration', 'Le grand bouton reste gris pendant une durée imprévisible puis devient doré : cliquez immédiatement ! Le premier clic valide rapporte 100 points, le deuxième 50, et un clic trop tôt coûte 100 points à l’équipe.', '/images/games/headphones.webp'],
             ['ranking', 'Ordre Royal', 'choice', 'order-board', 'inauguration', 'Reconstituez le bon ordre du premier au dernier.', '/images/games/watch.webp'],
             ['mystery_word', 'Mot Mystère', 'text', 'word-reveal', 'inauguration', 'Retrouvez le mot caché grâce aux indices révélés.', '/images/games/camera.webp'],
             ['sequence', 'Suite Éclair', 'text', 'sequence-board', 'both', 'Trouvez l’élément qui complète la suite visuelle ou numérique.', '/images/games/watch.webp'],
@@ -159,6 +161,8 @@ class MiniGameCatalogSeeder extends Seeder
         $this->seedRoyalCoinFlip();
         $this->seedColorWar();
         $this->seedRoyalSecretCode();
+        $this->seedMysteryImages();
+        $this->seedRoyalReflex();
 
         $this->content('ranking', 'rank-sizes', 'Quel ordre va du plus petit au plus grand ?', ['Fourmi, chat, éléphant', 'Chat, fourmi, éléphant', 'Éléphant, chat, fourmi', 'Fourmi, éléphant, chat'], 'Fourmi, chat, éléphant');
         $this->content('ranking', 'rank-time', 'Quel ordre chronologique est correct ?', ['Matin, midi, soir', 'Soir, matin, midi', 'Midi, matin, soir', 'Matin, soir, midi'], 'Matin, midi, soir');
@@ -635,6 +639,52 @@ class MiniGameCatalogSeeder extends Seeder
                 'seconds' => 180,
                 'countdown_seconds' => 3,
                 'variant' => $index + 1,
+            ]);
+        }
+    }
+
+    private function seedMysteryImages(): void
+    {
+        $rounds = [1 => 45, 2 => 60, 3 => 75];
+        $puzzles = [
+            ['FEU', 1, 'object', ['mi-a35994750e', 'mi-47b1870924', 'mi-ca78a3930f', 'mi-ce21363e07']],
+            ['EAU', 1, 'object', ['mi-ab349410e0', 'mi-ccb8005fad', 'mi-e8920b3614', 'mi-3e6fecf9e6']],
+            ['ROUE', 1, 'object', ['mi-71f3ddc53c', 'mi-bc94864207', 'mi-0725e973f9', 'mi-4f9c981fcb']],
+            ['PONT', 1, 'object', ['mi-ea1ae22635', 'mi-d3f298d463', 'mi-833be66f15', 'mi-defc52114a']],
+            ['TEMPS', 2, 'common_word', ['mi-ec795a9414', 'mi-628e4e7f7c', 'mi-ea0dc4b3d5', 'mi-9f91dd545b']],
+            ['VOYAGE', 2, 'association', ['mi-d6bcfd58f5', 'mi-a1422bb2c0', 'mi-81702d6f94', 'mi-dbc1170a92']],
+            ['MUSIQUE', 2, 'association', ['mi-9f5622048f', 'mi-112d4d75bf', 'mi-3a02eac965', 'mi-af2a5fa8d4']],
+            ['HIVER', 2, 'association', ['mi-6366ee3268', 'mi-8c740748e7', 'mi-bfa15d2515', 'mi-e131f6ed6b']],
+            ['VICTOIRE', 3, 'concept', ['mi-e637e0019e', 'mi-558539b495', 'mi-74638cf7f6', 'mi-8be01a3d38']],
+            ['LIBERTE', 3, 'concept', ['mi-81cbf172bb', 'mi-19daf94378', 'mi-dd18b17701', 'mi-2bde285c63']],
+            ['ENERGIE', 3, 'concept', ['mi-6b83b16c1a', 'mi-3465a64b74', 'mi-f621efeeca', 'mi-e35b242239']],
+            ['LUMIERE', 3, 'concept', ['mi-5328dc229a', 'mi-2f4c09c09b', 'mi-690cb78203', 'mi-b5feb4a84b']],
+            ['COURAGE', 3, 'concept', ['mi-531a715612', 'mi-d8eed57523', 'mi-f2f753bb58', 'mi-2be875be8e']],
+        ];
+
+        foreach ($puzzles as $index => [$word, $round, $category, $images]) {
+            // Image paths and alt texts are deliberately neutral: they are sent to every browser.
+            $this->content('mystery_images', 'mystery-images-'.($index + 1), 'Quel mot relie ces 4 images ?', null, $word, [
+                'images' => array_map(fn (string $code, int $position) => [
+                    'src' => "/images/games/mystery/{$code}.webp",
+                    'alt' => 'Image mystère '.($position + 1),
+                ], $images, array_keys($images)),
+                'length' => mb_strlen($word),
+                'round' => $round,
+                'difficulty' => [1 => 'Facile', 2 => 'Moyenne', 3 => 'Difficile'][$round],
+                'category' => $category,
+                'seconds' => $rounds[$round],
+            ]);
+        }
+    }
+
+    private function seedRoyalReflex(): void
+    {
+        foreach (range(1, 15) as $number) {
+            $this->content('royal_reflex', "royal-reflex-{$number}", 'Attendez le signal doré… puis cliquez !', null, '0', [
+                'min_delay_ms' => 2000,
+                'max_delay_ms' => 6000,
+                'arena' => $number,
             ]);
         }
     }

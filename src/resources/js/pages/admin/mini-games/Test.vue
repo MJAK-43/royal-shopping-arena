@@ -18,6 +18,8 @@ import ClickRoyalGame, { type ClickRoyalMetadata } from '@/components/ClickRoyal
 import RoyalNumberGame, { type RoyalNumberReveal } from '@/components/RoyalNumberGame.vue';
 import RoyalCoinFlipGame, { type RoyalCoinReveal } from '@/components/RoyalCoinFlipGame.vue';
 import ColorWarGame from '@/components/ColorWarGame.vue';
+import MysteryImagesGame, { type MysteryImagesMetadata } from '@/components/MysteryImagesGame.vue';
+import RoyalReflexGame from '@/components/RoyalReflexGame.vue';
 import RoyalSecretCodeGame, { type SecretCodeState, type SecretImage, type SecretProgress } from '@/components/RoyalSecretCodeGame.vue';
 
 type Question = {
@@ -105,7 +107,7 @@ const activeQuestions = computed(() =>
           ? props.questions.slice(0, 3)
           : props.mini_game.slug === 'royal_coin_flip'
             ? props.questions.slice(0, 5)
-            : ['color_war', 'royal_secret_code'].includes(props.mini_game.slug)
+            : ['color_war', 'royal_secret_code', 'royal_reflex'].includes(props.mini_game.slug)
               ? props.questions.slice(0, 1)
               : props.questions,
 );
@@ -177,6 +179,11 @@ const validate = () => {
     if (props.mini_game.slug === 'royal_baccalaureate') score.value += baccalaureateScore.value;
     else if (props.mini_game.slug === 'extreme_wheel') score.value = Number(answer.value);
     else if (isCorrect.value) score.value += 1;
+};
+
+const nextMysteryImages = () => {
+    revealed.value = true;
+    next();
 };
 
 const next = () => {
@@ -531,6 +538,15 @@ const completeMemory = (state: MemoryGameState) => {
                                 :demo-secret="String(currentQuestion.correct_answer).split('|')"
                                 @submit="testSecretCode"
                             />
+                            <MysteryImagesGame
+                                v-else-if="mini_game.slug === 'mystery_images'"
+                                :metadata="(currentQuestion.metadata ?? {}) as MysteryImagesMetadata"
+                                :round="currentIndex + 1"
+                                :rounds="activeQuestions.length"
+                                :demo-word="currentQuestion.correct_answer"
+                                demo
+                            />
+                            <RoyalReflexGame v-else-if="mini_game.slug === 'royal_reflex'" demo />
                             <LogicPuzzleInteraction
                                 v-else-if="mini_game.slug === 'logic'"
                                 v-model="answer"
@@ -568,6 +584,8 @@ const completeMemory = (state: MemoryGameState) => {
                                     'click_royal',
                                     'color_war',
                                     'royal_secret_code',
+                                    'mystery_images',
+                                    'royal_reflex',
                                 ].includes(mini_game.slug)
                             "
                             class="mt-6 rounded-2xl border p-4"
@@ -597,6 +615,8 @@ const completeMemory = (state: MemoryGameState) => {
                                     'click_royal',
                                     'color_war',
                                     'royal_secret_code',
+                                    'mystery_images',
+                                    'royal_reflex',
                                 ].includes(mini_game.slug)
                             "
                             class="mt-7 flex justify-end"
@@ -630,6 +650,12 @@ const completeMemory = (state: MemoryGameState) => {
                                           ? 'Défi suivant'
                                           : 'Question suivante'
                                 }}
+                                <ChevronRight class="h-4 w-4" />
+                            </button>
+                        </div>
+                        <div v-else-if="mini_game.slug === 'mystery_images'" class="mt-7 flex justify-end">
+                            <button type="button" class="royal-button royal-button--gold" @click="nextMysteryImages">
+                                {{ currentIndex === activeQuestions.length - 1 ? 'Terminer le test' : 'Énigme suivante' }}
                                 <ChevronRight class="h-4 w-4" />
                             </button>
                         </div>

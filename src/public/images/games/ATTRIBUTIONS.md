@@ -42,3 +42,60 @@ Photographies téléchargées depuis Unsplash et conservées localement pour gar
 - `puzzles/puzzle-16.webp` — Unsplash `1693051177382-c7025192175f`
 
 Les images ne sont pas générées ni simulées : il s’agit de photographies réelles.
+
+## Images Mystères
+
+Photographies Wikimedia Commons, recadrées en 640×480. Les noms de fichiers sont neutres pour ne pas révéler la réponse.
+
+- `mystery/mi-531a715612.webp` — [Firefighter, Ashton Bay, March 2017.jpg](https://commons.wikimedia.org/wiki/File:Firefighter,_Ashton_Bay,_March_2017.jpg) · StevenTerblanche · CC BY-SA 4.0
+- `mystery/mi-d8eed57523.webp` — [Rock climber on rocks below Cliff farm - geograph.org.uk - 2702675.jpg](https://commons.wikimedia.org/wiki/File:Rock_climber_on_rocks_below_Cliff_farm_-_geograph.org.uk_-_2702675.jpg) · Jamie Lilleman · CC BY-SA 2.0
+- `mystery/mi-f2f753bb58.webp` — [Skydiver Balancing in Freestyle Freefall Pose.jpg](https://commons.wikimedia.org/wiki/File:Skydiver_Balancing_in_Freestyle_Freefall_Pose.jpg) · Rstpch · CC BY-SA 4.0
+- `mystery/mi-2be875be8e.webp` — [Lions Family Portrait Masai Mara.jpg](https://commons.wikimedia.org/wiki/File:Lions_Family_Portrait_Masai_Mara.jpg) · Benh LIEU SONG · CC BY-SA 3.0
+- `mystery/mi-ab349410e0.webp` — [Long-exposure photography.JPG](https://commons.wikimedia.org/wiki/File:Long-exposure_photography.JPG) · درفش کاویانی · CC BY-SA 3.0
+- `mystery/mi-ccb8005fad.webp` — [Fasting 4-Fasting-a-glass-of-water-on-an-empty-plate.jpg](https://commons.wikimedia.org/wiki/File:Fasting_4-Fasting-a-glass-of-water-on-an-empty-plate.jpg) · Dr Jean Fortunet · CC BY-SA 3.0
+- `mystery/mi-e8920b3614.webp` — [Close-up of the rain drops on a car window. Car in a blurry background.jpg](https://commons.wikimedia.org/wiki/File:Close-up_of_the_rain_drops_on_a_car_window._Car_in_a_blurry_background.jpg) · Shixart1985 · CC BY 2.0
+- `mystery/mi-3e6fecf9e6.webp` — [Big wave breaking in Santa Cruz.jpg](https://commons.wikimedia.org/wiki/File:Big_wave_breaking_in_Santa_Cruz.jpg) · Brocken Inaglory · CC BY-SA 3.0
+- `mystery/mi-6b83b16c1a.webp` — [004 2018 05 14 Extremes Wetter.jpg](https://commons.wikimedia.org/wiki/File:004_2018_05_14_Extremes_Wetter.jpg) · Friedrich Haag · CC BY-SA 4.0
+- `mystery/mi-3465a64b74.webp` — [Wind turbines along North Middle Road, Essex County, Ontario, 2025-06-29.jpg](https://commons.wikimedia.org/wiki/File:Wind_turbines_along_North_Middle_Road,_Essex_County,_Ontario,_2025-06-29.jpg) · Crisco 1492 · CC BY-SA 4.0
+- `mystery/mi-f621efeeca.webp` — [Field of Solar Panels near Ogwell.jpg](https://commons.wikimedia.org/wiki/File:Field_of_Solar_Panels_near_Ogwell.jpg) · Partonez · CC BY-SA 4.0
+- `mystery/mi-e35b242239.webp` — [SantaMaria Aereo.jpg](https://commons.wikimedia.org/wiki/File:SantaMaria_Aereo.jpg) · INDE · CC BY-SA 3.0
+- `mystery/mi-a35994750e.webp` — [Campfire at Bramble Bield.jpg](https://commons.wikimedia.org/wiki/File:Campfire_at_Bramble_Bield.jpg) · Alasdair · CC BY 2.0
+- `mystery/mi-47b1870924.webp` — [Fireplace Burning.jpg](https://commons.wikimedia.org/wiki/File:Fireplace_Burning.jpg) · No machine-readable author provided. Belard~commonswiki assumed (based on copyri · Public domain
+- `mystery/mi-ca78a3930f.webp` — [DFC 6183 A single tealight glows warmly inside a glass holder surrounded by scattered pink and purple bougainvillea petals.jpg](https://commons.wikimedia.org/wiki/File:DFC_6183_A_single_tealight_glows_warmly_inside_a_glass_holder_surrounded_by_scattered_pink_and_purple_bougainvillea_petals.jpg) · PattayaPatrol · CC BY-SA 4.0
+- `mystery/mi-ce21363e07.webp` — [A match burning out.jpg](https://commons.wikimedia.org/wiki/File:A_match_burning_out.jpg) · Krigore · CC BY-SA 4.0
+- `mystery/mi-6366ee3268.webp` — [Bonhomme de neige 2.jpg](https://commons.wikimedia.org/wiki/File:Bonhomme_de_neige_2.jpg) · Sphiiix · CC BY-SA 4.0
+- `mystery/mi-8c740748e7.webp` — [Snowflake macro photography 1.jpg](https://commons.wikimedia.org/wiki/File:Snowflake_macro_photography_1.jpg) · Alexey Kljatov · CC BY-SA 4.0
+- `mystery/mi-bfa15d2515.webp` — [Skier and snowboarder come down Aiguille slope, Saint-Sorlin-d'Arves, 2023.jpg](https://commons.wikimedia.org/wiki/File:Skier_and_snowboarder_come_down_Aiguille_slope,_Saint-Sorlin-d%27Arves,_2023.jpg) · DimiTalen · CC0
+- `mystery/mi-e131f6ed6b.webp` — [Frozen Lake Bled.jpg](https://commons.wikimedia.org/wiki/File:Frozen_Lake_Bled.jpg) · Smihael · CC BY-SA 3.0
+- `mystery/mi-81cbf172bb.webp` — [Bird silhouette flying in the sky.jpg](https://commons.wikimedia.org/wiki/File:Bird_silhouette_flying_in_the_sky.jpg) · Matthew T Rader · CC BY-SA 4.0
+- `mystery/mi-19daf94378.webp` — [Taekwondo Jumping Side Kick at Sunset, Houlgate Beach - 01.jpg](https://commons.wikimedia.org/wiki/File:Taekwondo_Jumping_Side_Kick_at_Sunset,_Houlgate_Beach_-_01.jpg) · Benjamin Bellamy · CC BY-SA 4.0
+- `mystery/mi-dd18b17701.webp` — [Statue of Liberty, NY.jpg](https://commons.wikimedia.org/wiki/File:Statue_of_Liberty,_NY.jpg) · William Warby · CC BY 2.0
+- `mystery/mi-2bde285c63.webp` — [Paraglider - Merkur.jpg](https://commons.wikimedia.org/wiki/File:Paraglider_-_Merkur.jpg) · H. Zell · CC BY-SA 3.0
+- `mystery/mi-5328dc229a.webp` — [Suomenlinna Church and lighthouse RL-20240130-1945.jpg](https://commons.wikimedia.org/wiki/File:Suomenlinna_Church_and_lighthouse_RL-20240130-1945.jpg) · Ragnar Ljusström · CC BY-SA 4.0
+- `mystery/mi-2f4c09c09b.webp` — [Skylight in the abandoned City Hall Station (32155).jpg](https://commons.wikimedia.org/wiki/File:Skylight_in_the_abandoned_City_Hall_Station_(32155).jpg) · Rhododendrites · CC BY-SA 4.0
+- `mystery/mi-690cb78203.webp` — [Crepuscular rays over parc de Noisiel at sunrise, 26 May 2019.jpg](https://commons.wikimedia.org/wiki/File:Crepuscular_rays_over_parc_de_Noisiel_at_sunrise,_26_May_2019.jpg) · Benh LIEU SONG (Flickr) · CC BY-SA 4.0
+- `mystery/mi-b5feb4a84b.webp` — [Esztergom by night 01 - Simor János utca.jpg](https://commons.wikimedia.org/wiki/File:Esztergom_by_night_01_-_Simor_J%C3%A1nos_utca.jpg) · Pudelek · CC BY-SA 4.0
+- `mystery/mi-9f5622048f.webp` — [Boesendorfer-5075415.jpg](https://commons.wikimedia.org/wiki/File:Boesendorfer-5075415.jpg) · ermell · CC BY-SA 3.0
+- `mystery/mi-112d4d75bf.webp` — [Man playing an acoustic brazilian guitar (Violão) on Marco Zero Square, Refice, Pernambuco, Brazil.jpg](https://commons.wikimedia.org/wiki/File:Man_playing_an_acoustic_brazilian_guitar_(Viol%C3%A3o)_on_Marco_Zero_Square,_Refice,_Pernambuco,_Brazil.jpg) · Wilfredor · CC0
+- `mystery/mi-3a02eac965.webp` — [Chopin polonaise Op. 53.jpg](https://commons.wikimedia.org/wiki/File:Chopin_polonaise_Op._53.jpg) · Frédéric Chopin · Public domain
+- `mystery/mi-af2a5fa8d4.webp` — [Details of an old Violin (46863051482).jpg](https://commons.wikimedia.org/wiki/File:Details_of_an_old_Violin_(46863051482).jpg) · Dejan Krsmanovic · CC BY 2.0
+- `mystery/mi-ea1ae22635.webp` — [Cincinnati-roebling-suspension-bridge.jpg](https://commons.wikimedia.org/wiki/File:Cincinnati-roebling-suspension-bridge.jpg) · Derek Jensen (Tysto) · Public domain
+- `mystery/mi-d3f298d463.webp` — [Pont sur l'Orb, Roquebrun 02.jpg](https://commons.wikimedia.org/wiki/File:Pont_sur_l%27Orb,_Roquebrun_02.jpg) · Christian Ferrer · CC BY 4.0
+- `mystery/mi-833be66f15.webp` — [Wooden Footbridge - geograph.org.uk - 4130714.jpg](https://commons.wikimedia.org/wiki/File:Wooden_Footbridge_-_geograph.org.uk_-_4130714.jpg) · Stephen Burton · CC BY-SA 2.0
+- `mystery/mi-defc52114a.webp` — [Golden Gate Bridge as seen from Marshall’s Beach, March 2018.jpg](https://commons.wikimedia.org/wiki/File:Golden_Gate_Bridge_as_seen_from_Marshall%E2%80%99s_Beach,_March_2018.jpg) · Frank Schulenburg · CC BY-SA 4.0
+- `mystery/mi-71f3ddc53c.webp` — [Clustered Spires High-wheel bicycle race 2023 MD12.jpg](https://commons.wikimedia.org/wiki/File:Clustered_Spires_High-wheel_bicycle_race_2023_MD12.jpg) · Acroterion · CC BY-SA 4.0
+- `mystery/mi-bc94864207.webp` — [Illuminated Ferris wheel, bouncing castle and carousel at night in a funfair in Vientiane, Laos.jpg](https://commons.wikimedia.org/wiki/File:Illuminated_Ferris_wheel,_bouncing_castle_and_carousel_at_night_in_a_funfair_in_Vientiane,_Laos.jpg) · Basile Morin · CC BY-SA 4.0
+- `mystery/mi-0725e973f9.webp` — [Water Wheel, Quendale Mill - geograph.org.uk - 5932690.jpg](https://commons.wikimedia.org/wiki/File:Water_Wheel,_Quendale_Mill_-_geograph.org.uk_-_5932690.jpg) · David Dixon · CC BY-SA 2.0
+- `mystery/mi-4f9c981fcb.webp` — [Wooden wagon wheel at Highbury - geograph.org.uk - 3111199.jpg](https://commons.wikimedia.org/wiki/File:Wooden_wagon_wheel_at_Highbury_-_geograph.org.uk_-_3111199.jpg) · chris whitehouse · CC BY-SA 2.0
+- `mystery/mi-ec795a9414.webp` — [Sand Clock.jpg](https://commons.wikimedia.org/wiki/File:Sand_Clock.jpg) · Thamizhpparithi Maari · CC BY-SA 3.0
+- `mystery/mi-628e4e7f7c.webp` — [Act of Parliament Clock (coaching inn clock or tavern clock), 1765, donated by Samuel Dexter in 1765 - Dedham Historical Society - Dedham Massachusetts - DSC04306.jpg](https://commons.wikimedia.org/wiki/File:Act_of_Parliament_Clock_(coaching_inn_clock_or_tavern_clock),_1765,_donated_by_Samuel_Dexter_in_1765_-_Dedham_Historical_Society_-_Dedham_Massachusetts_-_DSC04306.jpg) · Daderot · Public domain
+- `mystery/mi-ea0dc4b3d5.webp` — [Sundial on the porch of St. Giles Church, Chesterton.jpg](https://commons.wikimedia.org/wiki/File:Sundial_on_the_porch_of_St._Giles_Church,_Chesterton.jpg) · DeFacto · CC BY-SA 4.0
+- `mystery/mi-9f91dd545b.webp` — [MontreGousset001.jpg](https://commons.wikimedia.org/wiki/File:MontreGousset001.jpg) · Isabelle Grosjean ZA · CC BY-SA 3.0
+- `mystery/mi-e637e0019e.webp` — [FIFA Club World Cup Silver and Golden Ball Trophies CR7Museum.jpg](https://commons.wikimedia.org/wiki/File:FIFA_Club_World_Cup_Silver_and_Golden_Ball_Trophies_CR7Museum.jpg) · Tkotw12 · CC BY-SA 4.0
+- `mystery/mi-558539b495.webp` — [2024 Tour de France Femmes - 2e etappe podium 05.jpg](https://commons.wikimedia.org/wiki/File:2024_Tour_de_France_Femmes_-_2e_etappe_podium_05.jpg) · Hoebele · CC BY-SA 4.0
+- `mystery/mi-74638cf7f6.webp` — [MET 06 446 F.jpeg](https://commons.wikimedia.org/wiki/File:MET_06_446_F.jpeg) · Inconnu · CC0
+- `mystery/mi-8be01a3d38.webp` — [Mardi Gras Marathon Crossing Finish Line Wide.jpg](https://commons.wikimedia.org/wiki/File:Mardi_Gras_Marathon_Crossing_Finish_Line_Wide.jpg) · Mike Spille · CC BY 2.0
+- `mystery/mi-d6bcfd58f5.webp` — [Suitcase BW 2025-08-17 14-54-11.jpg](https://commons.wikimedia.org/wiki/File:Suitcase_BW_2025-08-17_14-54-11.jpg) · Berthold Werner · CC BY-SA 4.0
+- `mystery/mi-a1422bb2c0.webp` — [Long Range Soviet Airliner Tu-114.jpg](https://commons.wikimedia.org/wiki/File:Long_Range_Soviet_Airliner_Tu-114.jpg) · Peer.Gynt · CC BY-SA 2.0
+- `mystery/mi-81702d6f94.webp` — [World Map 1689.JPG](https://commons.wikimedia.org/wiki/File:World_Map_1689.JPG) · Gerard van Schagen · Public domain
+- `mystery/mi-dbc1170a92.webp` — [Ukraine entry stamp Boryspil.jpg](https://commons.wikimedia.org/wiki/File:Ukraine_entry_stamp_Boryspil.jpg) · Cpenyak787 · CC BY-SA 4.0

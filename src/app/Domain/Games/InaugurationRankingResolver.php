@@ -22,7 +22,8 @@ final class InaugurationRankingResolver
         }
 
         $slug = $session->type()->value('slug');
-        $isMemory = $slug === 'visual_memory';
+        // Mystery Images shares Memory Flash's order: words found, then fewest errors, then shortest time.
+        $isMemory = in_array($slug, ['visual_memory', 'mystery_images'], true);
         $isWordScramble = $slug === 'word_scramble';
         $isCountWords = $slug === 'count_words';
         $isMysteryTimer = $slug === 'mystery_timer';

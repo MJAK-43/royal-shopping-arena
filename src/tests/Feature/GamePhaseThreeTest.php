@@ -103,8 +103,8 @@ class GamePhaseThreeTest extends TestCase
 
     public function test_catalog_contains_diverse_types_and_a_testable_content_bank(): void
     {
-        $this->assertDatabaseCount('mini_game_types', 36);
-        $this->assertDatabaseCount('mini_game_contents', 412);
+        $this->assertDatabaseCount('mini_game_types', 38);
+        $this->assertDatabaseCount('mini_game_contents', 440);
         $this->assertDatabaseCount('auction_advantages', 6);
         $this->assertSame(2, AuctionAdvantage::query()->where('active', true)->count());
     }
@@ -131,8 +131,8 @@ class GamePhaseThreeTest extends TestCase
         $this->assertContains($miniGame->type->gameplay_scope, ['inauguration', 'both']);
         $this->assertSame(match ($miniGame->type->slug) {
             'visual_memory', 'extreme_wheel', 'mystery_timer', 'royal_puzzle', 'click_royal', 'color_war', 'royal_secret_code' => 1,
-            'logic', 'royal_pyramid', 'royal_baccalaureate', 'word_scramble', 'count_words', 'royal_number' => 3,
-            'rock_paper_scissors', 'royal_duel', 'royal_coin_flip' => 5,
+            'logic', 'royal_pyramid', 'royal_baccalaureate', 'word_scramble', 'count_words', 'royal_number', 'mystery_images' => 3,
+            'rock_paper_scissors', 'royal_duel', 'royal_coin_flip', 'royal_reflex' => 5,
             default => 10,
         }, $miniGame->question_count);
         $this->assertSame(0, $miniGame->current_position);
@@ -155,6 +155,8 @@ class GamePhaseThreeTest extends TestCase
             'click_royal' => 33,
             'color_war' => 33,
             'royal_secret_code' => 183,
+            'mystery_images' => 50,
+            'royal_reflex' => 14,
             default => 23,
         };
         $this->assertTrue($game->phase_deadline_at->between(now()->addSeconds($expectedSeconds - 2), now()->addSeconds($expectedSeconds + 1)));

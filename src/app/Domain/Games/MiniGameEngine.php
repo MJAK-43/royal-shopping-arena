@@ -11,6 +11,8 @@ use App\Models\GameSession;
 use App\Models\MemoryGameAttempt;
 use App\Models\MiniGameContent;
 use App\Models\MiniGameSession;
+use App\Models\MysteryImageAttempt;
+use App\Models\ReflexPress;
 use App\Models\SecretCodeAttempt;
 use App\Models\TeamCardEffect;
 use Illuminate\Support\Collection;
@@ -20,6 +22,17 @@ use Illuminate\Validation\ValidationException;
 final class MiniGameEngine
 {
     private const CORRECT_POINTS = 100;
+
+    /** Team scores are unsigned: Royal Reflex stores its signed total shifted by this offset. */
+    public const REFLEX_SCORE_OFFSET = 100000;
+
+    public const REFLEX_DEFAULT_CONFIG = ['rounds' => 5, 'first_points' => 100, 'second_points' => 50, 'false_start_penalty' => 100];
+
+    public const REFLEX_COUNTDOWN_SECONDS = 3;
+
+    public const REFLEX_WINDOW_SECONDS = 5;
+
+    public const MYSTERY_IMAGES_REVEAL_SECONDS = 5;
 
     public function __construct(
         private readonly AdjustTeamPoints $points,
@@ -59,6 +72,8 @@ final class MiniGameEngine
             'royal_number' => 3,
             'royal_coin_flip' => 5,
             'color_war', 'royal_secret_code' => 1,
+            'mystery_images' => 3,
+            'royal_reflex' => self::REFLEX_DEFAULT_CONFIG['rounds'],
             default => $round->number === 1 ? 10 : min(3, $availableCount),
         };
         if ($availableCount < $questionCount || $questionCount === 0) {
@@ -101,6 +116,18 @@ final class MiniGameEngine
             $session->update(['runtime_state' => [
                 'eligible_team_ids' => $session->scores()->orderBy('team_id')->pluck('team_id')->all(),
             ]]);
+        }
+        if ($auction->miniGameType->slug === 'royal_reflex') {
+            $teamIds = $session->scores()->orderBy('team_id')->pluck('team_id');
+            $session->update(['runtime_state' => [
+                'config' => self::REFLEX_DEFAULT_CONFIG,
+                'eligible_team_ids' => $teamIds->all(),
+                'team_points' => $teamIds->mapWithKeys(fn (int $id) => [(string) $id => 0])->all(),
+                'tie_break' => false,
+                'current' => null,
+                'history' => [],
+            ]]);
+            $session->scores()->update(['score' => self::REFLEX_SCORE_OFFSET]);
         }
 
         $game->update(['phase_deadline_at' => null]);
@@ -161,6 +188,12 @@ final class MiniGameEngine
         }
         if ($typeSlug === 'royal_secret_code') {
             return $this->resolveRoyalSecretCode($game, $session, $usage);
+        }
+        if ($typeSlug === 'mystery_images') {
+            return $this->resolveMysteryImages($game, $session, $usage);
+        }
+        if ($typeSlug === 'royal_reflex') {
+            return $this->resolveRoyalReflex($game, $session, $usage);
         }
 
         foreach ($session->scores()->with('team')->lockForUpdate()->get() as $score) {
@@ -469,6 +502,9 @@ final class MiniGameEngine
         if ($session->type()->value('slug') === 'click_royal') {
             $base->where('metadata->round', $session->current_position + 1);
         }
+        if ($session->type()->value('slug') === 'mystery_images') {
+            $base->where('metadata->round', min(3, $session->current_position + 1));
+        }
         $available = $base->withMax('usages', 'id')->get();
         if ($available->isEmpty()) {
             throw ValidationException::withMessages(['mini_game' => 'Aucun contenu inédit ne reste pour cette partie.']);
@@ -491,6 +527,21 @@ final class MiniGameEngine
             $state['current'] = ['red_clicks' => 0, 'blue_clicks' => 0, 'team_clicks' => [], 'participant_clicks' => []];
             $session->update(['runtime_state' => $state]);
         }
+        if ($session->type()->value('slug') === 'royal_reflex') {
+            $minimum = max(1000, (int) data_get($content->metadata, 'min_delay_ms', 2000));
+            $maximum = max($minimum, (int) data_get($content->metadata, 'max_delay_ms', 6000));
+            $delay = random_int($minimum, $maximum);
+            $state = $session->runtime_state ?? [];
+            // Stored with milliseconds: database timestamps such as presented_at are truncated to the second.
+            $countdownEndsAt = now()->addSeconds(self::REFLEX_COUNTDOWN_SECONDS);
+            $state['current'] = [
+                'position' => $position,
+                'delay_ms' => $delay,
+                'countdown_ends_at' => $countdownEndsAt->format('Y-m-d\TH:i:s.vP'),
+                'signal_at' => $countdownEndsAt->copy()->addMilliseconds($delay)->format('Y-m-d\TH:i:s.vP'),
+            ];
+            $session->update(['runtime_state' => $state]);
+        }
 
         $deadline = match ($session->type()->value('slug')) {
             'royal_pyramid' => $session->started_at->copy()->addSeconds(180),
@@ -502,6 +553,10 @@ final class MiniGameEngine
             'royal_coin_flip' => now()->addSeconds(15),
             'color_war' => now()->addSeconds(3 + (int) data_get($session->runtime_state, 'duration_seconds', 30)),
             'royal_secret_code' => now()->addSeconds(183),
+            'mystery_images' => now()->addSeconds((int) data_get($content->metadata, 'seconds', 45) + self::MYSTERY_IMAGES_REVEAL_SECONDS),
+            // The deadline uses the longest possible delay so that it never reveals when the signal will fire.
+            'royal_reflex' => now()->addSeconds(self::REFLEX_COUNTDOWN_SECONDS + self::REFLEX_WINDOW_SECONDS)
+                ->addMilliseconds(max(1000, (int) data_get($content->metadata, 'max_delay_ms', 6000))),
             'word_scramble' => now()->addSeconds(45),
             'count_words' => now()->addSeconds((int) data_get($content->metadata, 'seconds', 45)),
             'mystery_timer' => now()->addMilliseconds((int) data_get($content->metadata, 'target_ms', 30000) + 33000),
@@ -997,6 +1052,143 @@ final class MiniGameEngine
         ]);
 
         return ['complete' => true, 'position' => $usage->position];
+    }
+
+    /** @return array{complete: bool, position: int} */
+    private function resolveMysteryImages(GameSession $game, MiniGameSession $session, GameContentUsage $usage): array
+    {
+        $award = $session->gameRound->number === 1 ? ($usage->position === 1 ? 334 : 333) : self::CORRECT_POINTS;
+        foreach ($session->scores()->with('team')->get() as $score) {
+            $attempts = MysteryImageAttempt::query()
+                ->where('mini_game_session_id', $session->id)
+                ->where('mini_game_content_id', $usage->mini_game_content_id)
+                ->where('team_id', $score->team_id)
+                ->get();
+            $found = $attempts->firstWhere('is_correct', true);
+            $score->increment('error_count', $attempts->where('is_correct', false)->count());
+            if (! $found) {
+                continue;
+            }
+            $score->increment('correct_answers');
+            $score->increment('score', $award);
+            $score->increment('response_time_ms', (int) $found->elapsed_ms);
+            $this->points->handle(
+                $score->team,
+                $award,
+                'mystery_images_found',
+                "mystery-images:{$session->id}:{$usage->id}:{$score->team_id}",
+                'game_content_usage',
+                $usage->id,
+            );
+        }
+
+        $usage->update(['resolved_at' => now()]);
+        $complete = $usage->position >= $session->question_count;
+        if ($complete) {
+            $session->update(['status' => MiniGameStatus::Completed, 'completed_at' => now()]);
+        } else {
+            $this->presentNext($game, $session->fresh());
+        }
+        $this->events->record($game, 'mini_game.mystery_images_round_resolved', [
+            'mini_game_session_id' => $session->id,
+            'position' => $usage->position,
+            'complete' => $complete,
+        ]);
+
+        return ['complete' => $complete, 'position' => $usage->position];
+    }
+
+    /** @return array{complete: bool, position: int} */
+    private function resolveRoyalReflex(GameSession $game, MiniGameSession $session, GameContentUsage $usage): array
+    {
+        $state = $session->runtime_state ?? [];
+        $config = array_merge(self::REFLEX_DEFAULT_CONFIG, $state['config'] ?? []);
+        $teamPoints = collect($state['team_points'] ?? [])->mapWithKeys(fn (mixed $points, string|int $id) => [(string) $id => (int) $points]);
+        $presses = ReflexPress::query()
+            ->where('mini_game_session_id', $session->id)
+            ->where('mini_game_content_id', $usage->mini_game_content_id)
+            ->with('participant:id,nickname')
+            ->get();
+        $valid = $presses->where('false_start', false)->sortBy([['reaction_ms', 'asc'], ['id', 'asc']])->values();
+        $rankPoints = [1 => (int) $config['first_points'], 2 => (int) $config['second_points']];
+
+        foreach ($valid as $index => $press) {
+            $rank = $index + 1;
+            $press->update(['rank' => $rank, 'points' => $rankPoints[$rank] ?? 0]);
+        }
+        foreach ($presses->where('false_start', true) as $press) {
+            $press->update(['points' => -abs((int) $config['false_start_penalty'])]);
+        }
+        foreach ($presses as $press) {
+            $teamPoints->put((string) $press->team_id, (int) $teamPoints->get((string) $press->team_id, 0) + (int) $press->points);
+        }
+
+        foreach ($session->scores()->get() as $score) {
+            $teamPresses = $presses->where('team_id', $score->team_id);
+            $best = $teamPresses->where('false_start', false)->min('reaction_ms');
+            $score->update([
+                'score' => max(0, self::REFLEX_SCORE_OFFSET + (int) $teamPoints->get((string) $score->team_id, 0)),
+                'correct_answers' => (int) $score->correct_answers + $teamPresses->where('rank', 1)->count(),
+                'error_count' => (int) $score->error_count + $teamPresses->where('false_start', true)->count(),
+                'response_time_ms' => (int) $score->response_time_ms + (int) ($best ?? 0),
+            ]);
+        }
+
+        $fastest = $valid->first();
+        $state['team_points'] = $teamPoints->all();
+        $state['history'][] = [
+            'position' => $usage->position,
+            'fastest_participant_id' => $fastest?->participant_id,
+            'fastest_nickname' => $fastest?->participant?->nickname,
+            'fastest_team_id' => $fastest?->team_id,
+            'reaction_ms' => $fastest?->reaction_ms,
+            'false_starts' => $presses->where('false_start', true)->count(),
+        ];
+        $state['current'] = null;
+        $usage->update(['resolved_at' => now()]);
+
+        $complete = false;
+        $winnerTeamId = null;
+        if ($usage->position >= $session->question_count) {
+            $eligible = collect($state['eligible_team_ids'] ?? $session->scores()->pluck('team_id')->all())->map(fn (mixed $id) => (int) $id);
+            $best = $eligible->map(fn (int $id) => (int) $teamPoints->get((string) $id, 0))->max();
+            $leaders = $eligible->filter(fn (int $id) => (int) $teamPoints->get((string) $id, 0) === $best)->values();
+            if ($leaders->count() === 1) {
+                $complete = true;
+                $winnerTeamId = $leaders->first();
+            } else {
+                // Sudden death: one extra round reserved to the tied teams until a single leader remains.
+                $state['eligible_team_ids'] = $leaders->all();
+                $state['tie_break'] = true;
+                $session->increment('question_count');
+            }
+        }
+        $session->update(['runtime_state' => $state]);
+
+        if ($complete) {
+            $winnerScore = $session->scores()->with('team')->where('team_id', $winnerTeamId)->firstOrFail();
+            $session->update(['status' => MiniGameStatus::Completed, 'completed_at' => now()]);
+            $this->points->handle(
+                $winnerScore->team,
+                $session->gameRound->number === 1 ? 1000 : 300,
+                'royal_reflex_victory',
+                "royal-reflex-victory:{$session->id}",
+                'mini_game_session',
+                $session->id,
+            );
+        } else {
+            $this->presentNext($game, $session->fresh());
+        }
+
+        $this->events->record($game, 'mini_game.royal_reflex_round_resolved', [
+            'mini_game_session_id' => $session->id,
+            'position' => $usage->position,
+            'fastest_participant_id' => $fastest?->participant_id,
+            'false_starts' => $presses->where('false_start', true)->pluck('participant_id')->all(),
+            'complete' => $complete,
+        ]);
+
+        return ['complete' => $complete, 'position' => $usage->position];
     }
 
     /** @return array{found: int, placed: int, errors: int, elapsed: int} */

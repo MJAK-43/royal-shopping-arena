@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Games\MemoryGameDeck;
+use App\Domain\Games\MiniGameEngine;
 use App\Domain\Games\ParticipantSession;
 use App\Enums\GamePhaseType;
 use App\Enums\GameStatus;
@@ -15,7 +16,9 @@ use App\Models\GameSession;
 use App\Models\LiquidationMatch;
 use App\Models\MemoryGameAttempt;
 use App\Models\MiniGameSession;
+use App\Models\MysteryImageAttempt;
 use App\Models\Participant;
+use App\Models\ReflexPress;
 use App\Models\SecretCodeAttempt;
 use App\Models\ShopVisit;
 use App\Models\StoreDistributionBatch;
@@ -252,6 +255,8 @@ class GamePlayController extends Controller
                     ];
                 })->sortByDesc('correct_count')->values()
                 : collect();
+            $mysteryImages = $miniGame->type->slug === 'mystery_images' ? $this->mysteryImagesState($miniGame, $usage, $participant) : null;
+            $royalReflex = $miniGame->type->slug === 'royal_reflex' ? $this->royalReflexState($miniGame, $usage, $participant) : null;
             $countWordsReveal = collect();
             $countWordsCorrect = null;
             if ($miniGame->type->slug === 'count_words' && $answerCount >= $participantCount && $usage) {
@@ -395,6 +400,8 @@ class GamePlayController extends Controller
                         ] : null,
                         'progress' => $secretCodeProgress,
                     ] : null,
+                    'mystery_images' => $mysteryImages,
+                    'royal_reflex' => $royalReflex,
                     'count_words' => $miniGame->type->slug === 'count_words' ? [
                         'correct_count' => $countWordsCorrect,
                         'results' => $countWordsReveal,
@@ -424,7 +431,7 @@ class GamePlayController extends Controller
             $completedUsage = $miniGame->usages()->with('content')->latest('position')->first();
             $phaseData = [
                 'ranking' => $miniGame->scores()->with('team:id,name,color')
-                    ->when($miniGame->type->slug === 'visual_memory', fn ($query) => $query
+                    ->when(in_array($miniGame->type->slug, ['visual_memory', 'mystery_images'], true), fn ($query) => $query
                         ->orderByDesc('correct_answers')->orderBy('error_count')->orderBy('response_time_ms'))
                     ->when($miniGame->type->slug === 'word_scramble', fn ($query) => $query
                         ->orderByDesc('correct_answers')->orderByDesc('score')->orderBy('error_count')->orderBy('response_time_ms'))
@@ -436,7 +443,7 @@ class GamePlayController extends Controller
                         ->orderByDesc('correct_answers')->orderBy('error_count')->orderBy('response_time_ms')->orderBy('moves_count'))
                     ->when($miniGame->type->slug === 'click_royal', fn ($query) => $query
                         ->orderByDesc('score')->orderByDesc('tie_break_score'))
-                    ->when(! in_array($miniGame->type->slug, ['visual_memory', 'word_scramble', 'count_words', 'mystery_timer', 'royal_puzzle', 'click_royal'], true), fn ($query) => $query
+                    ->when(! in_array($miniGame->type->slug, ['visual_memory', 'mystery_images', 'word_scramble', 'count_words', 'mystery_timer', 'royal_puzzle', 'click_royal'], true), fn ($query) => $query
                         ->orderByDesc('score')->orderBy('response_time_ms'))
                     ->orderBy('id')->get(),
                 'mini_game_name' => $miniGame->type->name,
@@ -849,5 +856,112 @@ class GamePlayController extends Controller
         }
 
         return $placements;
+    }
+
+    /** @return array<string, mixed> */
+    private function mysteryImagesState(MiniGameSession $miniGame, mixed $usage, ?Participant $participant): array
+    {
+        $scores = $miniGame->scores()->with('team:id,name,color')->orderBy('team_id')->get();
+        $attempts = $usage
+            ? MysteryImageAttempt::query()->where('mini_game_session_id', $miniGame->id)
+                ->where('mini_game_content_id', $usage->mini_game_content_id)->with('participant:id,nickname')->orderBy('id')->get()
+            : collect();
+        $seconds = (int) data_get($usage?->content?->metadata, 'seconds', 45);
+        $closesAt = $usage?->presented_at?->copy()->addSeconds($seconds);
+        $foundTeamIds = $attempts->where('is_correct', true)->pluck('team_id')->unique();
+        $revealed = $usage && (now()->gte($closesAt) || ($scores->isNotEmpty() && $foundTeamIds->count() >= $scores->count()));
+
+        return [
+            'seconds' => $seconds,
+            'closes_at' => $closesAt?->toIso8601String(),
+            'revealed' => $revealed,
+            // The word only leaves the server once the round is over for every team.
+            'word' => $revealed ? explode('|', (string) data_get($usage?->content?->correct_answer, 'value', ''))[0] : null,
+            'team_found' => (bool) ($participant && $foundTeamIds->contains($participant->team_id)),
+            'team_attempts' => $participant
+                ? $attempts->where('team_id', $participant->team_id)->map(fn (MysteryImageAttempt $attempt) => [
+                    'id' => $attempt->id,
+                    'guess' => $attempt->guess,
+                    'is_correct' => $attempt->is_correct,
+                    'nickname' => $attempt->participant?->nickname,
+                ])->values()
+                : collect(),
+            'progress' => $scores->map(function ($score) use ($attempts) {
+                $teamAttempts = $attempts->where('team_id', $score->team_id);
+                $found = $teamAttempts->firstWhere('is_correct', true);
+
+                return [
+                    'team' => $score->team,
+                    'found' => (bool) $found,
+                    'errors' => $teamAttempts->where('is_correct', false)->count(),
+                    'elapsed_ms' => $found?->elapsed_ms,
+                    'words_found' => (int) $score->correct_answers,
+                    'total_errors' => (int) $score->error_count,
+                    'total_time_ms' => (int) $score->response_time_ms,
+                ];
+            })->values(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function royalReflexState(MiniGameSession $miniGame, mixed $usage, ?Participant $participant): array
+    {
+        $state = $miniGame->runtime_state ?? [];
+        $config = array_merge(MiniGameEngine::REFLEX_DEFAULT_CONFIG, $state['config'] ?? []);
+        $eligibleTeamIds = collect($state['eligible_team_ids'] ?? [])->map(fn (mixed $id) => (int) $id);
+        $signalAt = $usage ? data_get($state, 'current.signal_at') : null;
+        $presses = $usage
+            ? ReflexPress::query()->where('mini_game_session_id', $miniGame->id)
+                ->where('mini_game_content_id', $usage->mini_game_content_id)->with('participant:id,nickname,avatar,team_id')->get()
+            : collect();
+        $valid = $presses->where('false_start', false)->sortBy([['reaction_ms', 'asc'], ['id', 'asc']])->values();
+        $results = $valid->map(fn (ReflexPress $press, int $index) => [
+            'participant' => $press->participant,
+            'team_id' => $press->team_id,
+            'false_start' => false,
+            'reaction_ms' => $press->reaction_ms,
+            'rank' => $index + 1,
+            'points' => match ($index) {
+                0 => (int) $config['first_points'],
+                1 => (int) $config['second_points'],
+                default => 0,
+            },
+        ])->concat($presses->where('false_start', true)->map(fn (ReflexPress $press) => [
+            'participant' => $press->participant,
+            'team_id' => $press->team_id,
+            'false_start' => true,
+            'reaction_ms' => null,
+            'rank' => null,
+            'points' => -abs((int) $config['false_start_penalty']),
+        ]))->values();
+        $own = $participant ? $results->first(fn (array $entry) => $entry['participant']?->id === $participant->id) : null;
+        $teamPoints = collect($state['team_points'] ?? []);
+        $falseStarts = ReflexPress::query()->where('mini_game_session_id', $miniGame->id)->where('false_start', true)
+            ->with('participant:id,nickname,team_id')->orderBy('id')->get();
+
+        return [
+            // Lets each device estimate its clock offset so that every button turns gold at the same instant.
+            'server_now' => now()->format('Y-m-d\TH:i:s.vP'),
+            'countdown_ends_at' => $usage ? data_get($state, 'current.countdown_ends_at') : null,
+            'signal_at' => $signalAt,
+            'window_seconds' => MiniGameEngine::REFLEX_WINDOW_SECONDS,
+            'config' => $config,
+            'tie_break' => (bool) ($state['tie_break'] ?? false),
+            'eligible' => ! $participant || $eligibleTeamIds->contains($participant->team_id),
+            'eligible_team_ids' => $eligibleTeamIds->values(),
+            'own' => $own,
+            'results' => ($signalAt && now()->gte($signalAt)) || $own ? $results : collect(),
+            'teams' => $miniGame->scores()->with('team:id,name,color')->orderBy('team_id')->get()->map(fn ($score) => [
+                'team' => $score->team,
+                'points' => (int) $teamPoints->get((string) $score->team_id, 0),
+                'false_starts' => $falseStarts->where('team_id', $score->team_id)->count(),
+            ])->sortByDesc('points')->values(),
+            'false_start_log' => $falseStarts->map(fn (ReflexPress $press) => [
+                'round' => $press->round,
+                'nickname' => $press->participant?->nickname,
+                'team_id' => $press->team_id,
+            ])->values(),
+            'history' => $state['history'] ?? [],
+        ];
     }
 }
