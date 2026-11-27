@@ -171,15 +171,18 @@ final class BotPlayer
         if (! $this->due($bot, $key, $this->phaseStartedAt($game), $this->phaseStartedAt($game)->copy()->addSeconds(8))) {
             return;
         }
-        // The computer keeps the stores for itself, except those owed by the "Droit du Roi".
+        // One store per team: first those owed by the "Droit du Roi", then one for itself, then one for each of
+        // the poorest teams (they are the least threatening).
+        $active = Team::query()->where('game_session_id', $game->id)->where('status', TeamStatus::Active->value)->withCount('stores')->get();
         $owed = TeamCardEffect::query()->where('game_session_id', $game->id)->where('effect_key', 'kings_right')
             ->whereNull('consumed_at')->where('expires_after_round', '>=', $game->current_round)
-            ->whereIn('team_id', Team::query()->where('game_session_id', $game->id)->where('status', TeamStatus::Active->value)->select('id'))
-            ->pluck('team_id')->unique()->values();
+            ->whereIn('team_id', $active->pluck('id'))->pluck('team_id');
+        $others = $active->where('id', '!=', $bot->team_id)->sortBy(fn (Team $team) => $team->stores_count * 100000 + $team->points)->pluck('id');
+        $recipients = $owed->reject(fn ($id) => $id === $bot->team_id)->push($bot->team_id)->merge($others)->unique()->values();
         $storeIds = $batch->allocations()->orderBy('store_id')->pluck('store_id')->values();
         $allocations = $storeIds->map(fn (int $storeId, int $index) => [
             'store_id' => $storeId,
-            'team_id' => $owed->get($index) ?? $bot->team_id,
+            'team_id' => $recipients->get($index % $recipients->count()),
         ]);
         $immune = $allocations->firstWhere('team_id', $bot->team_id)['store_id'] ?? $storeIds->first();
         $this->send($bot, $game, 'games.distribution', ['allocations' => $allocations->all(), 'immune_store_id' => $immune], $key);

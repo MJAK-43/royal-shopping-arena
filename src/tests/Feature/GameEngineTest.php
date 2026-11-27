@@ -196,7 +196,12 @@ class GameEngineTest extends TestCase
                 app(StoreDistributionEngine::class)->submit(
                     $game,
                     $captain,
-                    $batch->allocations->map(fn ($allocation) => ['store_id' => $allocation->store_id, 'team_id' => $batch->winner_team_id])->all(),
+                    $batch->allocations->values()->map(fn ($allocation, $position) => [
+                        'store_id' => $allocation->store_id,
+                        // One store per team: the winner keeps the first one and gives the others away.
+                        'team_id' => collect([$batch->winner_team_id])->merge($game->teams()->where('status', 'active')->whereKeyNot($batch->winner_team_id)->pluck('id'))
+                            ->get($position % $game->teams()->where('status', 'active')->count()),
+                    ])->all(),
                     $batch->allocations->first()->store_id,
                     'engine-cycle-distribution',
                 );

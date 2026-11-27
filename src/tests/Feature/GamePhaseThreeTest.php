@@ -25,8 +25,10 @@ use App\Models\User;
 use Database\Seeders\MiniGameCatalogSeeder;
 use Database\Seeders\PowerCardCatalogSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -462,9 +464,9 @@ class GamePhaseThreeTest extends TestCase
             $brands = $usage->content->metadata['categories'][0];
             $this->assertSame('Marque', $brands['label']);
             // Typed without accents, capitals, spaces or punctuation ("loreal" for "L'Oréal"), a brand still counts.
-            $brand = collect($brands['accepted_words'])->first(fn (string $word) => preg_match("/[^A-Za-z]/", $word) === 1) ?? $brands['accepted_words'][0];
+            $brand = collect($brands['accepted_words'])->first(fn (string $word) => preg_match('/[^A-Za-z]/', $word) === 1) ?? $brands['accepted_words'][0];
             $words = explode('|', $usage->content->correct_answer['value']);
-            $words[0] = preg_replace('/[^a-z]/', '', strtolower(\Illuminate\Support\Str::ascii($brand)));
+            $words[0] = preg_replace('/[^a-z]/', '', strtolower(Str::ascii($brand)));
             foreach ($participants as $index => $participant) {
                 $this->withCookie('rsa_reconnect', $participant['token'])->post(route('games.answer', $game), [
                     'answer' => $index === 1 ? implode('|', $words) : $usage->content->correct_answer['value'],
@@ -543,7 +545,7 @@ class GamePhaseThreeTest extends TestCase
     public function test_royal_duel_plays_five_games_with_discarded_ties_forfeits_and_a_deciding_game(): void
     {
         // Thirteen confrontations in a few milliseconds would hit the per-minute request limit.
-        $this->withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class);
+        $this->withoutMiddleware(ThrottleRequests::class);
         ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame();
         $this->start($game, $organizer);
         $this->artisan('games:advance-expired')->assertSuccessful();
@@ -1198,7 +1200,12 @@ class GamePhaseThreeTest extends TestCase
                 app(StoreDistributionEngine::class)->submit(
                     $game,
                     $captain,
-                    $batch->allocations->map(fn ($allocation) => ['store_id' => $allocation->store_id, 'team_id' => $batch->winner_team_id])->all(),
+                    $batch->allocations->values()->map(fn ($allocation, $position) => [
+                        'store_id' => $allocation->store_id,
+                        // One store per team: the winner keeps the first one and gives the others away.
+                        'team_id' => collect([$batch->winner_team_id])->merge($game->teams()->where('status', 'active')->whereKeyNot($batch->winner_team_id)->pluck('id'))
+                            ->get($position % $game->teams()->where('status', 'active')->count()),
+                    ])->all(),
                     $batch->allocations->first()->store_id,
                     'phase-three-distribution',
                 );

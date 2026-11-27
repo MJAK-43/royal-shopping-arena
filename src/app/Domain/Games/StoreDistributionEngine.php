@@ -75,6 +75,14 @@ final class StoreDistributionEngine
             if ($providedIds !== $expectedIds || ! in_array($immuneStoreId, $expectedIds, true)) {
                 throw ValidationException::withMessages(['allocations' => 'Chaque boutique du lot doit être attribuée une seule fois, avec une boutique immunisée.']);
             }
+            // One store per team, the winner included; a lot larger than the teams in play is spread as evenly as possible.
+            $activeTeamCount = Team::query()->where('game_session_id', $game->id)->where('status', TeamStatus::Active->value)->count();
+            $perTeam = max(1, (int) ceil(count($expectedIds) / max(1, $activeTeamCount)));
+            if ($provided->countBy()->max() > $perTeam) {
+                throw ValidationException::withMessages(['allocations' => $perTeam === 1
+                    ? 'Une seule boutique par équipe : gardez-en une au plus et donnez chacune des autres à une équipe différente.'
+                    : "{$perTeam} boutiques au plus par équipe."]);
+            }
             $obligations = TeamCardEffect::query()->where('game_session_id', $game->id)->where('effect_key', 'kings_right')
                 ->whereNull('consumed_at')->where('expires_after_round', '>=', $game->current_round)->lockForUpdate()->get();
             foreach ($obligations as $obligation) {

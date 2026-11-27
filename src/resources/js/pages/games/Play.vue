@@ -348,11 +348,29 @@ const answer = ref<string | number>(props.phase_data.mini_game?.own_answer ?? ''
 const actionError = ref('');
 const selectedTeamId = ref<number | null>(null);
 const immuneStoreId = ref<number | null>(props.phase_data.distribution?.immune_store_id ?? null);
-const distributionTeams = ref<Record<number, number>>(
-    Object.fromEntries(
-        (props.phase_data.distribution?.allocations ?? []).map((item) => [item.store_id, item.recipient_team_id ?? props.viewer.team_id ?? 0]),
-    ),
+const activeTeamIds = computed(() => props.game.teams.filter((team) => team.status === 'active').map((team) => team.id));
+/** One store per team (the winner included), unless the lot has more stores than there are teams in play. */
+const storesPerTeam = computed(() =>
+    Math.max(1, Math.ceil((props.phase_data.distribution?.allocations.length ?? 0) / Math.max(1, activeTeamIds.value.length))),
 );
+/** By default, the winner keeps the first store and each other store goes to a different team. */
+const defaultDistribution = () => {
+    const recipients = [
+        ...new Set(
+            [props.viewer.team_id, ...activeTeamIds.value].filter((id): id is number => typeof id === 'number' && activeTeamIds.value.includes(id)),
+        ),
+    ];
+    return Object.fromEntries(
+        (props.phase_data.distribution?.allocations ?? []).map((item, index) => [
+            item.store_id,
+            item.recipient_team_id ?? recipients[index % Math.max(1, recipients.length)] ?? 0,
+        ]),
+    );
+};
+const distributionTeams = ref<Record<number, number>>(defaultDistribution());
+const distributionError = ref('');
+const distributionCount = (teamId: number) => Object.values(distributionTeams.value).filter((id) => id === teamId).length;
+const distributionIsValid = computed(() => activeTeamIds.value.every((teamId) => distributionCount(teamId) <= storesPerTeam.value));
 const activeCardId = ref<number | null>(null);
 const cardTargetTeams = ref<number[]>([]);
 const cardTargetStores = ref<number[]>([]);
@@ -714,7 +732,14 @@ const submitDistribution = () => {
             immune_store_id: immuneStoreId.value,
             idempotency_key: key(),
         },
-        { preserveScroll: true, onFinish: () => (busy.value = false) },
+        {
+            preserveScroll: true,
+            onSuccess: () => (distributionError.value = ''),
+            onError: (errors) =>
+                (distributionError.value =
+                    errors.allocations ?? errors.distribution ?? Object.values(errors)[0] ?? "La répartition n'a pas pu être validée."),
+            onFinish: () => (busy.value = false),
+        },
     );
 };
 
@@ -2478,8 +2503,9 @@ onBeforeUnmount(() => {
                         <Store class="h-10 w-10 text-amber-300" />
                         <h2 class="mt-4 text-3xl font-black">Répartition des boutiques</h2>
                         <p class="mt-2 text-violet-100/60">
-                            {{ teamLabel(phase_data.distribution.winner) }} répartit librement le lot. Une seule boutique confère l’immunité à son
-                            bénéficiaire.
+                            {{ teamLabel(phase_data.distribution.winner) }} répartit le lot :
+                            {{ storesPerTeam === 1 ? 'une seule boutique par équipe' : `${storesPerTeam} boutiques au plus par équipe` }}, la sienne
+                            comprise. Une seule boutique confère l’immunité à son bénéficiaire.
                         </p>
                         <div class="mt-7 space-y-4">
                             <div
@@ -2501,6 +2527,9 @@ onBeforeUnmount(() => {
                                                 v-for="team in game.teams.filter((item) => item.status === 'active')"
                                                 :key="team.id"
                                                 :value="team.id"
+                                                :disabled="
+                                                    distributionTeams[allocation.store_id] !== team.id && distributionCount(team.id) >= storesPerTeam
+                                                "
                                             >
                                                 {{ teamLabel(team) }}
                                             </option>
@@ -2523,10 +2552,16 @@ onBeforeUnmount(() => {
                                 </div>
                             </div>
                         </div>
+                        <p
+                            v-if="distributionError"
+                            class="mt-5 rounded-xl border border-rose-300/30 bg-rose-300/10 p-3 text-sm font-bold text-rose-100"
+                        >
+                            {{ distributionError }}
+                        </p>
                         <button
                             v-if="phase_data.distribution.can_distribute"
                             class="royal-button royal-button--gold mt-6 w-full sm:w-auto"
-                            :disabled="busy || !immuneStoreId"
+                            :disabled="busy || !immuneStoreId || !distributionIsValid"
                             @click="submitDistribution"
                         >
                             Valider la répartition

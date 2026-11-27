@@ -8,6 +8,7 @@ use App\Domain\Games\LiquidationEngine;
 use App\Domain\Games\MiniGameSelector;
 use App\Enums\CardActivationStatus;
 use App\Enums\CardInstanceStatus;
+use App\Enums\DistributionStatus;
 use App\Enums\GamePhaseType;
 use App\Enums\GameStatus;
 use App\Enums\LiquidationStatus;
@@ -18,6 +19,7 @@ use App\Models\GameSession;
 use App\Models\LiquidationMatch;
 use App\Models\MiniGameType;
 use App\Models\Participant;
+use App\Models\StoreDistributionBatch;
 use App\Models\User;
 use Database\Seeders\AuctionAdvantageSeeder;
 use Database\Seeders\MiniGameCatalogSeeder;
@@ -275,5 +277,37 @@ class RestartCardsAndVarietyTest extends TestCase
             $this->assertNotSame($previous->mini_game_type_id, $current->fresh()->mini_game_type_id);
             $current->update(['status' => LiquidationStatus::Resolved]);
         }
+    }
+
+    public function test_the_winner_keeps_at_most_one_store_and_gives_one_per_team(): void
+    {
+        ['game' => $game, 'players' => $players] = $this->createGame(4);
+        $round = $game->rounds()->firstOrFail();
+        $winner = $players[0]['model'];
+        $stores = $game->stores()->orderBy('id')->limit(2)->get();
+        $batch = StoreDistributionBatch::query()->create([
+            'game_session_id' => $game->id, 'game_round_id' => $round->id, 'winner_team_id' => $winner->team_id,
+            'store_count' => 2, 'status' => DistributionStatus::Pending,
+        ]);
+        foreach ($stores as $store) {
+            $batch->allocations()->create(['store_id' => $store->id]);
+        }
+        $game->update(['current_phase' => GamePhaseType::StoreDistribution]);
+        $submit = fn (array $teamIds, string $key) => $this->withCookie('rsa_reconnect', $players[0]['token'])->from(route('games.play', $game))
+            ->post(route('games.distribution', $game), [
+                'allocations' => $stores->values()->map(fn ($store, $index) => ['store_id' => $store->id, 'team_id' => $teamIds[$index]])->all(),
+                'immune_store_id' => $stores[0]->id,
+                'idempotency_key' => $key,
+            ]);
+
+        // Both stores for the winner: refused.
+        $submit([$winner->team_id, $winner->team_id], 'keep-both')->assertSessionHasErrors('allocations');
+        // Both stores for the same opponent: refused.
+        $submit([$players[1]['model']->team_id, $players[1]['model']->team_id], 'same-opponent')->assertSessionHasErrors('allocations');
+        $this->assertSame(0, $game->stores()->whereNotNull('owner_team_id')->count());
+
+        // Giving everything away, one store per team, is allowed.
+        $submit([$players[1]['model']->team_id, $players[2]['model']->team_id], 'one-each')->assertSessionHasNoErrors();
+        $this->assertSame([$players[1]['model']->team_id, $players[2]['model']->team_id], $stores->map(fn ($store) => $store->fresh()->owner_team_id)->all());
     }
 }
