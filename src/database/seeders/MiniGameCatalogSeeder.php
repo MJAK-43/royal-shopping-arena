@@ -30,6 +30,8 @@ class MiniGameCatalogSeeder extends Seeder
             ['click_royal', 'Click Royal', 'number', 'server-click-challenge', 'inauguration', 'Après un départ commun, réalisez le plus de clics valides possible en 30 secondes. Une égalité déclenche un duel de 10 secondes.', '/images/games/pyramid-crown.webp'],
             ['royal_number', 'Le Nombre Royal', 'number', 'secret-number-draw', 'inauguration', 'Choisissez secrètement un nombre entre 0 et 100. Le ou les joueurs les plus proches du tirage gagnent 1 point pendant trois manches, puis les premiers ex æquo se départagent.', '/images/games/watch.webp'],
             ['royal_coin_flip', 'Pile ou Face Royal', 'choice', 'server-coin-duel', 'inauguration', 'Deux joueurs choisissent secrètement Pile ou Face pendant cinq lancers. Chaque bonne prédiction rapporte 1 point et une égalité finale déclenche une mort subite.', '/images/games/pyramid-crown.webp'],
+            ['color_war', 'Guerre des Couleurs', 'number', 'live-team-color-war', 'both', 'Deux camps Rouge et Bleu disposent de 30 secondes pour conquérir la jauge adverse. Chaque clic compte et une égalité à 50/50 relance immédiatement le duel.', '/images/games/mall.webp'],
+            ['royal_secret_code', 'Code Secret Royal', 'text', 'shared-image-mastermind', 'inauguration', 'Replacez cinq photographies dans l’ordre secret généré par le serveur. Les positions exactes sont verrouillées et les équipes disposent de 3 minutes.', '/images/games/camera.webp'],
             ['ranking', 'Ordre Royal', 'choice', 'order-board', 'inauguration', 'Reconstituez le bon ordre du premier au dernier.', '/images/games/watch.webp'],
             ['mystery_word', 'Mot Mystère', 'text', 'word-reveal', 'inauguration', 'Retrouvez le mot caché grâce aux indices révélés.', '/images/games/camera.webp'],
             ['sequence', 'Suite Éclair', 'text', 'sequence-board', 'both', 'Trouvez l’élément qui complète la suite visuelle ou numérique.', '/images/games/watch.webp'],
@@ -155,6 +157,8 @@ class MiniGameCatalogSeeder extends Seeder
         $this->seedClickRoyal();
         $this->seedRoyalNumber();
         $this->seedRoyalCoinFlip();
+        $this->seedColorWar();
+        $this->seedRoyalSecretCode();
 
         $this->content('ranking', 'rank-sizes', 'Quel ordre va du plus petit au plus grand ?', ['Fourmi, chat, éléphant', 'Chat, fourmi, éléphant', 'Éléphant, chat, fourmi', 'Fourmi, éléphant, chat'], 'Fourmi, chat, éléphant');
         $this->content('ranking', 'rank-time', 'Quel ordre chronologique est correct ?', ['Matin, midi, soir', 'Soir, matin, midi', 'Midi, matin, soir', 'Matin, soir, midi'], 'Matin, midi, soir');
@@ -587,6 +591,50 @@ class MiniGameCatalogSeeder extends Seeder
             $this->content('royal_coin_flip', "royal-coin-flip-{$number}", 'Choisissez secrètement Pile ou Face.', ['Pile', 'Face'], $result, [
                 'choice_seconds' => 15,
                 'variant' => $number,
+            ]);
+        }
+    }
+
+    private function seedColorWar(): void
+    {
+        foreach (range(1, 10) as $number) {
+            $this->content('color_war', "color-war-{$number}", 'Cliquez pour conquérir la jauge adverse pendant 30 secondes.', null, '0', [
+                'duration_seconds' => 30,
+                'countdown_seconds' => 3,
+                'percent_per_net_click' => 0.5,
+                'arena' => $number,
+            ]);
+        }
+    }
+
+    private function seedRoyalSecretCode(): void
+    {
+        $images = [
+            ['camera', '/images/games/camera.webp', 'Appareil photo'],
+            ['chair', '/images/games/chair.webp', 'Fauteuil'],
+            ['headphones', '/images/games/headphones.webp', 'Casque'],
+            ['perfume', '/images/games/perfume.webp', 'Parfum'],
+            ['sneaker', '/images/games/sneaker.webp', 'Basket'],
+            ['sunglasses', '/images/games/sunglasses.webp', 'Lunettes'],
+            ['watch', '/images/games/watch.webp', 'Montre'],
+            ['apple', '/images/games/pyramid-apple.webp', 'Pomme'],
+            ['car', '/images/games/pyramid-car.webp', 'Voiture'],
+            ['crown', '/images/games/pyramid-crown.webp', 'Couronne'],
+        ];
+
+        foreach (range(0, 19) as $index) {
+            $pool = array_merge(array_slice($images, $index % count($images)), array_slice($images, 0, $index % count($images)));
+            $selected = array_slice($pool, 0, 5);
+            $shift = ($index * 2 + 1) % 5;
+            $secret = array_merge(array_slice($selected, $shift), array_slice($selected, 0, $shift));
+            if ($index % 2 === 1) {
+                $secret = array_reverse($secret);
+            }
+            $this->content('royal_secret_code', 'royal-secret-code-'.($index + 1), 'Retrouvez l’ordre secret des cinq images.', null, implode('|', array_column($secret, 0)), [
+                'images' => array_map(fn (array $image) => ['id' => $image[0], 'src' => $image[1], 'label' => $image[2]], $selected),
+                'seconds' => 180,
+                'countdown_seconds' => 3,
+                'variant' => $index + 1,
             ]);
         }
     }

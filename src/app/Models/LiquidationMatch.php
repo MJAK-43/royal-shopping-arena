@@ -16,6 +16,7 @@ class LiquidationMatch extends Model
         return [
             'status' => LiquidationStatus::class,
             'tie_break' => 'array',
+            'runtime_state' => 'array',
             'started_at' => 'datetime',
             'resolved_at' => 'datetime',
             'assets_transferred_at' => 'datetime',

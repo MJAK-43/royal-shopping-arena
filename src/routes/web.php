@@ -16,6 +16,7 @@ use App\Http\Controllers\RoyalChanceGameController;
 use App\Http\Controllers\RoyalDuelController;
 use App\Http\Controllers\RpsGameController;
 use App\Http\Controllers\SkillChallengeController;
+use App\Http\Controllers\TeamArenaController;
 use App\Http\Controllers\TimedObservationController;
 use App\Http\Controllers\WordGameController;
 use Illuminate\Support\Facades\Route;
@@ -52,6 +53,9 @@ Route::post('games/{game}/rps/continue', [RpsGameController::class, 'continueIna
 Route::post('games/{game}/royal-duel/continue', [RoyalDuelController::class, 'continue'])->middleware('throttle:30,1')->name('games.royal-duel.continue');
 Route::post('games/{game}/royal-number/continue', [RoyalChanceGameController::class, 'continueNumber'])->middleware('throttle:30,1')->name('games.royal-number.continue');
 Route::post('games/{game}/royal-coin-flip/continue', [RoyalChanceGameController::class, 'continueCoin'])->middleware('throttle:30,1')->name('games.royal-coin-flip.continue');
+Route::post('games/{game}/color-war/click', [TeamArenaController::class, 'click'])->middleware('throttle:600,1')->name('games.color-war.click');
+Route::post('games/{game}/color-war/assign', [TeamArenaController::class, 'assign'])->middleware('throttle:30,1')->name('games.color-war.assign');
+Route::post('games/{game}/royal-secret-code/attempt', [TeamArenaController::class, 'secretAttempt'])->middleware('throttle:120,1')->name('games.royal-secret-code.attempt');
 Route::post('games/{game}/liquidation/rps/continue', [RpsGameController::class, 'continueLiquidation'])->middleware('throttle:30,1')->name('games.liquidation.rps.continue');
 Route::post('games/{game}/count-words/continue', [TimedObservationController::class, 'continueCountWords'])->middleware('throttle:30,1')->name('games.count-words.continue');
 Route::post('games/{game}/mystery-timer/stop', [TimedObservationController::class, 'stopTimer'])->middleware('throttle:30,1')->name('games.mystery-timer.stop');

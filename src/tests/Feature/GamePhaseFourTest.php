@@ -22,6 +22,7 @@ use App\Models\User;
 use Database\Seeders\MiniGameCatalogSeeder;
 use Database\Seeders\PowerCardCatalogSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -201,6 +202,10 @@ class GamePhaseFourTest extends TestCase
             'team_id' => $players[2]['model']->team_id,
             'idempotency_key' => 'choose-opponent',
         ])->assertRedirect();
+        LiquidationMatch::query()->firstOrFail()->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'general_knowledge')->value('id'),
+            'duel_mode' => 'standard',
+        ]);
         $game->update(['current_phase' => GamePhaseType::Liquidation, 'phase_deadline_at' => now()->addMinute()]);
         app(LiquidationEngine::class)->start($game->fresh('settings'));
         $selectedDuel = LiquidationMatch::query()->with('type')->firstOrFail();
@@ -287,6 +292,58 @@ class GamePhaseFourTest extends TestCase
         $this->assertSame(3, $match->first_score);
         $this->assertSame(0, $match->second_score);
         $this->assertSame($players[1]['model']->team_id, $match->winner_team_id);
+        $this->assertSame(GamePhaseType::Resolution, $game->fresh()->current_phase);
+    }
+
+    public function test_liquidation_can_use_color_war_with_all_members_of_both_teams(): void
+    {
+        ['game' => $game, 'players' => $players] = $this->createStartedGame();
+        $session = $this->createRanking($game, [500, 300, 100]);
+        $session->update(['winner_team_id' => $players[0]['model']->team_id]);
+        $game->update(['current_phase' => GamePhaseType::FirstLiquidationSelection]);
+        app(LiquidationSelectionEngine::class)->start($game);
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->post(route('games.liquidation.first', $game), [
+            'team_id' => $players[1]['model']->team_id,
+            'idempotency_key' => 'color-choose-first',
+        ])->assertRedirect();
+        $game->update(['current_phase' => GamePhaseType::OpponentSelection]);
+        $this->withCookie('rsa_reconnect', $players[1]['token'])->post(route('games.liquidation.opponent', $game), [
+            'team_id' => $players[2]['model']->team_id,
+            'idempotency_key' => 'color-choose-opponent',
+        ])->assertRedirect();
+        $match = LiquidationMatch::query()->firstOrFail();
+        $match->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'color_war')->value('id'),
+            'duel_mode' => 'color_war',
+            'question_count' => 1,
+        ]);
+        $game->update(['current_phase' => GamePhaseType::Liquidation]);
+        $question = app(LiquidationEngine::class)->start($game->fresh('settings'));
+
+        try {
+            Carbon::setTestNow($question->opened_at->copy()->addSeconds(3));
+            $this->withCookie('rsa_reconnect', $players[1]['token'])->post(route('games.color-war.click', $game), [
+                'count' => 8,
+                'idempotency_key' => 'liquidation-red-clicks',
+            ])->assertRedirect()->assertSessionHasNoErrors();
+            $this->withCookie('rsa_reconnect', $players[2]['token'])->post(route('games.color-war.click', $game), [
+                'count' => 5,
+                'idempotency_key' => 'liquidation-blue-clicks',
+            ])->assertRedirect()->assertSessionHasNoErrors();
+            Carbon::setTestNow($question->opened_at->copy()->addSeconds(34));
+            $game->refresh();
+            $this->actingAs($game->organizer)->post(route('games.advance', $game), [
+                'expected_version' => $game->state_version,
+                'idempotency_key' => 'liquidation-color-resolve',
+            ])->assertRedirect()->assertSessionHasNoErrors();
+        } finally {
+            Carbon::setTestNow();
+        }
+
+        $match->refresh();
+        $this->assertSame($players[1]['model']->team_id, $match->winner_team_id);
+        $this->assertSame(8, $match->first_score);
+        $this->assertSame(5, $match->second_score);
         $this->assertSame(GamePhaseType::Resolution, $game->fresh()->current_phase);
     }
 

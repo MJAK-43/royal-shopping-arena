@@ -66,6 +66,14 @@ final class LiquidationEngine
             $match->update(['duel_mode' => 'rps', 'question_count' => max(5, (int) $match->question_count)]);
             $match->refresh();
         }
+        if ($match->type()->value('slug') === 'color_war') {
+            $state = $match->runtime_state ?? [];
+            $state['assignments'] = ['red' => [$match->first_team_id], 'blue' => [$match->second_team_id]];
+            $state['history'] = $state['history'] ?? [];
+            $state['current'] = ['red_clicks' => 0, 'blue_clicks' => 0, 'team_clicks' => [], 'participant_clicks' => []];
+            $match->update(['duel_mode' => 'color_war', 'question_count' => 1, 'runtime_state' => $state]);
+            $match->refresh();
+        }
 
         return $this->presentNext($game, $match);
     }
@@ -138,6 +146,9 @@ final class LiquidationEngine
             return ['complete' => true, 'position' => $match->current_position];
         }
         $question = $match->questions()->whereNull('resolved_at')->with('content')->latest('position')->lockForUpdate()->firstOrFail();
+        if ($match->duel_mode === 'color_war') {
+            return $this->resolveColorWar($game, $match, $question);
+        }
         if ($match->duel_mode === 'rps') {
             $first = $this->teamAnswer($question->answers()->where('team_id', $match->first_team_id)->with('participant')->get());
             $second = $this->teamAnswer($question->answers()->where('team_id', $match->second_team_id)->with('participant')->get());
@@ -266,7 +277,11 @@ final class LiquidationEngine
             (int) ($candidate->liquidation_questions_max_id ?? 0),
         ) === $leastRecent)->values();
         $content = $rotationPool->get(random_int(0, $rotationPool->count() - 1));
-        $deadline = now()->addSeconds($match->duel_mode === 'rps' ? 10 : $game->settings->question_duration_seconds);
+        $deadline = now()->addSeconds(match ($match->duel_mode) {
+            'rps' => 10,
+            'color_war' => 33,
+            default => $game->settings->question_duration_seconds,
+        });
         $question = $match->questions()->create([
             'game_session_id' => $game->id,
             'mini_game_content_id' => $content->id,
@@ -278,8 +293,60 @@ final class LiquidationEngine
         ]);
         $game->update(['phase_deadline_at' => $deadline]);
         $game->phases()->whereNull('completed_at')->latest('id')->firstOrFail()->update(['deadline_at' => $deadline]);
+        if ($match->duel_mode === 'color_war') {
+            $state = $match->runtime_state ?? [];
+            $state['current'] = ['red_clicks' => 0, 'blue_clicks' => 0, 'team_clicks' => [], 'participant_clicks' => []];
+            $match->update(['runtime_state' => $state]);
+        }
 
         return $question;
+    }
+
+    /** @return array{complete: bool, position: int} */
+    private function resolveColorWar(GameSession $game, LiquidationMatch $match, LiquidationQuestion $question): array
+    {
+        $state = $match->runtime_state ?? [];
+        $red = (int) data_get($state, 'current.red_clicks', 0);
+        $blue = (int) data_get($state, 'current.blue_clicks', 0);
+        $question->update(['resolved_at' => now()]);
+        $match->update([
+            'current_position' => $question->position,
+            'first_score' => $red,
+            'second_score' => $blue,
+        ]);
+        $state['history'][] = [
+            'position' => $question->position,
+            'red_clicks' => $red,
+            'blue_clicks' => $blue,
+            'winner' => $red === $blue ? null : ($red > $blue ? 'red' : 'blue'),
+        ];
+        $match->update(['runtime_state' => $state]);
+
+        if ($red === $blue) {
+            $match->increment('question_count');
+            $this->presentNext($game, $match->fresh());
+            $this->events->record($game, 'liquidation.color_war_tied', ['match_id' => $match->id, 'position' => $question->position]);
+
+            return ['complete' => false, 'position' => $question->position];
+        }
+
+        $winnerId = $red > $blue ? $match->first_team_id : $match->second_team_id;
+        $loserId = $winnerId === $match->first_team_id ? $match->second_team_id : $match->first_team_id;
+        $match->update([
+            'winner_team_id' => $winnerId,
+            'loser_team_id' => $loserId,
+            'status' => LiquidationStatus::Resolved,
+            'resolved_at' => now(),
+        ]);
+        $this->events->record($game, 'liquidation.color_war_resolved', [
+            'match_id' => $match->id,
+            'position' => $question->position,
+            'red_clicks' => $red,
+            'blue_clicks' => $blue,
+            'winner_team_id' => $winnerId,
+        ]);
+
+        return ['complete' => true, 'position' => $question->position];
     }
 
     private function currentMatch(GameSession $game, bool $lock = false): LiquidationMatch

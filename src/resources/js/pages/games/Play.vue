@@ -33,6 +33,8 @@ import RpsDuelGame, { type RpsPlayer, type RpsReveal } from '@/components/RpsDue
 import RoyalDuelGame, { type RoyalDuelPlayer, type RoyalDuelReveal } from '@/components/RoyalDuelGame.vue';
 import RoyalNumberGame, { type RoyalNumberPlayer, type RoyalNumberReveal } from '@/components/RoyalNumberGame.vue';
 import RoyalCoinFlipGame, { type RoyalCoinPlayer, type RoyalCoinReveal } from '@/components/RoyalCoinFlipGame.vue';
+import ColorWarGame, { type ColorWarTeam } from '@/components/ColorWarGame.vue';
+import RoyalSecretCodeGame, { type SecretCodeState, type SecretImage, type SecretProgress } from '@/components/RoyalSecretCodeGame.vue';
 import LettersInFolieGame, { type WordScrambleMetadata, type WordScrambleState } from '@/components/LettersInFolieGame.vue';
 import CountWordsRoyalGame, { type CountWordsMetadata, type CountWordsResult } from '@/components/CountWordsRoyalGame.vue';
 import MysteryTimerGame, { type MysteryTimerMetadata, type MysteryTimerResult } from '@/components/MysteryTimerGame.vue';
@@ -68,7 +70,14 @@ type MiniGame = {
         prompt: string;
         options: string[] | null;
         metadata?:
-            | ({ image?: string; min?: number; max?: number; segments?: (number | '*2' | '/2')[] } & LogicPuzzleMetadata &
+            | ({
+                  image?: string;
+                  min?: number;
+                  max?: number;
+                  seconds?: number;
+                  images?: SecretImage[];
+                  segments?: (number | '*2' | '/2')[];
+              } & LogicPuzzleMetadata &
                   PyramidMetadata &
                   BaccalaureateMetadata &
                   WordScrambleMetadata &
@@ -121,6 +130,16 @@ type MiniGame = {
         result: 'Pile' | 'Face' | null;
         reveal: RoyalCoinReveal[];
     } | null;
+    color_war?: {
+        assignments: { red: number[]; blue: number[] };
+        teams: ColorWarTeam[];
+        red_clicks: number;
+        blue_clicks: number;
+        personal_clicks: number;
+        viewer_color: 'red' | 'blue' | null;
+        duration_seconds: number;
+    } | null;
+    royal_secret_code?: { own: SecretCodeState | null; progress: SecretProgress[] } | null;
     presented_at?: string | null;
     count_words?: { correct_count: number | null; results: CountWordsResult[] } | null;
     mystery_timer?: { target_ms: number; countdown_seconds: number; results: MysteryTimerResult[] } | null;
@@ -153,6 +172,7 @@ type PhaseData = {
     ranking?: Ranking[];
     mini_game_name?: string;
     mini_game_slug?: string;
+    secret_code_reveal?: { images: SecretImage[]; order: string[] } | null;
     distribution?: {
         id: number;
         status: string;
@@ -206,6 +226,15 @@ type PhaseData = {
         duel_mode?: string | null;
         rps_players?: RpsPlayer[];
         rps_reveal?: RpsReveal[];
+        color_war?: {
+            assignments: { red: number[]; blue: number[] };
+            teams: ColorWarTeam[];
+            red_clicks: number;
+            blue_clicks: number;
+            personal_clicks: number;
+            viewer_color: 'red' | 'blue' | null;
+            presented_at: string | null;
+        } | null;
         can_choose: boolean;
         eligible_teams: Team[];
     };
@@ -312,6 +341,8 @@ const activeCardId = ref<number | null>(null);
 const cardTargetTeams = ref<number[]>([]);
 const cardTargetStores = ref<number[]>([]);
 const surpriseTargetId = ref<number | null>(props.phase_data.surprise?.own_vote_team_id ?? null);
+const redAssignmentIds = ref<number[]>(props.phase_data.mini_game?.color_war?.assignments.red ?? []);
+const colorDurationSeconds = ref(props.phase_data.mini_game?.color_war?.duration_seconds ?? 30);
 const currentTeam = computed(() => props.game.teams.find((team) => team.id === props.viewer.team_id));
 const teamLabel = (team: { id: number; name: string; display_name?: string } | null | undefined) =>
     team ? (props.game.teams.find((candidate) => candidate.id === team.id)?.display_name ?? team.display_name ?? team.name) : '—';
@@ -329,6 +360,15 @@ let clockTimer: ReturnType<typeof setInterval>;
 let fallbackTimer: ReturnType<typeof setInterval>;
 const key = () => crypto.randomUUID();
 const refresh = () => router.reload({ only: ['game', 'viewer', 'phase_data'] });
+
+watch(
+    () => props.phase_data.mini_game?.color_war,
+    (war) => {
+        if (!war) return;
+        redAssignmentIds.value = [...war.assignments.red];
+        colorDurationSeconds.value = war.duration_seconds;
+    },
+);
 
 const submitBid = () => {
     if (!bidAmount.value) return;
@@ -395,6 +435,36 @@ const continueRoyalChance = (gameType: 'royal-number' | 'royal-coin-flip') => {
         route(`games.${gameType}.continue`, { game: props.game.code }),
         { expected_version: props.game.state_version, idempotency_key: key() },
         { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+
+const submitColorClicks = (count: number) => {
+    router.post(
+        route('games.color-war.click', { game: props.game.code }),
+        { count, idempotency_key: key() },
+        { preserveScroll: true, preserveState: true, only: ['game', 'phase_data'] },
+    );
+};
+
+const saveColorAssignments = () => {
+    busy.value = true;
+    router.post(
+        route('games.color-war.assign', { game: props.game.code }),
+        { red_team_ids: redAssignmentIds.value, duration_seconds: colorDurationSeconds.value, idempotency_key: key() },
+        { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+
+const submitSecretCode = (order: string[]) => {
+    busy.value = true;
+    router.post(
+        route('games.royal-secret-code.attempt', { game: props.game.code }),
+        { order, idempotency_key: key() },
+        {
+            preserveScroll: true,
+            onError: (errors) => (actionError.value = errors.secret_code ?? 'Cette combinaison ne peut pas être validée.'),
+            onFinish: () => (busy.value = false),
+        },
     );
 };
 
@@ -951,17 +1021,21 @@ onBeforeUnmount(() => {
                                                                   ? 'Être le plus proche du tirage secret pendant 3 manches.'
                                                                   : phase_data.mini_game.type.slug === 'royal_coin_flip'
                                                                     ? 'Prédire correctement le résultat de 5 lancers.'
-                                                                    : phase_data.mini_game.type.slug === 'word_scramble'
-                                                                      ? 'Reconstituer 3 mots aux lettres mélangées.'
-                                                                      : phase_data.mini_game.type.slug === 'count_words'
-                                                                        ? 'Compter le mot doré dans 3 textes de difficulté croissante.'
-                                                                        : phase_data.mini_game.type.slug === 'mystery_timer'
-                                                                          ? 'Arrêter le temps invisible au plus près de la cible.'
-                                                                          : phase_data.mini_game.type.slug === 'royal_puzzle'
-                                                                            ? 'Reconstituer une photographie réelle découpée en 16 pièces.'
-                                                                            : phase_data.mini_game.type.slug === 'click_royal'
-                                                                              ? 'Réaliser le plus de clics valides pendant le défi.'
-                                                                              : 'Cumuler le plus de bonnes réponses.'
+                                                                    : phase_data.mini_game.type.slug === 'color_war'
+                                                                      ? 'Conquérir plus de 50 % de la jauge en équipe.'
+                                                                      : phase_data.mini_game.type.slug === 'royal_secret_code'
+                                                                        ? 'Retrouver les cinq images dans leur position exacte.'
+                                                                        : phase_data.mini_game.type.slug === 'word_scramble'
+                                                                          ? 'Reconstituer 3 mots aux lettres mélangées.'
+                                                                          : phase_data.mini_game.type.slug === 'count_words'
+                                                                            ? 'Compter le mot doré dans 3 textes de difficulté croissante.'
+                                                                            : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                                              ? 'Arrêter le temps invisible au plus près de la cible.'
+                                                                              : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                                                ? 'Reconstituer une photographie réelle découpée en 16 pièces.'
+                                                                                : phase_data.mini_game.type.slug === 'click_royal'
+                                                                                  ? 'Réaliser le plus de clics valides pendant le défi.'
+                                                                                  : 'Cumuler le plus de bonnes réponses.'
                                             }}
                                         </p>
                                     </div>
@@ -981,17 +1055,21 @@ onBeforeUnmount(() => {
                                                             ? '30 secondes pour choisir un nombre entre 0 et 100.'
                                                             : phase_data.mini_game.type.slug === 'royal_coin_flip'
                                                               ? '15 secondes pour choisir Pile ou Face.'
-                                                              : phase_data.mini_game.type.slug === 'word_scramble'
-                                                                ? '45 secondes par mot.'
-                                                                : phase_data.mini_game.type.slug === 'count_words'
-                                                                  ? '45, 60 puis 75 secondes.'
-                                                                  : phase_data.mini_game.type.slug === 'mystery_timer'
-                                                                    ? '3 secondes de départ, puis aucun temps visible.'
-                                                                    : phase_data.mini_game.type.slug === 'royal_puzzle'
-                                                                      ? '5 secondes d’observation, 3 secondes de départ, puis 180 secondes.'
-                                                                      : phase_data.mini_game.type.slug === 'click_royal'
-                                                                        ? '3 secondes de départ, puis 30 secondes de clics.'
-                                                                        : 'Le chrono démarre au lancement de l’épreuve.'
+                                                              : phase_data.mini_game.type.slug === 'color_war'
+                                                                ? '3 secondes de départ, puis 30 secondes de clics.'
+                                                                : phase_data.mini_game.type.slug === 'royal_secret_code'
+                                                                  ? '3 secondes de départ, puis 3 minutes de déduction.'
+                                                                  : phase_data.mini_game.type.slug === 'word_scramble'
+                                                                    ? '45 secondes par mot.'
+                                                                    : phase_data.mini_game.type.slug === 'count_words'
+                                                                      ? '45, 60 puis 75 secondes.'
+                                                                      : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                                        ? '3 secondes de départ, puis aucun temps visible.'
+                                                                        : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                                          ? '5 secondes d’observation, 3 secondes de départ, puis 180 secondes.'
+                                                                          : phase_data.mini_game.type.slug === 'click_royal'
+                                                                            ? '3 secondes de départ, puis 30 secondes de clics.'
+                                                                            : 'Le chrono démarre au lancement de l’épreuve.'
                                             }}
                                         </p>
                                     </div>
@@ -1017,20 +1095,72 @@ onBeforeUnmount(() => {
                                                                   ? '1 point au plus proche ; mort subite entre les premiers ex æquo.'
                                                                   : phase_data.mini_game.type.slug === 'royal_coin_flip'
                                                                     ? '1 point par bonne prédiction ; mort subite après une égalité finale.'
-                                                                    : phase_data.mini_game.type.slug === 'word_scramble'
-                                                                      ? 'Mots, lettres bien placées, erreurs, puis temps.'
-                                                                      : phase_data.mini_game.type.slug === 'count_words'
-                                                                        ? 'Réponses exactes, score, écart cumulé, puis temps.'
-                                                                        : phase_data.mini_game.type.slug === 'mystery_timer'
-                                                                          ? 'Le plus petit écart absolu gagne.'
-                                                                          : phase_data.mini_game.type.slug === 'royal_puzzle'
-                                                                            ? 'Puzzle terminé, pièces placées, temps, puis déplacements.'
-                                                                            : phase_data.mini_game.type.slug === 'click_royal'
-                                                                              ? 'Plus de clics ; égalité départagée par un duel de 10 secondes.'
-                                                                              : "Score, puis rapidité médiane de l'équipe."
+                                                                    : phase_data.mini_game.type.slug === 'color_war'
+                                                                      ? 'Le plus de clics nets gagne ; 50/50 relance le duel.'
+                                                                      : phase_data.mini_game.type.slug === 'royal_secret_code'
+                                                                        ? 'Code complet, puis temps ; sinon positions, puis temps.'
+                                                                        : phase_data.mini_game.type.slug === 'word_scramble'
+                                                                          ? 'Mots, lettres bien placées, erreurs, puis temps.'
+                                                                          : phase_data.mini_game.type.slug === 'count_words'
+                                                                            ? 'Réponses exactes, score, écart cumulé, puis temps.'
+                                                                            : phase_data.mini_game.type.slug === 'mystery_timer'
+                                                                              ? 'Le plus petit écart absolu gagne.'
+                                                                              : phase_data.mini_game.type.slug === 'royal_puzzle'
+                                                                                ? 'Puzzle terminé, pièces placées, temps, puis déplacements.'
+                                                                                : phase_data.mini_game.type.slug === 'click_royal'
+                                                                                  ? 'Plus de clics ; égalité départagée par un duel de 10 secondes.'
+                                                                                  : "Score, puis rapidité médiane de l'équipe."
                                             }}
                                         </p>
                                     </div>
+                                </div>
+                                <div
+                                    v-if="phase_data.mini_game.type.slug === 'color_war' && phase_data.mini_game.color_war"
+                                    class="mt-6 rounded-2xl border border-white/10 bg-black/20 p-4"
+                                >
+                                    <p class="font-black text-amber-200">Répartition des camps</p>
+                                    <div class="mt-3 grid gap-2 sm:grid-cols-2">
+                                        <label
+                                            v-for="team in phase_data.mini_game.color_war.teams"
+                                            :key="team.id"
+                                            class="flex cursor-pointer items-center gap-3 rounded-xl border border-white/10 p-3"
+                                        >
+                                            <input
+                                                v-model="redAssignmentIds"
+                                                type="checkbox"
+                                                :value="team.id"
+                                                :disabled="!viewer.is_staff"
+                                                class="h-5 w-5 accent-rose-500"
+                                            />
+                                            <strong>{{ teamLabel(team) }}</strong>
+                                            <span
+                                                class="ml-auto text-sm"
+                                                :class="redAssignmentIds.includes(team.id) ? 'text-rose-300' : 'text-blue-300'"
+                                            >
+                                                {{ redAssignmentIds.includes(team.id) ? 'Rouge' : 'Bleu' }}
+                                            </span>
+                                        </label>
+                                    </div>
+                                    <label v-if="viewer.is_staff" class="mt-4 flex items-center gap-3 text-sm font-bold text-violet-100/70">
+                                        Durée du duel
+                                        <input
+                                            v-model.number="colorDurationSeconds"
+                                            type="number"
+                                            min="10"
+                                            max="120"
+                                            class="w-24 rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-white"
+                                        />
+                                        secondes
+                                    </label>
+                                    <button
+                                        v-if="viewer.is_staff"
+                                        type="button"
+                                        class="royal-button royal-button--ghost mt-3"
+                                        :disabled="busy || redAssignmentIds.length * 2 !== phase_data.mini_game.color_war.teams.length"
+                                        @click="saveColorAssignments"
+                                    >
+                                        Enregistrer les camps
+                                    </button>
                                 </div>
                                 <button
                                     v-if="!viewer.is_staff"
@@ -1267,6 +1397,41 @@ onBeforeUnmount(() => {
                             @continue="continueRoyalChance('royal-coin-flip')"
                         />
 
+                        <ColorWarGame
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug === 'color_war' &&
+                                phase_data.mini_game.color_war
+                            "
+                            class="mt-7"
+                            :teams="phase_data.mini_game.color_war.teams"
+                            :assignments="phase_data.mini_game.color_war.assignments"
+                            :red-clicks="phase_data.mini_game.color_war.red_clicks"
+                            :blue-clicks="phase_data.mini_game.color_war.blue_clicks"
+                            :personal-clicks="phase_data.mini_game.color_war.personal_clicks"
+                            :viewer-color="phase_data.mini_game.color_war.viewer_color"
+                            :presented-at="phase_data.mini_game.presented_at"
+                            :duration-seconds="phase_data.mini_game.color_war.duration_seconds"
+                            :disabled="questionExpired"
+                            @click="submitColorClicks"
+                        />
+
+                        <RoyalSecretCodeGame
+                            v-if="
+                                phase_data.mini_game.status === 'active' &&
+                                phase_data.mini_game.type.slug === 'royal_secret_code' &&
+                                phase_data.mini_game.royal_secret_code &&
+                                phase_data.mini_game.question
+                            "
+                            class="mt-7"
+                            :images="phase_data.mini_game.question.metadata?.images ?? []"
+                            :state="phase_data.mini_game.royal_secret_code.own"
+                            :progress="phase_data.mini_game.royal_secret_code.progress"
+                            :remaining-seconds="remainingSeconds"
+                            :disabled="busy || viewer.is_staff || questionExpired || phase_data.mini_game.royal_secret_code.own?.completed"
+                            @submit="submitSecretCode"
+                        />
+
                         <LettersInFolieGame
                             v-if="
                                 phase_data.mini_game.status === 'active' &&
@@ -1377,6 +1542,8 @@ onBeforeUnmount(() => {
                                     'royal_duel',
                                     'royal_number',
                                     'royal_coin_flip',
+                                    'color_war',
+                                    'royal_secret_code',
                                     'word_scramble',
                                     'count_words',
                                     'mystery_timer',
@@ -1429,6 +1596,8 @@ onBeforeUnmount(() => {
                                     'royal_duel',
                                     'royal_number',
                                     'royal_coin_flip',
+                                    'color_war',
+                                    'royal_secret_code',
                                     'word_scramble',
                                     'count_words',
                                     'mystery_timer',
@@ -1544,10 +1713,36 @@ onBeforeUnmount(() => {
                                 <b class="text-xl text-amber-200">{{ entry.score }} clics</b>
                                 <small v-if="entry.tie_break_score" class="ml-1 text-violet-100/40">duel : {{ entry.tie_break_score }} clics</small>
                             </span>
+                            <span v-else-if="phase_data.mini_game_slug === 'color_war'" class="text-right">
+                                <b class="text-xl text-amber-200">{{ entry.correct_answers }} clics</b>
+                                <small class="ml-1 text-violet-100/40">{{ entry.score >= 100000 ? 'camp gagnant' : 'camp adverse' }}</small>
+                            </span>
+                            <span v-else-if="phase_data.mini_game_slug === 'royal_secret_code'" class="text-right">
+                                <b class="text-xl text-amber-200">{{ entry.correct_answers }}/5 positions</b>
+                                <small class="ml-1 text-violet-100/40"
+                                    >{{ entry.error_count }} tentative(s) · {{ (entry.response_time_ms / 1000).toFixed(1) }} s</small
+                                >
+                            </span>
                             <span v-else class="text-right"
                                 ><b class="text-xl text-amber-200">{{ entry.score }}</b
                                 ><small class="ml-1 text-violet-100/40">pts · {{ (entry.response_time_ms / 1000).toFixed(1) }} s</small></span
                             >
+                        </div>
+                    </div>
+                    <div v-if="phase_data.secret_code_reveal" class="mt-7 rounded-3xl border border-amber-300/20 bg-amber-300/5 p-5">
+                        <p class="text-sm font-black uppercase tracking-[.18em] text-amber-200">Combinaison révélée</p>
+                        <div class="mt-4 grid grid-cols-5 gap-2">
+                            <div
+                                v-for="imageId in phase_data.secret_code_reveal.order"
+                                :key="imageId"
+                                class="overflow-hidden rounded-2xl border border-amber-300/25 bg-white/10"
+                            >
+                                <img
+                                    :src="phase_data.secret_code_reveal.images.find((image) => image.id === imageId)?.src"
+                                    :alt="phase_data.secret_code_reveal.images.find((image) => image.id === imageId)?.label"
+                                    class="aspect-square w-full object-cover"
+                                />
+                            </div>
                         </div>
                     </div>
                 </section>
@@ -1836,10 +2031,24 @@ onBeforeUnmount(() => {
                             @submit="submitLiquidationAnswer"
                             @continue="continueRps('liquidation')"
                         />
+                        <ColorWarGame
+                            v-else-if="phase_data.liquidation.duel_mode === 'color_war' && phase_data.liquidation.color_war"
+                            class="mt-7"
+                            :teams="phase_data.liquidation.color_war.teams"
+                            :assignments="phase_data.liquidation.color_war.assignments"
+                            :red-clicks="phase_data.liquidation.color_war.red_clicks"
+                            :blue-clicks="phase_data.liquidation.color_war.blue_clicks"
+                            :personal-clicks="phase_data.liquidation.color_war.personal_clicks"
+                            :viewer-color="phase_data.liquidation.color_war.viewer_color"
+                            :presented-at="phase_data.liquidation.color_war.presented_at"
+                            :duration-seconds="30"
+                            :disabled="questionExpired"
+                            @click="submitColorClicks"
+                        />
                         <h2 v-else class="mt-8 text-2xl font-black leading-tight sm:text-4xl">{{ phase_data.liquidation.question?.prompt }}</h2>
                         <div
                             v-if="
-                                phase_data.liquidation.duel_mode !== 'rps' &&
+                                !['rps', 'color_war'].includes(phase_data.liquidation.duel_mode ?? '') &&
                                 phase_data.liquidation.is_duelist &&
                                 !phase_data.liquidation.has_answered
                             "
@@ -1870,7 +2079,7 @@ onBeforeUnmount(() => {
                             </p>
                         </div>
                         <div
-                            v-else-if="phase_data.liquidation.duel_mode !== 'rps' && phase_data.liquidation.has_answered"
+                            v-else-if="!['rps', 'color_war'].includes(phase_data.liquidation.duel_mode ?? '') && phase_data.liquidation.has_answered"
                             class="mt-7 rounded-2xl border border-emerald-300/20 bg-emerald-300/10 p-5 font-bold text-emerald-200"
                         >
                             Réponse enregistrée.

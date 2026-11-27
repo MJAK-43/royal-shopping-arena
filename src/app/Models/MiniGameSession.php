@@ -61,4 +61,9 @@ class MiniGameSession extends Model
     {
         return $this->hasMany(WordGameAttempt::class);
     }
+
+    public function secretCodeAttempts(): HasMany
+    {
+        return $this->hasMany(SecretCodeAttempt::class);
+    }
 }

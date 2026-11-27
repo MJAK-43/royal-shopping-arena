@@ -16,6 +16,7 @@ use App\Models\LiquidationMatch;
 use App\Models\MemoryGameAttempt;
 use App\Models\MiniGameSession;
 use App\Models\Participant;
+use App\Models\SecretCodeAttempt;
 use App\Models\ShopVisit;
 use App\Models\StoreDistributionBatch;
 use App\Models\SurpriseEvent;
@@ -221,6 +222,36 @@ class GamePlayController extends Controller
                     'choice' => (string) data_get($entry->answer, 'value', ''),
                 ])->values()
                 : collect();
+            $colorWarState = $miniGame->type->slug === 'color_war' ? ($miniGame->runtime_state ?? []) : [];
+            $colorWarTeams = $miniGame->type->slug === 'color_war'
+                ? $game->teams()->whereIn('id', collect(data_get($colorWarState, 'assignments.red', []))
+                    ->merge(data_get($colorWarState, 'assignments.blue', [])))->get(['id', 'name', 'color'])
+                : collect();
+            $viewerColor = $participant && $miniGame->type->slug === 'color_war'
+                ? (collect(data_get($colorWarState, 'assignments.red', []))->contains($participant->team_id) ? 'red'
+                    : (collect(data_get($colorWarState, 'assignments.blue', []))->contains($participant->team_id) ? 'blue' : null))
+                : null;
+            $secretCodeAttempts = $miniGame->type->slug === 'royal_secret_code' && $usage
+                ? SecretCodeAttempt::query()->where('mini_game_session_id', $miniGame->id)
+                    ->where('mini_game_content_id', $usage->mini_game_content_id)->get()
+                : collect();
+            $secretCodeOwn = $participant && $miniGame->type->slug === 'royal_secret_code'
+                ? $secretCodeAttempts->where('team_id', $participant->team_id)
+                    ->sortByDesc(fn (SecretCodeAttempt $attempt) => [$attempt->completed ? 1 : 0, $attempt->correct_count, -$attempt->elapsed_ms])->first()
+                : null;
+            $secretCodeProgress = $miniGame->type->slug === 'royal_secret_code'
+                ? $miniGame->scores()->with('team:id,name,color')->get()->map(function ($score) use ($secretCodeAttempts) {
+                    $best = $secretCodeAttempts->where('team_id', $score->team_id)
+                        ->sortByDesc(fn (SecretCodeAttempt $attempt) => [$attempt->completed ? 1 : 0, $attempt->correct_count, -$attempt->elapsed_ms])->first();
+
+                    return [
+                        'team' => $score->team,
+                        'correct_count' => (int) ($best?->correct_count ?? 0),
+                        'completed' => (bool) $best?->completed,
+                        'elapsed_ms' => $best?->elapsed_ms,
+                    ];
+                })->sortByDesc('correct_count')->values()
+                : collect();
             $countWordsReveal = collect();
             $countWordsCorrect = null;
             if ($miniGame->type->slug === 'count_words' && $answerCount >= $participantCount && $usage) {
@@ -345,6 +376,25 @@ class GamePlayController extends Controller
                         'result' => $royalChanceRevealed ? (string) data_get($usage?->content?->correct_answer, 'value', '') : null,
                         'reveal' => $royalCoinReveal,
                     ] : null,
+                    'color_war' => $miniGame->type->slug === 'color_war' ? [
+                        'assignments' => data_get($colorWarState, 'assignments', ['red' => [], 'blue' => []]),
+                        'teams' => $colorWarTeams,
+                        'red_clicks' => (int) data_get($colorWarState, 'current.red_clicks', 0),
+                        'blue_clicks' => (int) data_get($colorWarState, 'current.blue_clicks', 0),
+                        'personal_clicks' => $participant ? (int) data_get($colorWarState, 'current.participant_clicks.'.$participant->id, 0) : 0,
+                        'viewer_color' => $viewerColor,
+                        'duration_seconds' => (int) data_get($colorWarState, 'duration_seconds', 30),
+                    ] : null,
+                    'royal_secret_code' => $miniGame->type->slug === 'royal_secret_code' ? [
+                        'own' => $secretCodeOwn ? [
+                            'submitted_order' => $secretCodeOwn->submitted_order,
+                            'correct_positions' => $secretCodeOwn->correct_positions,
+                            'correct_count' => $secretCodeOwn->correct_count,
+                            'attempts' => $secretCodeAttempts->where('team_id', $participant?->team_id)->count(),
+                            'completed' => $secretCodeOwn->completed,
+                        ] : null,
+                        'progress' => $secretCodeProgress,
+                    ] : null,
                     'count_words' => $miniGame->type->slug === 'count_words' ? [
                         'correct_count' => $countWordsCorrect,
                         'results' => $countWordsReveal,
@@ -371,6 +421,7 @@ class GamePlayController extends Controller
         }
 
         if ($miniGame && $game->current_phase === GamePhaseType::Ranking) {
+            $completedUsage = $miniGame->usages()->with('content')->latest('position')->first();
             $phaseData = [
                 'ranking' => $miniGame->scores()->with('team:id,name,color')
                     ->when($miniGame->type->slug === 'visual_memory', fn ($query) => $query
@@ -390,6 +441,10 @@ class GamePlayController extends Controller
                     ->orderBy('id')->get(),
                 'mini_game_name' => $miniGame->type->name,
                 'mini_game_slug' => $miniGame->type->slug,
+                'secret_code_reveal' => $miniGame->type->slug === 'royal_secret_code' ? [
+                    'images' => data_get($completedUsage?->content?->metadata, 'images', []),
+                    'order' => explode('|', (string) data_get($completedUsage?->content?->correct_answer, 'value', '')),
+                ] : null,
             ];
         }
 
@@ -456,6 +511,7 @@ class GamePlayController extends Controller
                     : null;
                 $liquidationAnswerCount = $question?->answers()->count() ?? 0;
                 $isRpsDuel = $match->duel_mode === 'rps';
+                $isColorWar = $match->duel_mode === 'color_war';
                 $rpsPlayers = $isRpsDuel && $match->first_team_id && $match->second_team_id
                     ? $game->participants()->whereIn('team_id', [$match->first_team_id, $match->second_team_id])
                         ->where('is_captain', true)->orderBy('id')->get(['id', 'nickname', 'avatar', 'team_id'])
@@ -467,6 +523,11 @@ class GamePlayController extends Controller
                             'choice' => (string) data_get($answer->answer, 'value', ''),
                         ])
                     : collect();
+                $liquidationColorState = $isColorWar ? ($match->runtime_state ?? []) : [];
+                $liquidationViewerColor = $participant && $isColorWar
+                    ? ($participant->team_id === $match->first_team_id ? 'red'
+                        : ($participant->team_id === $match->second_team_id ? 'blue' : null))
+                    : null;
                 $phaseData = ['liquidation' => [
                     'id' => $match->id,
                     'status' => $match->status->value,
@@ -499,6 +560,15 @@ class GamePlayController extends Controller
                         && (! $isRpsDuel || $participant->is_captain)),
                     'rps_players' => $rpsPlayers,
                     'rps_reveal' => $rpsReveal,
+                    'color_war' => $isColorWar ? [
+                        'assignments' => data_get($liquidationColorState, 'assignments', ['red' => [], 'blue' => []]),
+                        'teams' => collect([$match->firstTeam, $match->secondTeam])->filter()->values(),
+                        'red_clicks' => (int) data_get($liquidationColorState, 'current.red_clicks', 0),
+                        'blue_clicks' => (int) data_get($liquidationColorState, 'current.blue_clicks', 0),
+                        'personal_clicks' => $participant ? (int) data_get($liquidationColorState, 'current.participant_clicks.'.$participant->id, 0) : 0,
+                        'viewer_color' => $liquidationViewerColor,
+                        'presented_at' => $question?->opened_at?->toIso8601String(),
+                    ] : null,
                     'can_choose' => (bool) ($participant?->is_captain && $participant->team_id === $chooserId),
                     'eligible_teams' => $eligible,
                 ]];

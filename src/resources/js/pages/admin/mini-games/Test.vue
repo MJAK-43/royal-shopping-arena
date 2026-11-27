@@ -17,6 +17,8 @@ import RoyalPuzzleGame, { type RoyalPuzzleMetadata } from '@/components/RoyalPuz
 import ClickRoyalGame, { type ClickRoyalMetadata } from '@/components/ClickRoyalGame.vue';
 import RoyalNumberGame, { type RoyalNumberReveal } from '@/components/RoyalNumberGame.vue';
 import RoyalCoinFlipGame, { type RoyalCoinReveal } from '@/components/RoyalCoinFlipGame.vue';
+import ColorWarGame from '@/components/ColorWarGame.vue';
+import RoyalSecretCodeGame, { type SecretCodeState, type SecretImage, type SecretProgress } from '@/components/RoyalSecretCodeGame.vue';
 
 type Question = {
     id: number;
@@ -25,7 +27,14 @@ type Question = {
     correct_answer: string;
     difficulty: number;
     metadata:
-        | ({ image?: string; min?: number; max?: number; segments?: (number | '*2' | '/2')[]; memory_images?: string[] } & LogicPuzzleMetadata &
+        | ({
+              image?: string;
+              images?: SecretImage[];
+              min?: number;
+              max?: number;
+              segments?: (number | '*2' | '/2')[];
+              memory_images?: string[];
+          } & LogicPuzzleMetadata &
               PyramidMetadata &
               BaccalaureateMetadata &
               WordScrambleMetadata &
@@ -70,6 +79,20 @@ const royalNumberScores = ref<Record<number, number>>({ 1: 0, 2: 0, 3: 0, 4: 0 }
 const royalNumberReveal = ref<RoyalNumberReveal[]>([]);
 const royalCoinScores = ref<Record<number, number>>({ 1: 0, 2: 0 });
 const royalCoinReveal = ref<RoyalCoinReveal[]>([]);
+const secretCodeState = ref<SecretCodeState | null>(null);
+const demoTeams = [
+    { id: 1, name: 'Équipe Rouge', color: '#fb7185' },
+    { id: 2, name: 'Équipe Bleue', color: '#60a5fa' },
+];
+const secretProgress = computed<SecretProgress[]>(() => [
+    {
+        team: demoTeams[0],
+        correct_count: secretCodeState.value?.correct_count ?? 0,
+        completed: secretCodeState.value?.completed ?? false,
+        elapsed_ms: null,
+    },
+    { team: demoTeams[1], correct_count: 3, completed: false, elapsed_ms: null },
+]);
 const rpsPlayers = [
     { id: 1, nickname: 'Administrateur', team_id: 1 },
     { id: 2, nickname: 'Adversaire test', team_id: 2 },
@@ -82,7 +105,9 @@ const activeQuestions = computed(() =>
           ? props.questions.slice(0, 3)
           : props.mini_game.slug === 'royal_coin_flip'
             ? props.questions.slice(0, 5)
-            : props.questions,
+            : ['color_war', 'royal_secret_code'].includes(props.mini_game.slug)
+              ? props.questions.slice(0, 1)
+              : props.questions,
 );
 const currentQuestion = computed(() => activeQuestions.value[currentIndex.value] ?? null);
 const normalized = (value: string | number) => String(value).trim().toLocaleLowerCase('fr-FR');
@@ -236,6 +261,18 @@ const completeWord = (found: boolean) => {
     revealed.value = true;
 };
 
+const testSecretCode = (order: string[]) => {
+    const secret = String(currentQuestion.value?.correct_answer ?? '').split('|');
+    const correctPositions = order.map((id, index) => (id === secret[index] ? index : -1)).filter((index) => index >= 0);
+    secretCodeState.value = {
+        submitted_order: order,
+        correct_positions: correctPositions,
+        correct_count: correctPositions.length,
+        attempts: (secretCodeState.value?.attempts ?? 0) + 1,
+        completed: correctPositions.length === 5,
+    };
+};
+
 const restart = () => {
     currentIndex.value = 0;
     answer.value = '';
@@ -253,6 +290,7 @@ const restart = () => {
     royalNumberReveal.value = [];
     royalCoinScores.value = { 1: 0, 2: 0 };
     royalCoinReveal.value = [];
+    secretCodeState.value = null;
 };
 
 const completeMemory = (state: MemoryGameState) => {
@@ -473,6 +511,26 @@ const completeMemory = (state: MemoryGameState) => {
                                 demo
                                 :can-continue="false"
                             />
+                            <ColorWarGame
+                                v-else-if="mini_game.slug === 'color_war'"
+                                :teams="demoTeams"
+                                :assignments="{ red: [1], blue: [2] }"
+                                :red-clicks="0"
+                                :blue-clicks="0"
+                                :personal-clicks="0"
+                                viewer-color="red"
+                                :duration-seconds="30"
+                                demo
+                            />
+                            <RoyalSecretCodeGame
+                                v-else-if="mini_game.slug === 'royal_secret_code'"
+                                :images="currentQuestion.metadata?.images ?? []"
+                                :state="secretCodeState"
+                                :progress="secretProgress"
+                                :remaining-seconds="180"
+                                :demo-secret="String(currentQuestion.correct_answer).split('|')"
+                                @submit="testSecretCode"
+                            />
                             <LogicPuzzleInteraction
                                 v-else-if="mini_game.slug === 'logic'"
                                 v-model="answer"
@@ -508,6 +566,8 @@ const completeMemory = (state: MemoryGameState) => {
                                     'mystery_timer',
                                     'royal_puzzle',
                                     'click_royal',
+                                    'color_war',
+                                    'royal_secret_code',
                                 ].includes(mini_game.slug)
                             "
                             class="mt-6 rounded-2xl border p-4"
@@ -535,6 +595,8 @@ const completeMemory = (state: MemoryGameState) => {
                                     'mystery_timer',
                                     'royal_puzzle',
                                     'click_royal',
+                                    'color_war',
+                                    'royal_secret_code',
                                 ].includes(mini_game.slug)
                             "
                             class="mt-7 flex justify-end"

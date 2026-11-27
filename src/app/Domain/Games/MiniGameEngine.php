@@ -11,6 +11,7 @@ use App\Models\GameSession;
 use App\Models\MemoryGameAttempt;
 use App\Models\MiniGameContent;
 use App\Models\MiniGameSession;
+use App\Models\SecretCodeAttempt;
 use App\Models\TeamCardEffect;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -46,6 +47,10 @@ final class MiniGameEngine
         if (in_array($auction->miniGameType->slug, ['rock_paper_scissors', 'royal_duel', 'royal_coin_flip'], true) && $game->participants()->count() !== 2) {
             throw ValidationException::withMessages(['mini_game' => 'Ce duel nécessite exactement deux joueurs.']);
         }
+        $representedTeamCount = $game->teams()->where('status', 'active')->whereHas('participants')->count();
+        if ($auction->miniGameType->slug === 'color_war' && ! in_array($representedTeamCount, [2, 4], true)) {
+            throw ValidationException::withMessages(['mini_game' => 'La Guerre des Couleurs nécessite exactement deux ou quatre équipes représentées.']);
+        }
         $questionCount = match ($auction->miniGameType->slug) {
             'visual_memory', 'extreme_wheel', 'mystery_timer', 'royal_puzzle', 'click_royal' => 1,
             'logic', 'royal_pyramid', 'royal_baccalaureate', 'word_scramble', 'count_words' => 3,
@@ -53,6 +58,7 @@ final class MiniGameEngine
             'royal_duel' => 5,
             'royal_number' => 3,
             'royal_coin_flip' => 5,
+            'color_war', 'royal_secret_code' => 1,
             default => $round->number === 1 ? 10 : min(3, $availableCount),
         };
         if ($availableCount < $questionCount || $questionCount === 0) {
@@ -77,6 +83,23 @@ final class MiniGameEngine
                 'eligible_participant_ids' => $participantIds->all(),
                 'participant_scores' => $participantIds->mapWithKeys(fn (int $id) => [(string) $id => 0])->all(),
                 'sudden_death' => false,
+            ]]);
+        }
+        if ($auction->miniGameType->slug === 'color_war') {
+            $teamIds = $session->scores()->orderBy('team_id')->pluck('team_id')->values();
+            $session->update(['runtime_state' => [
+                'assignments' => [
+                    'red' => $teamIds->filter(fn (int $id, int $index) => $index % 2 === 0)->values()->all(),
+                    'blue' => $teamIds->filter(fn (int $id, int $index) => $index % 2 === 1)->values()->all(),
+                ],
+                'duration_seconds' => 30,
+                'current' => ['red_clicks' => 0, 'blue_clicks' => 0, 'team_clicks' => [], 'participant_clicks' => []],
+                'history' => [],
+            ]]);
+        }
+        if ($auction->miniGameType->slug === 'royal_secret_code') {
+            $session->update(['runtime_state' => [
+                'eligible_team_ids' => $session->scores()->orderBy('team_id')->pluck('team_id')->all(),
             ]]);
         }
 
@@ -132,6 +155,12 @@ final class MiniGameEngine
         }
         if ($typeSlug === 'royal_coin_flip') {
             return $this->resolveRoyalCoinFlip($game, $session, $usage);
+        }
+        if ($typeSlug === 'color_war') {
+            return $this->resolveColorWar($game, $session, $usage);
+        }
+        if ($typeSlug === 'royal_secret_code') {
+            return $this->resolveRoyalSecretCode($game, $session, $usage);
         }
 
         foreach ($session->scores()->with('team')->lockForUpdate()->get() as $score) {
@@ -457,6 +486,11 @@ final class MiniGameEngine
             'presented_at' => now(),
         ]);
         $session->update(['current_position' => $position]);
+        if ($session->type()->value('slug') === 'color_war') {
+            $state = $session->runtime_state ?? [];
+            $state['current'] = ['red_clicks' => 0, 'blue_clicks' => 0, 'team_clicks' => [], 'participant_clicks' => []];
+            $session->update(['runtime_state' => $state]);
+        }
 
         $deadline = match ($session->type()->value('slug')) {
             'royal_pyramid' => $session->started_at->copy()->addSeconds(180),
@@ -466,6 +500,8 @@ final class MiniGameEngine
             'royal_duel' => now()->addSeconds(30),
             'royal_number' => now()->addSeconds(30),
             'royal_coin_flip' => now()->addSeconds(15),
+            'color_war' => now()->addSeconds(3 + (int) data_get($session->runtime_state, 'duration_seconds', 30)),
+            'royal_secret_code' => now()->addSeconds(183),
             'word_scramble' => now()->addSeconds(45),
             'count_words' => now()->addSeconds((int) data_get($content->metadata, 'seconds', 45)),
             'mystery_timer' => now()->addMilliseconds((int) data_get($content->metadata, 'target_ms', 30000) + 33000),
@@ -856,6 +892,111 @@ final class MiniGameEngine
         ]);
 
         return ['complete' => $complete, 'position' => $usage->position];
+    }
+
+    /** @return array{complete: bool, position: int} */
+    private function resolveColorWar(GameSession $game, MiniGameSession $session, GameContentUsage $usage): array
+    {
+        $state = $session->runtime_state ?? [];
+        $current = $state['current'] ?? [];
+        $red = (int) ($current['red_clicks'] ?? 0);
+        $blue = (int) ($current['blue_clicks'] ?? 0);
+        $teamClicks = collect($current['team_clicks'] ?? []);
+        $usage->update(['resolved_at' => now()]);
+
+        $state['history'][] = [
+            'position' => $usage->position,
+            'red_clicks' => $red,
+            'blue_clicks' => $blue,
+            'winner' => $red === $blue ? null : ($red > $blue ? 'red' : 'blue'),
+        ];
+        $session->update(['runtime_state' => $state]);
+
+        if ($red === $blue) {
+            $session->increment('question_count');
+            $this->presentNext($game, $session->fresh());
+            $this->events->record($game, 'mini_game.color_war_tied', [
+                'mini_game_session_id' => $session->id,
+                'position' => $usage->position,
+                'clicks' => $red,
+            ]);
+
+            return ['complete' => false, 'position' => $usage->position];
+        }
+
+        $winningColor = $red > $blue ? 'red' : 'blue';
+        $winningTeamIds = collect(data_get($state, "assignments.{$winningColor}", []))->map(fn (mixed $id) => (int) $id);
+        foreach ($session->scores()->get() as $score) {
+            $clicks = (int) $teamClicks->get((string) $score->team_id, $teamClicks->get($score->team_id, 0));
+            $score->update([
+                'score' => ($winningTeamIds->contains($score->team_id) ? 100000 : 0) + $clicks,
+                'correct_answers' => $clicks,
+            ]);
+        }
+
+        $winnerScore = $session->scores()->with('team')->whereIn('team_id', $winningTeamIds)
+            ->orderByDesc('correct_answers')->orderBy('id')->firstOrFail();
+        $session->update(['status' => MiniGameStatus::Completed, 'completed_at' => now()]);
+        $this->points->handle(
+            $winnerScore->team,
+            $session->gameRound->number === 1 ? 1000 : 300,
+            'color_war_victory',
+            "color-war-victory:{$session->id}",
+            'mini_game_session',
+            $session->id,
+        );
+        $this->events->record($game, 'mini_game.color_war_resolved', [
+            'mini_game_session_id' => $session->id,
+            'position' => $usage->position,
+            'winning_color' => $winningColor,
+            'red_clicks' => $red,
+            'blue_clicks' => $blue,
+            'winner_team_id' => $winnerScore->team_id,
+        ]);
+
+        return ['complete' => true, 'position' => $usage->position];
+    }
+
+    /** @return array{complete: bool, position: int} */
+    private function resolveRoyalSecretCode(GameSession $game, MiniGameSession $session, GameContentUsage $usage): array
+    {
+        $eligibleTeamIds = collect($session->runtime_state['eligible_team_ids'] ?? $session->scores()->pluck('team_id')->all());
+        foreach ($session->scores()->with('team')->get() as $score) {
+            $attempts = SecretCodeAttempt::query()
+                ->where('mini_game_session_id', $session->id)
+                ->where('mini_game_content_id', $usage->mini_game_content_id)
+                ->where('team_id', $score->team_id)
+                ->orderByDesc('completed')->orderByDesc('correct_count')->orderBy('elapsed_ms')->get();
+            $best = $attempts->first();
+            $completed = (bool) $best?->completed;
+            $correct = (int) ($best?->correct_count ?? 0);
+            $score->update([
+                'score' => $completed ? 1000 : $correct * 100,
+                'correct_answers' => $correct,
+                'error_count' => $attempts->count(),
+                'response_time_ms' => (int) ($best?->elapsed_ms ?? 180000),
+            ]);
+        }
+
+        $usage->update(['resolved_at' => now()]);
+        $winnerScore = $session->scores()->with('team')->whereIn('team_id', $eligibleTeamIds)
+            ->orderByDesc('score')->orderBy('response_time_ms')->orderBy('id')->firstOrFail();
+        $session->update(['status' => MiniGameStatus::Completed, 'completed_at' => now()]);
+        $this->points->handle(
+            $winnerScore->team,
+            $session->gameRound->number === 1 ? 1000 : 300,
+            'royal_secret_code_victory',
+            "royal-secret-code-victory:{$session->id}",
+            'mini_game_session',
+            $session->id,
+        );
+        $this->events->record($game, 'mini_game.royal_secret_code_resolved', [
+            'mini_game_session_id' => $session->id,
+            'position' => $usage->position,
+            'winner_team_id' => $winnerScore->team_id,
+        ]);
+
+        return ['complete' => true, 'position' => $usage->position];
     }
 
     /** @return array{found: int, placed: int, errors: int, elapsed: int} */
