@@ -39,8 +39,8 @@ final class MiniGameEngine
     /** Team-against-team duels: the captain of each of the two teams plays for the team. */
     public const CAPTAIN_DUELS = ['rock_paper_scissors', 'royal_duel', 'royal_coin_flip'];
 
-    /** Difficulty of each Images Mystères round: 2 easy, 2 medium, then 3 hard. */
-    public const MYSTERY_IMAGES_DIFFICULTIES = [1, 1, 2, 2, 3, 3, 3];
+    /** Difficulty of each Images Mystères round: 2 easy, 2 medium, then 1 hard. */
+    public const MYSTERY_IMAGES_DIFFICULTIES = [1, 1, 2, 2, 3];
 
     /** Difficulty of each Suite Éclair round: 2 easy, 2 medium, then 1 hard. */
     public const SEQUENCE_DIFFICULTIES = [1, 1, 2, 2, 3];

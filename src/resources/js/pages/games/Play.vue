@@ -1169,7 +1169,7 @@ onBeforeUnmount(() => {
                                                                       : phase_data.mini_game.type.slug === 'royal_secret_code'
                                                                         ? 'Retrouver les cinq images dans leur position exacte.'
                                                                         : phase_data.mini_game.type.slug === 'mystery_images'
-                                                                          ? 'Trouver le mot qui relie 4 images, sur 7 manches.'
+                                                                          ? 'Trouver le mot qui relie 4 images, sur 5 manches.'
                                                                           : phase_data.mini_game.type.slug === 'royal_reflex'
                                                                             ? 'Cliquer le plus vite dès que le bouton devient doré.'
                                                                             : phase_data.mini_game.type.slug === 'royal_sequence'

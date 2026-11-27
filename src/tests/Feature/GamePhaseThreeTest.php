@@ -132,7 +132,7 @@ class GamePhaseThreeTest extends TestCase
         $this->assertSame(match ($miniGame->type->slug) {
             'visual_memory', 'extreme_wheel', 'mystery_timer', 'royal_puzzle', 'click_royal', 'color_war', 'royal_secret_code', 'royal_minefield' => 1,
             'logic', 'royal_pyramid', 'royal_baccalaureate', 'word_scramble', 'count_words', 'royal_number', 'royal_sequence' => 3,
-            'mystery_images' => 7,
+            'mystery_images' => 5,
             'sequence' => 5,
             'rock_paper_scissors', 'royal_duel', 'royal_coin_flip', 'royal_reflex' => 5,
             default => 10,
