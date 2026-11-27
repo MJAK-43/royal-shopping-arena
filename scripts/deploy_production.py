@@ -332,6 +332,9 @@ WantedBy=multi-user.target
             if "RENEWAL_FAILED" in renewal:
                 print("WARNING certificate renewal failed; the current certificate is kept.")
         remote.run("systemctl daemon-reload && systemctl enable --now royal-arena-reverb royal-arena-queue royal-arena-scheduler", timeout=180)
+        remote.run("systemctl stop royal-arena-scheduler", timeout=180)
+        # A task killed by the stop keeps its "without overlapping" lock: clear the locks before restarting.
+        remote.run(f"{artisan} schedule:clear-cache", timeout=120)
         remote.run("systemctl restart royal-arena-reverb royal-arena-queue royal-arena-scheduler", timeout=180)
         remote.run(f"rm -f {shell(remote_archive)}")
 
