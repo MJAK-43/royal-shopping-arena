@@ -99,3 +99,47 @@ Photographies Wikimedia Commons, recadrées en 640×480. Les noms de fichiers so
 - `mystery/mi-a1422bb2c0.webp` — [Long Range Soviet Airliner Tu-114.jpg](https://commons.wikimedia.org/wiki/File:Long_Range_Soviet_Airliner_Tu-114.jpg) · Peer.Gynt · CC BY-SA 2.0
 - `mystery/mi-81702d6f94.webp` — [World Map 1689.JPG](https://commons.wikimedia.org/wiki/File:World_Map_1689.JPG) · Gerard van Schagen · Public domain
 - `mystery/mi-dbc1170a92.webp` — [Ukraine entry stamp Boryspil.jpg](https://commons.wikimedia.org/wiki/File:Ukraine_entry_stamp_Boryspil.jpg) · Cpenyak787 · CC BY-SA 4.0
+
+## Couvertures des mini-jeux
+
+Photographies Wikimedia Commons recadrées en 800×450.
+
+- `covers/click_race.webp` — [Dartboard, Black Bull, Wetherby (7th November 2023).jpg](https://commons.wikimedia.org/wiki/File:Dartboard,_Black_Bull,_Wetherby_(7th_November_2023).jpg) · Mtaylor848 · CC BY-SA 4.0
+- `covers/click_royal.webp` — [2023 Mysz komputerowa Logitech G903 Lightspeed.jpg](https://commons.wikimedia.org/wiki/File:2023_Mysz_komputerowa_Logitech_G903_Lightspeed.jpg) · Jacek Halicki · CC BY-SA 4.0
+- `covers/color_rush.webp` — [Rainbow paint swatches.jpg](https://commons.wikimedia.org/wiki/File:Rainbow_paint_swatches.jpg) · Joyful spherical creature · CC BY 4.0
+- `covers/color_war.webp` — [Colour celebration in Holi festival.jpg](https://commons.wikimedia.org/wiki/File:Colour_celebration_in_Holi_festival.jpg) · Avra10 · CC BY-SA 4.0
+- `covers/cooperative_signal.webp` — [Baofeng UV-5R transceiver.jpg](https://commons.wikimedia.org/wiki/File:Baofeng_UV-5R_transceiver.jpg) · Варвара Каминская · CC BY-SA 4.0
+- `covers/count_words.webp` — [Elderly woman with curly hair and glasses reading an old book.jpg](https://commons.wikimedia.org/wiki/File:Elderly_woman_with_curly_hair_and_glasses_reading_an_old_book.jpg) · Shixart1985 · CC BY 2.0
+- `covers/deduction.webp` — [Fingerprint - Central Pocket Loop Whorl.jpg](https://commons.wikimedia.org/wiki/File:Fingerprint_-_Central_Pocket_Loop_Whorl.jpg) · Saurabh R. Patil · CC BY-SA 3.0
+- `covers/draw_mime.webp` — [Carnival Mime with Accordion – Urban Folklore Celebration.jpg](https://commons.wikimedia.org/wiki/File:Carnival_Mime_with_Accordion_%E2%80%93_Urban_Folklore_Celebration.jpg) · Filipus189 · CC BY-SA 4.0
+- `covers/estimation.webp` — [B&Q Tape Measure.jpg](https://commons.wikimedia.org/wiki/File:B%26Q_Tape_Measure.jpg) · 多多123 · CC BY 4.0
+- `covers/extreme_wheel.webp` — [13-02-27-spielbank-wiesbaden-by-RalfR-093.jpg](https://commons.wikimedia.org/wiki/File:13-02-27-spielbank-wiesbaden-by-RalfR-093.jpg) · Ralf Roletschek · CC BY-SA 3.0
+- `covers/fair_price.webp` — [Electronic Price Tags (1192182535).jpg](https://commons.wikimedia.org/wiki/File:Electronic_Price_Tags_(1192182535).jpg) · likeablerodent · CC BY-SA 2.0
+- `covers/general_knowledge.webp` — [Graz University-Library reading-room.jpg](https://commons.wikimedia.org/wiki/File:Graz_University-Library_reading-room.jpg) · Dr. Marcus Gossler · CC BY-SA 3.0
+- `covers/image_puzzle.webp` — [Red jigsaw puzzle pieces 2.jpg](https://commons.wikimedia.org/wiki/File:Red_jigsaw_puzzle_pieces_2.jpg) · Profpcde · CC0
+- `covers/interactive_auction.webp` — [3D illustration image of a gavel - auction hammer - free to use in your projects 06.jpg](https://commons.wikimedia.org/wiki/File:3D_illustration_image_of_a_gavel_-_auction_hammer_-_free_to_use_in_your_projects_06.jpg) · Quince Media · CC BY-SA 4.0
+- `covers/logic.webp` — [Chess game Staunton No. 6 perfil view 8.jpg](https://commons.wikimedia.org/wiki/File:Chess_game_Staunton_No._6_perfil_view_8.jpg) · Wilfredor · CC0
+- `covers/memory_pairs.webp` — [Playing cards spread on floor.jpg](https://commons.wikimedia.org/wiki/File:Playing_cards_spread_on_floor.jpg) · NottNott · CC0
+- `covers/mystery_images.webp` — [Magnifying glass2.jpg](https://commons.wikimedia.org/wiki/File:Magnifying_glass2.jpg) · Heptagon · Public domain
+- `covers/mystery_timer.webp` — [Stopwatch, 1810201155, ako.jpg](https://commons.wikimedia.org/wiki/File:Stopwatch,_1810201155,_ako.jpg) · Ansgar Koreng · CC BY-SA 4.0
+- `covers/mystery_word.webp` — [Crossword, newspaper Fortepan 6930.jpg](https://commons.wikimedia.org/wiki/File:Crossword,_newspaper_Fortepan_6930.jpg) · FOTO:Fortepan — ID 6930: Adományozó/Donor: G K. · CC BY-SA 3.0
+- `covers/negotiation_market.webp` — [John Frederick Tayler - A Fruit Stall in a Market - B1975.4.952 - Yale Center for British Art.jpg](https://commons.wikimedia.org/wiki/File:John_Frederick_Tayler_-_A_Fruit_Stall_in_a_Market_-_B1975.4.952_-_Yale_Center_for_British_Art.jpg) · John Frederick Tayler · CC0
+- `covers/observation.webp` — [Navy binoculars.jpg](https://commons.wikimedia.org/wiki/File:Navy_binoculars.jpg) · U.S. Navy photo by Airman Ricardo J. Reyes. · Public domain
+- `covers/ranking.webp` — [Wooden staircase steps in the forest of Hallasan Park Eorimok Trail at dusk on Jeju Island in South Korea.jpg](https://commons.wikimedia.org/wiki/File:Wooden_staircase_steps_in_the_forest_of_Hallasan_Park_Eorimok_Trail_at_dusk_on_Jeju_Island_in_South_Korea.jpg) · Basile Morin · CC BY-SA 4.0
+- `covers/reflex.webp` — [PressureSensitiveStartingBlocks.jpg](https://commons.wikimedia.org/wiki/File:PressureSensitiveStartingBlocks.jpg) · Andrew Hecker · Public domain
+- `covers/rock_paper_scissors.webp` — [University Of New Mexico Rock Paper Scissors Statue.jpg](https://commons.wikimedia.org/wiki/File:University_Of_New_Mexico_Rock_Paper_Scissors_Statue.jpg) · Trevorrrrvalent · CC BY-SA 4.0
+- `covers/royal_baccalaureate.webp` — [A pile of alphabet wooden blocks.jpg](https://commons.wikimedia.org/wiki/File:A_pile_of_alphabet_wooden_blocks.jpg) · Bobjgalindo · CC BY 4.0
+- `covers/royal_coin_flip.webp` — [Coin Toss (3635981474).jpg](https://commons.wikimedia.org/wiki/File:Coin_Toss_(3635981474).jpg) · ICMA Photos · CC BY-SA 2.0
+- `covers/royal_duel.webp` — [Queen playing cards.jpg](https://commons.wikimedia.org/wiki/File:Queen_playing_cards.jpg) · Enoch Lau · CC BY-SA 3.0
+- `covers/royal_minefield.webp` — [Monnaie de Bactriane, Eucratide I, pile.jpg](https://commons.wikimedia.org/wiki/File:Monnaie_de_Bactriane,_Eucratide_I,_pile.jpg) · Eucratides I / BnF · Public domain
+- `covers/royal_number.webp` — [Bingo balls in bingo drum.jpg](https://commons.wikimedia.org/wiki/File:Bingo_balls_in_bingo_drum.jpg) · elizaIO · CC BY-SA 2.0
+- `covers/royal_pyramid.webp` — [All Gizah Pyramids.jpg](https://commons.wikimedia.org/wiki/File:All_Gizah_Pyramids.jpg) · Ricardo Liberato · CC BY-SA 2.0
+- `covers/royal_reflex.webp` — [MIDI Fighter DIY copy merged with Knob Grid - I think I am going to change those arcade buttons with conductive pads (2014-11-02 21.58.08 by c-g.).jpg](https://commons.wikimedia.org/wiki/File:MIDI_Fighter_DIY_copy_merged_with_Knob_Grid_-_I_think_I_am_going_to_change_those_arcade_buttons_with_conductive_pads_(2014-11-02_21.58.08_by_c-g.).jpg) · c-g. · CC BY 2.0
+- `covers/royal_secret_code.webp` — [Combination Padlock 2.jpg](https://commons.wikimedia.org/wiki/File:Combination_Padlock_2.jpg) · Wasiul Bahar · CC BY-SA 4.0
+- `covers/royal_sequence.webp` — [Colouring pencils.jpg](https://commons.wikimedia.org/wiki/File:Colouring_pencils.jpg) · MichaelMaggs · CC BY-SA 3.0
+- `covers/secret_codes.webp` — [Safe lock on door.jpg](https://commons.wikimedia.org/wiki/File:Safe_lock_on_door.jpg) · Georges Grondin · Public domain
+- `covers/sequence.webp` — [Domino -- 2021 -- 6766.jpg](https://commons.wikimedia.org/wiki/File:Domino_--_2021_--_6766.jpg) · Dietmar Rabich · CC BY-SA 4.0
+- `covers/store_capture.webp` — [Entrance in Torp shopping mall, Uddevalla.jpg](https://commons.wikimedia.org/wiki/File:Entrance_in_Torp_shopping_mall,_Uddevalla.jpg) · W.carter · CC BY-SA 4.0
+- `covers/visual_memory.webp` — [Instant film photos.jpg](https://commons.wikimedia.org/wiki/File:Instant_film_photos.jpg) · SoHome Jacaranda Lilau · CC BY-SA 3.0
+- `covers/wheel_fortune.webp` — [SJAFB celebrates Month of the Military Child 160409-F-PQ948-002.jpg](https://commons.wikimedia.org/wiki/File:SJAFB_celebrates_Month_of_the_Military_Child_160409-F-PQ948-002.jpg) · Staff Sgt. Chuck Broadway · Public domain
+- `covers/word_scramble.webp` — [Scrabble-letters-modern-nederlands.jpg](https://commons.wikimedia.org/wiki/File:Scrabble-letters-modern-nederlands.jpg) · Valentijn Sessink · CC0
