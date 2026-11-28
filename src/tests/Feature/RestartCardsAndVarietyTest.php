@@ -163,21 +163,39 @@ class RestartCardsAndVarietyTest extends TestCase
         $this->assertSame(0, CardActivation::query()->count());
     }
 
-    public function test_black_market_outside_its_window_explains_why(): void
+    public function test_a_card_tied_to_a_moment_explains_when_it_can_be_played(): void
     {
         ['game' => $game, 'players' => $players] = $this->createGame();
-        $game->update(['current_phase' => GamePhaseType::StoreDistribution]);
-        $card = $this->giveCard($game, $players[0]['model']->team_id, 'black_market');
+        $game->update(['current_phase' => GamePhaseType::Rewards]);
+        $card = $this->giveCard($game, $players[0]['model']->team_id, 'veto_right');
 
         $this->withCookie('rsa_reconnect', $players[0]['token'])->from(route('games.play', $game))->post(route('games.cards.activate', $game), [
             'card_instance_id' => $card->id,
-            'target_team_ids' => [$players[1]['model']->team_id],
-            'idempotency_key' => 'black-market-closed',
+            'idempotency_key' => 'veto-too-early',
         ])->assertSessionHasErrors('card');
 
         $this->withCookie('rsa_reconnect', $players[0]['token'])->get(route('games.play', $game))->assertOk()
             ->assertInertia(fn ($page) => $page->where('cards.inventory.0.can_activate', false)
-                ->where('cards.inventory.0.windows_label', 'Récompenses, Boutique des pouvoirs'));
+                ->where('cards.inventory.0.windows_label', "Choix de l'adversaire"));
+    }
+
+    public function test_a_card_whose_effect_does_not_depend_on_the_moment_is_usable_at_any_phase(): void
+    {
+        ['game' => $game, 'players' => $players] = $this->createGame();
+        $game->update(['current_phase' => GamePhaseType::StoreDistribution]);
+        $spy = $this->giveCard($game, $players[0]['model']->team_id, 'royal_spy');
+
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('cards.inventory.0.can_activate', true)
+                ->where('cards.inventory.0.windows_label', 'À tout moment'));
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->post(route('games.cards.activate', $game), [
+            'card_instance_id' => $spy->id,
+            'target_team_ids' => [$players[1]['model']->team_id],
+            'idempotency_key' => 'spy-anytime',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame(CardInstanceStatus::Used, $spy->fresh()->status);
+        $this->assertSame($players[1]['model']->team_id, CardActivation::query()->firstOrFail()->effect_payload['revealed_team_id']);
     }
 
     public function test_black_market_steals_a_card_after_the_reaction_window_and_blocks_the_phase_until_then(): void
@@ -318,6 +336,8 @@ class RestartCardsAndVarietyTest extends TestCase
         ['game' => $game, 'players' => $players] = $this->createGame(3);
         $round = $game->rounds()->firstOrFail();
         $spy = $this->giveCard($game, $players[0]['model']->team_id, 'royal_spy');
+        // A card that only works in the shop.
+        $spy->stock->definition->update(['activation_windows' => ['power_shop']]);
         $game->update(['current_phase' => GamePhaseType::PowerShop, 'phase_deadline_at' => now()->addMinutes(3)]);
         $visit = ShopVisit::query()->create([
             'game_session_id' => $game->id, 'game_round_id' => $round->id, 'team_id' => $players[0]['model']->team_id,

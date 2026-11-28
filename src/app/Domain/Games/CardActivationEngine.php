@@ -46,7 +46,7 @@ final class CardActivationEngine
             if ($instance->game_session_id !== $game->id || $instance->owner_team_id !== $actor->team_id || $instance->status !== CardInstanceStatus::Owned) {
                 throw ValidationException::withMessages(['card' => "Cette carte n'appartient pas à votre équipe."]);
             }
-            if ($definition->counter_card || ! in_array($game->current_phase->value, $definition->activation_windows, true)) {
+            if (! $definition->usableIn($game->current_phase)) {
                 throw ValidationException::withMessages(['card' => "La fenêtre d'utilisation de cette carte est fermée."]);
             }
             if ($definition->key === 'coup_detat') {

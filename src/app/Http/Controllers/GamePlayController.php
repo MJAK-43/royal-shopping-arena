@@ -609,11 +609,8 @@ class GamePlayController extends Controller
                 'status' => $card->status->value,
                 'price' => $card->stock->price,
                 'definition' => $card->stock->definition,
-                'can_activate' => $participant->is_captain && ! $card->stock->definition->counter_card
-                    && in_array($game->current_phase?->value, $card->stock->definition->activation_windows, true),
-                'windows_label' => $card->stock->definition->counter_card
-                    ? 'En réaction à une carte hostile'
-                    : collect($card->stock->definition->activation_windows)->map(fn ($window) => GamePhaseType::tryFrom($window)?->label() ?? $window)->join(', '),
+                'can_activate' => $participant->is_captain && $card->stock->definition->usableIn($game->current_phase),
+                'windows_label' => $card->stock->definition->windowsLabel(),
             ]) : collect();
 
         if ($round && $game->current_phase === GamePhaseType::PowerShop) {
