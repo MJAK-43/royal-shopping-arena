@@ -16,6 +16,8 @@ const props = defineProps<{
     remainingSeconds?: number | null;
     disabled?: boolean;
     demoSecret?: string[];
+    /** The name shown for a team: its player's name rather than "Équipe N". */
+    teamLabel?: (team: { id: number; name: string }) => string;
 }>();
 const emit = defineEmits<{ submit: [order: string[]] }>();
 const slots = ref<(string | null)[]>([null, null, null, null, null]);
@@ -72,7 +74,7 @@ const validate = () => {
         </header>
         <div class="progress">
             <article v-for="entry in progress" :key="entry.team.id">
-                <i :style="{ backgroundColor: entry.team.color }" /><strong>{{ entry.team.name }}</strong
+                <i :style="{ backgroundColor: entry.team.color }" /><strong>{{ teamLabel?.(entry.team) ?? entry.team.name }}</strong
                 ><span>{{ entry.correct_count }}/5</span><Check v-if="entry.completed" />
             </article>
         </div>
@@ -112,6 +114,7 @@ const validate = () => {
 
 <style scoped>
 .secret {
+    min-width: 0;
     border: 1px solid #fcd34d33;
     border-radius: 26px;
     padding: clamp(18px, 3vw, 30px);
@@ -153,9 +156,15 @@ header p,
 }
 .progress {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
     gap: 8px;
     margin: 20px 0;
+}
+.progress strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .progress article {
     display: flex;
@@ -189,7 +198,7 @@ header p,
 .slots,
 .reserve {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 8px;
     margin-top: 15px;
 }
@@ -256,19 +265,51 @@ header p,
 @media (max-width: 640px) {
     header {
         flex-direction: column;
+        gap: 12px;
     }
-    .slots,
+    .time {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+    .time strong {
+        font-size: 1.6rem;
+    }
+    .board {
+        padding: 10px;
+    }
+    /* The five positions stay on one row, the images to place on three. */
+    .slots {
+        gap: 4px;
+    }
     .reserve {
-        grid-template-columns: repeat(5, minmax(75px, 1fr));
-        overflow-x: auto;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
     .slots button,
     .reserve button {
-        min-height: 105px;
+        min-height: 0;
+        border-radius: 10px;
     }
-    .slots img,
+    .slots img {
+        height: 52px;
+    }
     .reserve img {
-        height: 65px;
+        height: 70px;
+    }
+    .slots span {
+        display: block;
+        padding: 10px 0;
+        font-size: 1.4rem;
+    }
+    .slots small {
+        padding: 3px 2px;
+        font-size: 0.6rem;
+    }
+    .slots svg {
+        top: 3px;
+        right: 3px;
+        width: 14px;
+        height: 14px;
     }
     .actions {
         flex-direction: column;

@@ -963,7 +963,7 @@ onBeforeUnmount(() => {
                         <TeamAvatar :avatar="currentTeam.avatar" :color="currentTeam.color" size="md" />
                         <div>
                             <p class="text-lg font-black" :style="{ color: currentTeam.color }">{{ viewer.nickname ?? teamLabel(currentTeam) }}</p>
-                            <p class="text-xs text-violet-100/45">{{ currentTeam.name }}</p>
+                            <p v-if="currentTeam.display_name === currentTeam.name" class="text-xs text-violet-100/45">{{ currentTeam.name }}</p>
                             <p class="text-2xl font-black">{{ currentTeam.points ?? '—' }} <span class="text-xs text-violet-100/50">pts</span></p>
                         </div>
                     </div>
@@ -1841,6 +1841,7 @@ onBeforeUnmount(() => {
                         />
 
                         <ColorWarGame
+                            :team-label="teamLabel"
                             v-if="
                                 phase_data.mini_game.status === 'active' &&
                                 phase_data.mini_game.type.slug === 'color_war' &&
@@ -1860,6 +1861,7 @@ onBeforeUnmount(() => {
                         />
 
                         <RoyalSecretCodeGame
+                            :team-label="teamLabel"
                             v-if="
                                 phase_data.mini_game.status === 'active' &&
                                 phase_data.mini_game.type.slug === 'royal_secret_code' &&
@@ -2675,6 +2677,7 @@ onBeforeUnmount(() => {
                             @continue="continueRps('liquidation')"
                         />
                         <ColorWarGame
+                            :team-label="teamLabel"
                             v-else-if="phase_data.liquidation.duel_mode === 'color_war' && phase_data.liquidation.color_war"
                             class="mt-7"
                             :teams="phase_data.liquidation.color_war.teams"

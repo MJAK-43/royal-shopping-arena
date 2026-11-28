@@ -431,16 +431,16 @@ onBeforeUnmount(() => cancelAnimationFrame(frame));
                             right.total_correct - left.total_correct || right.perfect - left.perfect || left.total_time_ms - right.total_time_ms,
                     )"
                     :key="entry.team.id"
-                    class="flex items-center gap-2 rounded-xl bg-white/5 px-3 py-2 text-sm"
+                    class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-white/5 px-3 py-2 text-sm"
                     :class="{ 'opacity-50': !entry.playing }"
                 >
                     <b class="w-5 text-amber-200">{{ index + 1 }}</b>
                     <span class="h-2.5 w-2.5 rounded-full" :style="{ backgroundColor: entry.team.color }" />
-                    <strong class="flex-1 truncate">{{ label(entry.team) }}</strong>
+                    <strong class="min-w-0 flex-1 truncate">{{ label(entry.team) }}</strong>
                     <span v-if="state.revealed && entry.round_correct !== null" class="text-amber-100">+{{ entry.round_correct }} pos.</span>
                     <CheckCircle2 v-else-if="entry.answered" class="h-4 w-4 text-emerald-300" />
                     <XCircle v-else-if="state.revealed && entry.playing" class="h-4 w-4 text-rose-300/70" />
-                    <small class="text-violet-100/55"
+                    <small class="basis-full pl-7 text-violet-100/55 sm:basis-auto sm:pl-0"
                         >{{ entry.total_correct }} pos. · {{ entry.perfect }} parfaite(s) · {{ (entry.total_time_ms / 1000).toFixed(1) }} s</small
                     >
                 </div>

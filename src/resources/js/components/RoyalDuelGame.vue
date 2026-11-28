@@ -244,7 +244,9 @@ onBeforeUnmount(stopCountdown);
     position: relative;
     margin: 22px 0 14px;
     display: grid;
-    grid-template-columns: 1fr auto 1fr;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
 }
 .player-score {
     padding: 14px 18px;
@@ -256,6 +258,9 @@ onBeforeUnmount(stopCountdown);
 }
 .player-score span {
     display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: rgba(237, 233, 254, 0.7);
     font-weight: 700;
 }
@@ -453,6 +458,17 @@ onBeforeUnmount(stopCountdown);
     .arena {
         padding: 16px;
         gap: 12px;
+    }
+    .player-score {
+        padding: 10px 12px;
+    }
+    .player-score strong {
+        font-size: 1.8rem;
+    }
+    .versus {
+        width: 34px;
+        height: 34px;
+        font-size: 0.75rem;
     }
     .battle-card {
         min-height: 150px;

@@ -13,6 +13,8 @@ const props = defineProps<{
     durationSeconds?: number;
     disabled?: boolean;
     demo?: boolean;
+    /** The name shown for a team: its player's name rather than "Équipe N". */
+    teamLabel?: (team: { id: number; name: string }) => string;
 }>();
 const emit = defineEmits<{ click: [count: number]; demoResult: [result: { player: number; bot: number }] }>();
 const now = ref(Date.now());
@@ -50,13 +52,13 @@ const bluePercent = computed(() => 100 - redPercent.value);
 const redNames = computed(() =>
     props.teams
         .filter((team) => props.assignments.red.includes(team.id))
-        .map((team) => team.name)
+        .map((team) => props.teamLabel?.(team) ?? team.name)
         .join(' + '),
 );
 const blueNames = computed(() =>
     props.teams
         .filter((team) => props.assignments.blue.includes(team.id))
-        .map((team) => team.name)
+        .map((team) => props.teamLabel?.(team) ?? team.name)
         .join(' + '),
 );
 const flush = () => {
