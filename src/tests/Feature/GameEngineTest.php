@@ -233,7 +233,10 @@ class GameEngineTest extends TestCase
 
         $game->refresh();
         $this->assertSame(2, $game->current_round);
-        $this->assertSame(GamePhaseType::Auction, $game->current_phase);
+        // The liquidation left two teams out of three: round 2 is the final, straight to its decisive game.
+        $this->assertSame(2, $game->teams()->where('status', 'active')->count());
+        $this->assertTrue($game->rounds()->where('number', 2)->value('is_final'));
+        $this->assertSame(GamePhaseType::Inauguration, $game->current_phase);
         $this->assertDatabaseCount('game_rounds', 2);
     }
 
