@@ -422,7 +422,8 @@ const progress = computed(() => {
 let clockTimer: ReturnType<typeof setInterval>;
 let fallbackTimer: ReturnType<typeof setInterval>;
 const key = () => crypto.randomUUID();
-const refresh = () => router.reload({ only: ['game', 'viewer', 'phase_data'] });
+// Every prop follows the game: a card's window or the phase guide must never stay stale after a phase change.
+const refresh = () => router.reload({ only: ['game', 'viewer', 'phase_data', 'phase_guide', 'cards', 'mall', 'finale'] });
 
 watch(
     () => props.phase_data.mini_game?.royal_reflex?.config,

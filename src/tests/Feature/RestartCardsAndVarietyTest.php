@@ -12,6 +12,7 @@ use App\Enums\DistributionStatus;
 use App\Enums\GamePhaseType;
 use App\Enums\GameStatus;
 use App\Enums\LiquidationStatus;
+use App\Enums\ShopVisitStatus;
 use App\Events\GameStateChanged;
 use App\Models\CardActivation;
 use App\Models\CardInstance;
@@ -19,6 +20,7 @@ use App\Models\GameSession;
 use App\Models\LiquidationMatch;
 use App\Models\MiniGameType;
 use App\Models\Participant;
+use App\Models\ShopVisit;
 use App\Models\StoreDistributionBatch;
 use App\Models\User;
 use Database\Seeders\AuctionAdvantageSeeder;
@@ -309,5 +311,44 @@ class RestartCardsAndVarietyTest extends TestCase
         // Giving everything away, one store per team, is allowed.
         $submit([$players[1]['model']->team_id, $players[2]['model']->team_id], 'one-each')->assertSessionHasNoErrors();
         $this->assertSame([$players[1]['model']->team_id, $players[2]['model']->team_id], $stores->map(fn ($store) => $store->fresh()->owner_team_id)->all());
+    }
+
+    public function test_the_shop_stays_open_briefly_so_a_player_can_use_a_card_only_usable_there(): void
+    {
+        ['game' => $game, 'players' => $players] = $this->createGame(3);
+        $round = $game->rounds()->firstOrFail();
+        $spy = $this->giveCard($game, $players[0]['model']->team_id, 'royal_spy');
+        $game->update(['current_phase' => GamePhaseType::PowerShop, 'phase_deadline_at' => now()->addMinutes(3)]);
+        $visit = ShopVisit::query()->create([
+            'game_session_id' => $game->id, 'game_round_id' => $round->id, 'team_id' => $players[0]['model']->team_id,
+            'selection_order' => 1, 'status' => ShopVisitStatus::Open,
+        ]);
+        $visit->update(['visible_card_instance_ids' => CardInstance::query()->where('game_session_id', $game->id)->where('status', 'available')->limit(2)->pluck('id')->all()]);
+
+        // The last visit ends: the shop does not close at once, the spy can still be played.
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->post(route('games.shop.skip', $game), ['idempotency_key' => 'skip-shop'])
+            ->assertSessionHasNoErrors();
+        $this->assertTrue($game->fresh()->phase_deadline_at->between(now()->addSeconds(13), now()->addSeconds(16)));
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->post(route('games.cards.activate', $game), [
+            'card_instance_id' => $spy->id,
+            'target_team_ids' => [$players[1]['model']->team_id],
+            'idempotency_key' => 'spy-in-shop',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(CardInstanceStatus::Used, $spy->fresh()->status);
+    }
+
+    public function test_the_shop_closes_at_once_when_no_player_holds_a_shop_card(): void
+    {
+        ['game' => $game, 'players' => $players] = $this->createGame(3);
+        $round = $game->rounds()->firstOrFail();
+        $game->update(['current_phase' => GamePhaseType::PowerShop, 'phase_deadline_at' => now()->addMinutes(3)]);
+        ShopVisit::query()->create([
+            'game_session_id' => $game->id, 'game_round_id' => $round->id, 'team_id' => $players[0]['model']->team_id,
+            'selection_order' => 1, 'status' => ShopVisitStatus::Open, 'visible_card_instance_ids' => [],
+        ]);
+
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->post(route('games.shop.skip', $game), ['idempotency_key' => 'skip-shop'])
+            ->assertSessionHasNoErrors();
+        $this->assertTrue($game->fresh()->phase_deadline_at->lte(now()));
     }
 }

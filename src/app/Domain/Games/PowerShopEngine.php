@@ -18,6 +18,8 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 final class PowerShopEngine
 {
+    private const CARD_WINDOW_SECONDS = 15;
+
     public function __construct(
         private readonly AdjustTeamPoints $points,
         private readonly GameEventRecorder $events,
@@ -180,8 +182,24 @@ final class PowerShopEngine
             $next->update(['status' => ShopVisitStatus::Open]);
             $this->prepareOpenVisit($game, $roundId);
         } else {
-            $game->update(['phase_deadline_at' => now()]);
+            $game->update(['phase_deadline_at' => now()->addSeconds($this->cardWindowSeconds($game))]);
         }
+    }
+
+    /**
+     * Seconds the shop stays open after the last visit: long enough for a player to use a card that only works
+     * in the shop (a card just bought included), none when no person holds such a card.
+     */
+    private function cardWindowSeconds(GameSession $game): int
+    {
+        $humanTeamIds = $game->participants()->where('is_captain', true)->where('is_bot', false)->pluck('team_id');
+        $holdsShopCard = CardInstance::query()->where('game_session_id', $game->id)->whereIn('owner_team_id', $humanTeamIds)
+            ->where('status', CardInstanceStatus::Owned->value)
+            ->with('stock.definition:id,activation_windows,counter_card')->get()
+            ->contains(fn (CardInstance $card) => ! $card->stock->definition->counter_card
+                && in_array(GamePhaseType::PowerShop->value, $card->stock->definition->activation_windows, true));
+
+        return $holdsShopCard ? self::CARD_WINDOW_SECONDS : 0;
     }
 
     private function prepareOpenVisit(GameSession $game, int $roundId): void
