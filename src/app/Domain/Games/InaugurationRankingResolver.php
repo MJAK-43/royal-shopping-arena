@@ -4,11 +4,46 @@ namespace App\Domain\Games;
 
 use App\Models\GameSession;
 use App\Models\MiniGameSession;
+use App\Models\MiniGameTeamScore;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
 final class InaugurationRankingResolver
 {
-    public function __construct(private readonly GameEventRecorder $events) {}
+    /** Ranking points of an inauguration game, 1st to 3rd; every other team that played gets the last value. */
+    public const RANKING_POINTS = [300, 200, 100];
+
+    public const PARTICIPATION_POINTS = 50;
+
+    public function __construct(
+        private readonly GameEventRecorder $events,
+        private readonly AdjustTeamPoints $points,
+    ) {}
+
+    /**
+     * Gives every team of the game its ranking points: the winner first, then the others in the game's own order,
+     * so that all the teams that play earn points, whatever the game.
+     *
+     * @param  Collection<int, MiniGameTeamScore>  $ordered
+     */
+    private function awardRankingPoints(MiniGameSession $session, $ordered, int $winnerTeamId): void
+    {
+        $ranking = $ordered->sortBy(fn ($score) => $score->team_id === $winnerTeamId ? 0 : 1, SORT_REGULAR, false)->values();
+        foreach ($ranking as $position => $score) {
+            $team = $score->team()->first();
+            if (! $team || $team->status->value !== 'active') {
+                continue;
+            }
+            $this->points->handle(
+                $team,
+                self::RANKING_POINTS[$position] ?? self::PARTICIPATION_POINTS,
+                'mini_game_ranking',
+                "ranking-points:{$session->id}:{$score->team_id}",
+                'mini_game_session',
+                $session->id,
+            );
+        }
+    }
 
     public function resolve(GameSession $game): MiniGameSession
     {
@@ -84,6 +119,7 @@ final class InaugurationRankingResolver
         }
 
         $session->update(['winner_team_id' => $winner->team_id, 'winner_tie_break' => $tieBreak]);
+        $this->awardRankingPoints($session, $scores, $winner->team_id);
         $this->events->record($game, 'ranking.resolved', [
             'mini_game_session_id' => $session->id,
             'winner_team_id' => $winner->team_id,
@@ -104,6 +140,11 @@ final class InaugurationRankingResolver
             ->when($slug === 'royal_minefield', fn ($query) => $query->orderByDesc('score')->orderByDesc('tie_break_score'))
             ->orderBy('team_id')->firstOrFail();
         $session->update(['winner_team_id' => $winner->team_id, 'winner_tie_break' => null]);
+        $this->awardRankingPoints($session, $session->scores()
+            ->when($slug === 'royal_sequence', fn ($query) => $query
+                ->orderByDesc('correct_answers')->orderByDesc('tie_break_score')->orderBy('response_time_ms')->orderByDesc('moves_count'))
+            ->when($slug === 'royal_minefield', fn ($query) => $query->orderByDesc('score')->orderByDesc('tie_break_score'))
+            ->orderBy('team_id')->get(), $winner->team_id);
         $this->events->record($game, 'ranking.resolved', [
             'mini_game_session_id' => $session->id,
             'winner_team_id' => $winner->team_id,

@@ -2312,6 +2312,9 @@ onBeforeUnmount(() => {
                 <section v-else-if="game.current_phase?.value === 'ranking' && phase_data.ranking" class="royal-glass mt-5 p-6 sm:p-8">
                     <Trophy class="h-10 w-10 text-amber-300" />
                     <h2 class="mt-3 text-3xl font-black">Classement · {{ phase_data.mini_game_name }}</h2>
+                    <p class="mt-2 text-sm text-violet-100/55">
+                        Bonus de classement pour chaque équipe : 1ʳᵉ +300 · 2ᵉ +200 · 3ᵉ +100 · suivantes +50 points.
+                    </p>
                     <div class="mt-6 space-y-3">
                         <div
                             v-for="(entry, index) in phase_data.ranking"
@@ -2319,6 +2322,11 @@ onBeforeUnmount(() => {
                             class="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 p-4"
                         >
                             <span class="grid h-10 w-10 place-items-center rounded-full bg-black/20 text-lg font-black">{{ index + 1 }}</span>
+                            <span
+                                class="shrink-0 rounded-full bg-amber-300/15 px-2.5 py-1 text-xs font-black text-amber-200"
+                                :title="'Bonus de classement crédité à la fin du classement'"
+                                >+{{ [300, 200, 100][index] ?? 50 }}</span
+                            >
                             <TeamAvatar :avatar="teamAvatar(entry.team)" :color="entry.team.color" size="sm" />
                             <strong class="flex-1">{{ teamLabel(entry.team) }}</strong>
                             <span v-if="phase_data.mini_game_slug === 'visual_memory'" class="text-right">
