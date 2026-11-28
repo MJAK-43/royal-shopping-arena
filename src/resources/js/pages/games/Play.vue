@@ -19,6 +19,7 @@ import {
     Volume2,
     VolumeX,
     WandSparkles,
+    X,
 } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useGameExperience } from '@/composables/useGameExperience';
@@ -293,6 +294,7 @@ type CardDefinition = {
     counter_card?: boolean;
 };
 type PowerCard = { id: number; status?: string; price: number; definition: CardDefinition; can_activate?: boolean; windows_label?: string };
+type SpyReport = { activation_id: number; team: string; points: number; stores_count: number; cards: { id: number; name: string }[] };
 type CardAnnouncement = {
     id: number;
     card: string;
@@ -305,6 +307,7 @@ type CardAnnouncement = {
     result: string | null;
     failed: boolean;
     visible_until: string;
+    report?: SpyReport | null;
 };
 type RecentActivation = { id: number; card: string; source: string; targets: string[]; result: string; failed: boolean };
 type PendingCard = {
@@ -339,7 +342,7 @@ const props = defineProps<{
         pending_activations: PendingCard[];
         recent_activations?: RecentActivation[];
         announcement?: CardAnnouncement | null;
-        latest_reveal: { revealed_team_id: number; points: number; cards: { id: number; name: string }[] } | null;
+        latest_reveal: SpyReport | null;
     };
     mall: { stores: MallStore[] };
     finale: null | {
@@ -390,9 +393,13 @@ const cardTargetTeams = ref<number[]>([]);
 const cardTargetStores = ref<number[]>([]);
 const cardError = ref('');
 /** The power card announcement stays on screen during the reaction window and a few seconds after the result. */
+const dismissedAnnouncement = ref('');
+const announcementKey = (announcement: CardAnnouncement) => `${announcement.id}-${announcement.status}`;
 const cardAnnouncement = computed(() => {
     const announcement = props.cards.announcement;
-    return announcement && new Date(announcement.visible_until).getTime() > now.value ? announcement : null;
+    return announcement && new Date(announcement.visible_until).getTime() > now.value && dismissedAnnouncement.value !== announcementKey(announcement)
+        ? announcement
+        : null;
 });
 const announcementSeconds = computed(() =>
     cardAnnouncement.value?.reaction_deadline_at
@@ -999,43 +1006,6 @@ onBeforeUnmount(() => {
                             <p v-if="currentTeam.display_name === currentTeam.name" class="text-xs text-violet-100/45">{{ currentTeam.name }}</p>
                             <p class="text-2xl font-black">{{ currentTeam.points ?? '—' }} <span class="text-xs text-violet-100/50">pts</span></p>
                         </div>
-                    </div>
-                </div>
-            </section>
-
-            <section
-                v-if="cardAnnouncement"
-                :key="`${cardAnnouncement.id}-${cardAnnouncement.status}`"
-                class="card-announcement mt-5 rounded-3xl border p-5 sm:p-6"
-                :class="cardAnnouncement.failed ? 'border-rose-300/40 bg-rose-500/10' : 'border-amber-300/40 bg-amber-300/10'"
-                role="status"
-                aria-live="polite"
-            >
-                <div class="flex flex-wrap items-start gap-4">
-                    <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-amber-300 text-[#2a1241]">
-                        <WandSparkles class="h-6 w-6" />
-                    </span>
-                    <div class="min-w-0 flex-1">
-                        <p class="text-xs font-black uppercase tracking-[0.22em] text-amber-200">Carte pouvoir jouée</p>
-                        <h2 class="mt-1 text-xl font-black sm:text-2xl">
-                            {{ cardAnnouncement.source }} joue « {{ cardAnnouncement.card }} »
-                            <span v-if="cardAnnouncement.targets.length" class="text-rose-200">→ {{ cardAnnouncement.targets.join(', ') }}</span>
-                        </h2>
-                        <p class="mt-1 text-sm text-violet-100/70">{{ cardAnnouncement.description }}</p>
-                        <p
-                            v-if="cardAnnouncement.status === 'pending_reaction'"
-                            class="mt-3 inline-flex rounded-full bg-black/20 px-3 py-1.5 text-sm font-bold text-amber-100"
-                        >
-                            <Timer class="mr-2 h-4 w-4" />
-                            {{ announcementSeconds > 0 ? `Les équipes visées peuvent réagir : ${announcementSeconds} s` : 'Application de l’effet…' }}
-                        </p>
-                        <p
-                            v-else-if="cardAnnouncement.result"
-                            class="mt-3 text-base font-black"
-                            :class="cardAnnouncement.failed ? 'text-rose-200' : 'text-emerald-200'"
-                        >
-                            {{ cardAnnouncement.result }}
-                        </p>
                     </div>
                 </div>
             </section>
@@ -2896,6 +2866,19 @@ onBeforeUnmount(() => {
                 </div>
             </section>
 
+            <section v-if="cards.latest_reveal" class="royal-glass mt-5 border-cyan-300/25 p-5 sm:p-6">
+                <p class="text-xs font-black uppercase tracking-[0.2em] text-cyan-200">
+                    Rapport de l’Espion Royal · visible par votre équipe seulement
+                </p>
+                <h2 class="mt-2 text-xl font-black">{{ cards.latest_reveal.team }}</h2>
+                <p class="mt-1 text-lg font-black text-cyan-100">
+                    {{ cards.latest_reveal.points }} points · {{ cards.latest_reveal.stores_count }} boutique(s)
+                </p>
+                <p class="mt-1 text-sm text-cyan-100/70">
+                    Cartes : {{ cards.latest_reveal.cards.map((card) => card.name).join(', ') || 'aucune carte' }}
+                </p>
+            </section>
+
             <section v-if="cards.inventory.length" class="royal-glass mt-5 p-5 sm:p-6">
                 <div class="flex items-center gap-3">
                     <WandSparkles class="h-7 w-7 text-amber-300" />
@@ -2959,10 +2942,6 @@ onBeforeUnmount(() => {
                         </div>
                     </article>
                 </div>
-                <div v-if="cards.latest_reveal" class="mt-5 rounded-2xl border border-cyan-300/20 bg-cyan-300/10 p-4">
-                    <p class="font-black">Rapport de l’Espion Royal · {{ cards.latest_reveal.points }} points</p>
-                    <p class="mt-2 text-sm text-cyan-100/70">{{ cards.latest_reveal.cards.map((card) => card.name).join(', ') || 'Aucune carte' }}</p>
-                </div>
             </section>
 
             <section v-if="viewer.is_staff" class="royal-glass mt-5 flex flex-wrap items-center gap-3 p-4">
@@ -2994,21 +2973,85 @@ onBeforeUnmount(() => {
                 </button>
             </section>
         </div>
+        <Teleport to="body">
+            <Transition name="card-popup">
+                <div
+                    v-if="cardAnnouncement"
+                    :key="announcementKey(cardAnnouncement)"
+                    class="fixed inset-x-0 top-3 z-[60] flex justify-center px-3 sm:top-6"
+                    role="alertdialog"
+                    aria-live="assertive"
+                    :aria-label="`Carte pouvoir : ${cardAnnouncement.card}`"
+                >
+                    <div
+                        class="w-full max-w-lg rounded-3xl border-2 bg-[#1b0b2e]/95 p-5 text-white shadow-2xl shadow-black/60 backdrop-blur-xl"
+                        :class="cardAnnouncement.failed ? 'border-rose-300/70' : 'border-amber-300/80'"
+                    >
+                        <div class="flex items-start gap-4">
+                            <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-amber-300 text-[#2a1241]">
+                                <WandSparkles class="h-6 w-6" />
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <p class="text-xs font-black uppercase tracking-[0.22em] text-amber-200">Carte pouvoir jouée</p>
+                                <h2 class="mt-1 text-lg font-black leading-snug sm:text-xl">
+                                    {{ cardAnnouncement.source }} joue « {{ cardAnnouncement.card }} »
+                                </h2>
+                                <p v-if="cardAnnouncement.targets.length" class="mt-1 text-sm font-bold text-rose-200">
+                                    Équipe(s) visée(s) : {{ cardAnnouncement.targets.join(', ') }}
+                                </p>
+                                <p class="mt-2 text-sm text-violet-100/75">{{ cardAnnouncement.description }}</p>
+                            </div>
+                            <button
+                                type="button"
+                                class="-mr-1 -mt-1 rounded-full p-2 text-violet-100/60 hover:bg-white/10 hover:text-white"
+                                aria-label="Fermer la notification"
+                                @click="dismissedAnnouncement = announcementKey(cardAnnouncement)"
+                            >
+                                <X class="h-5 w-5" />
+                            </button>
+                        </div>
+                        <p
+                            v-if="cardAnnouncement.status === 'pending_reaction'"
+                            class="mt-4 flex items-center rounded-2xl bg-black/25 px-4 py-2.5 text-sm font-bold text-amber-100"
+                        >
+                            <Timer class="mr-2 h-4 w-4 shrink-0" />
+                            {{ announcementSeconds > 0 ? `Les équipes visées peuvent réagir : ${announcementSeconds} s` : 'Application de l’effet…' }}
+                        </p>
+                        <p
+                            v-else-if="cardAnnouncement.result"
+                            class="mt-4 rounded-2xl px-4 py-2.5 text-base font-black"
+                            :class="cardAnnouncement.failed ? 'bg-rose-500/15 text-rose-100' : 'bg-emerald-400/15 text-emerald-100'"
+                        >
+                            {{ cardAnnouncement.result }}
+                        </p>
+                        <div v-if="cardAnnouncement.report" class="mt-3 rounded-2xl border border-cyan-300/30 bg-cyan-300/10 p-4">
+                            <p class="text-xs font-black uppercase tracking-[0.18em] text-cyan-200">
+                                Rapport secret · {{ cardAnnouncement.report.team }}
+                            </p>
+                            <p class="mt-2 text-lg font-black">
+                                {{ cardAnnouncement.report.points }} points · {{ cardAnnouncement.report.stores_count }} boutique(s)
+                            </p>
+                            <p class="mt-1 text-sm text-cyan-100/80">
+                                Cartes : {{ cardAnnouncement.report.cards.map((card) => card.name).join(', ') || 'aucune carte' }}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </Transition>
+        </Teleport>
     </main>
 </template>
 
 <style scoped>
-.card-announcement {
-    animation: card-announcement-in 0.45s ease-out;
+.card-popup-enter-active,
+.card-popup-leave-active {
+    transition:
+        transform 0.35s ease,
+        opacity 0.35s ease;
 }
-@keyframes card-announcement-in {
-    from {
-        transform: translateY(-8px) scale(0.98);
-        opacity: 0;
-    }
-    to {
-        transform: none;
-        opacity: 1;
-    }
+.card-popup-enter-from,
+.card-popup-leave-to {
+    transform: translateY(-24px) scale(0.96);
+    opacity: 0;
 }
 </style>

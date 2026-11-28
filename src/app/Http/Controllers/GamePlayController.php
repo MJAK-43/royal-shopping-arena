@@ -684,6 +684,19 @@ class GamePlayController extends Controller
 
         $latestReveal = $participant ? CardActivation::query()->where('game_session_id', $game->id)->where('source_team_id', $participant->team_id)
             ->where('status', 'resolved')->whereHas('instance.stock.definition', fn ($query) => $query->where('key', 'royal_spy'))->latest('id')->first() : null;
+        // The spy's report, private to the team that played it, with the name of the spied team.
+        $spyReport = $latestReveal && isset($latestReveal->effect_payload['revealed_team_id']) ? [
+            'activation_id' => $latestReveal->id,
+            'team' => $teamPlayerNames[$latestReveal->effect_payload['revealed_team_id']]
+                ?? $game->teams()->whereKey($latestReveal->effect_payload['revealed_team_id'])->value('name'),
+            'points' => (int) ($latestReveal->effect_payload['points'] ?? 0),
+            'stores_count' => $game->stores()->where('owner_team_id', $latestReveal->effect_payload['revealed_team_id'])->count(),
+            'cards' => $latestReveal->effect_payload['cards'] ?? [],
+        ] : null;
+
+        if ($cardAnnouncement && $spyReport && $spyReport['activation_id'] === $cardAnnouncement['id']) {
+            $cardAnnouncement['report'] = $spyReport;
+        }
 
         $teams = $game->teams()->withCount('stores')->get(['id', 'name', 'color', 'points', 'status', 'is_immune']);
         $finalRanking = $game->status === GameStatus::Completed
@@ -776,7 +789,7 @@ class GamePlayController extends Controller
                 'pending_activations' => $pendingCards,
                 'recent_activations' => $recentActivations,
                 'announcement' => $cardAnnouncement,
-                'latest_reveal' => $latestReveal?->effect_payload,
+                'latest_reveal' => $spyReport,
             ],
         ]);
     }

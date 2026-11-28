@@ -405,4 +405,34 @@ class RestartCardsAndVarietyTest extends TestCase
         $this->actingAs($organizer)->get(route('games.play', $game))->assertOk()
             ->assertInertia(fn ($page) => $page->where('cards.announcement', null));
     }
+
+    public function test_the_spy_report_names_the_spied_team_and_stays_private_to_its_player(): void
+    {
+        ['game' => $game, 'players' => $players] = $this->createGame(3);
+        $game->update(['current_phase' => GamePhaseType::StoreDistribution]);
+        $spy = $this->giveCard($game, $players[0]['model']->team_id, 'royal_spy');
+        $this->giveCard($game, $players[1]['model']->team_id, 'black_market');
+        $players[1]['model']->team->update(['points' => 1250]);
+
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->post(route('games.cards.activate', $game), [
+            'card_instance_id' => $spy->id,
+            'target_team_ids' => [$players[1]['model']->team_id],
+            'idempotency_key' => 'spy-report',
+        ])->assertSessionHasNoErrors();
+
+        // The spy's team, which has no card left, still sees the report, in the notification and on the page.
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('cards.inventory', [])
+                ->where('cards.latest_reveal.team', 'Capitaine 1')
+                ->where('cards.latest_reveal.points', 1250)
+                ->where('cards.latest_reveal.cards.0.name', 'Marché Noir')
+                ->where('cards.announcement.report.team', 'Capitaine 1'));
+
+        // The other players see that a spy was played, not what it revealed.
+        $this->withCookie('rsa_reconnect', $players[2]['token'])->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('cards.announcement.card', 'Espion Royal')
+                ->where('cards.announcement.targets', ['Capitaine 1'])
+                ->missing('cards.announcement.report')
+                ->where('cards.latest_reveal', null));
+    }
 }
