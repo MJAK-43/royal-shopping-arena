@@ -2,6 +2,8 @@
 import { Head, Link, router } from '@inertiajs/vue3';
 import {
     Camera,
+    Volume2,
+    VolumeX,
     ArrowLeftRight,
     CheckCircle2,
     Crown,
@@ -21,6 +23,7 @@ import {
 import QRCode from 'qrcode';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { echo } from '@/lib/echo';
+import { useGameExperience } from '@/composables/useGameExperience';
 import PlayerAvatar from '@/components/PlayerAvatar.vue';
 import TeamAvatar from '@/components/TeamAvatar.vue';
 
@@ -130,6 +133,14 @@ const qrOpen = ref(false);
 const busy = ref(false);
 const teamError = ref('');
 const photoError = ref('');
+// The lobby has its own calm music, started on the first touch.
+const { soundEnabled, toggleSound, music } = useGameExperience();
+watch(
+    () => props.game.status,
+    (status) => music(status === 'lobby' ? 'lobby' : null, props.viewer.is_staff ? 0.1 : 0.05),
+    { immediate: true },
+);
+onBeforeUnmount(() => music(null));
 const photoBusy = ref(false);
 const hasPhoto = (avatar: string | null | undefined) => (avatar ?? '').startsWith('photo:');
 
@@ -302,6 +313,16 @@ onBeforeUnmount(() => {
                 >
                     <Crown class="h-5 w-5" /> ROYAL SHOPPING ARENA
                 </Link>
+                <button
+                    type="button"
+                    class="grid h-10 w-10 place-items-center rounded-full border border-white/10 bg-white/5 text-violet-100 hover:bg-white/10"
+                    :aria-label="soundEnabled ? 'Couper la musique et les sons' : 'Activer la musique et les sons'"
+                    :aria-pressed="soundEnabled"
+                    @click="toggleSound"
+                >
+                    <Volume2 v-if="soundEnabled" class="h-5 w-5" />
+                    <VolumeX v-else class="h-5 w-5" />
+                </button>
                 <span class="rounded-full border border-emerald-300/20 bg-emerald-400/10 px-4 py-2 text-sm font-semibold text-emerald-300"
                     ><span class="mr-2 inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-300" />{{
                         game.status === 'lobby'

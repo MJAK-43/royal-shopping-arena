@@ -1,4 +1,5 @@
 import { ref } from 'vue';
+import { type MusicTheme, playFanfare, playMusic, stopMusic } from '@/lib/music';
 
 type Cue = 'phase' | 'success' | 'warning' | 'mystery' | 'victory';
 type AudioWindow = Window & typeof globalThis & { webkitAudioContext?: typeof AudioContext };
@@ -17,6 +18,8 @@ const storedSound = readSoundPreference();
 const soundEnabled = ref(storedSound);
 let audioContext: AudioContext | null = null;
 let unlockListenersInstalled = false;
+/** The music the page asked for, started as soon as sound is allowed. */
+let wantedMusic: { theme: MusicTheme | null; level: number } = { theme: null, level: 0.06 };
 
 const frequencies: Record<Cue, number[]> = {
     phase: [392, 523],
@@ -55,6 +58,7 @@ const unlockAudio = async () => {
             await context.resume();
         }
 
+        if (context.state === 'running' && wantedMusic.theme) playMusic(context, wantedMusic.theme, wantedMusic.level);
         return context.state === 'running';
     } catch {
         return false;
@@ -112,10 +116,27 @@ export function useGameExperience() {
 
         if (soundEnabled.value) {
             await cue('success');
-        } else if (audioContext?.state === 'running') {
-            await audioContext.suspend();
+            if (wantedMusic.theme) playMusic(getAudioContext(), wantedMusic.theme, wantedMusic.level);
+        } else {
+            stopMusic();
+            if (audioContext?.state === 'running') await audioContext.suspend();
         }
     };
 
-    return { soundEnabled, toggleSound, cue, unlock };
+    /** Background music for the current moment of the game (null for silence); quieter on players' phones. */
+    const music = (theme: MusicTheme | null, level = 0.06) => {
+        wantedMusic = { theme, level };
+        if (!soundEnabled.value || !theme) {
+            stopMusic();
+            return;
+        }
+        playMusic(getAudioContext(), theme, level);
+    };
+
+    const fanfare = async () => {
+        if (!soundEnabled.value || !(await unlock())) return;
+        playFanfare(getAudioContext());
+    };
+
+    return { soundEnabled, toggleSound, cue, unlock, music, fanfare };
 }

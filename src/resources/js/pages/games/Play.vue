@@ -23,6 +23,7 @@ import {
 } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useGameExperience } from '@/composables/useGameExperience';
+import type { MusicTheme } from '@/lib/music';
 import { echo } from '@/lib/echo';
 import LogicPuzzleInteraction, { type LogicPuzzleMetadata } from '@/components/LogicPuzzleInteraction.vue';
 import MemoryPairsGame, { type MemoryGameState } from '@/components/MemoryPairsGame.vue';
@@ -374,7 +375,26 @@ const props = defineProps<{
 const now = ref(Date.now());
 const busy = ref(false);
 const showMall = ref(false);
-const { soundEnabled, toggleSound, cue, unlock } = useGameExperience();
+const { soundEnabled, toggleSound, cue, unlock, music, fanfare } = useGameExperience();
+/** The background music follows the moment of the game; the main screen plays it louder than the phones. */
+const musicTheme = computed<MusicTheme | null>(() => {
+    if (props.game.status !== 'in_progress') return null;
+    if (props.game.is_final) return 'final';
+    const phase = props.game.current_phase?.value ?? '';
+    if (['auction', 'advantage_reveal'].includes(phase)) return 'auction';
+    if (phase === 'inauguration') return 'game';
+    if (['power_shop', 'surprise_event'].includes(phase)) return 'shop';
+    if (['liquidation', 'resolution', 'first_liquidation_selection', 'opponent_selection'].includes(phase)) return 'liquidation';
+    return 'calm';
+});
+watch(musicTheme, (theme) => music(theme, props.viewer.is_staff ? 0.1 : 0.05), { immediate: true });
+watch(
+    () => props.game.status,
+    (status, previous) => {
+        if (status === 'completed' && previous && previous !== 'completed') void fanfare();
+    },
+);
+onBeforeUnmount(() => music(null));
 const bidAmount = ref<number | null>(props.phase_data.own_bid ?? null);
 const answer = ref<string | number>(props.phase_data.mini_game?.own_answer ?? '');
 const actionError = ref('');
