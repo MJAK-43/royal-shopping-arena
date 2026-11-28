@@ -339,6 +339,8 @@ const props = defineProps<{
         name: string;
         status: string;
         current_round: number;
+        is_final?: boolean;
+        finalists?: { id: number; name: string; color: string; avatar: string | null }[];
         current_phase: { value: string; label: string } | null;
         state_version: number;
         phase_deadline_at: string | null;
@@ -1031,6 +1033,26 @@ onBeforeUnmount(() => {
                         </div>
                     </div>
                 </div>
+            </section>
+
+            <section
+                v-if="game.is_final && game.status !== 'completed' && game.finalists?.length === 2"
+                class="final-banner relative mt-5 overflow-hidden rounded-[2rem] border-2 border-amber-300/70 bg-gradient-to-r from-[#3b1405] via-[#2a0d3e] to-[#3b1405] p-5 text-center sm:p-8"
+            >
+                <p class="text-xs font-black uppercase tracking-[0.35em] text-amber-200">Manche finale</p>
+                <h2 class="royal-title royal-gold-text mt-1 text-4xl font-black sm:text-6xl">FINALE</h2>
+                <div class="mt-5 flex items-center justify-center gap-4 sm:gap-10">
+                    <div class="final-banner__team flex min-w-0 flex-col items-center">
+                        <TeamAvatar :avatar="game.finalists[0].avatar" :color="game.finalists[0].color" size="lg" />
+                        <strong class="mt-2 max-w-[8rem] truncate sm:max-w-[12rem] sm:text-xl">{{ game.finalists[0].name }}</strong>
+                    </div>
+                    <span class="final-banner__versus text-3xl font-black text-rose-300 sm:text-5xl">VS</span>
+                    <div class="final-banner__team final-banner__team--right flex min-w-0 flex-col items-center">
+                        <TeamAvatar :avatar="game.finalists[1].avatar" :color="game.finalists[1].color" size="lg" />
+                        <strong class="mt-2 max-w-[8rem] truncate sm:max-w-[12rem] sm:text-xl">{{ game.finalists[1].name }}</strong>
+                    </div>
+                </div>
+                <p class="mt-5 text-sm font-bold text-amber-100/80 sm:text-base">Le vainqueur de ce jeu remporte le ROYAL SHOPPING ARENA.</p>
             </section>
 
             <section
@@ -3199,6 +3221,53 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.final-banner {
+    box-shadow: 0 0 60px rgba(252, 211, 77, 0.2);
+}
+.final-banner__team {
+    animation: final-slide-left 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.final-banner__team--right {
+    animation-name: final-slide-right;
+}
+.final-banner__versus {
+    animation: final-versus 1.4s ease-in-out infinite;
+}
+@keyframes final-slide-left {
+    from {
+        transform: translateX(-60px);
+        opacity: 0;
+    }
+    to {
+        transform: none;
+        opacity: 1;
+    }
+}
+@keyframes final-slide-right {
+    from {
+        transform: translateX(60px);
+        opacity: 0;
+    }
+    to {
+        transform: none;
+        opacity: 1;
+    }
+}
+@keyframes final-versus {
+    0%,
+    100% {
+        transform: scale(1);
+    }
+    50% {
+        transform: scale(1.18);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .final-banner__team,
+    .final-banner__versus {
+        animation: none;
+    }
+}
 .card-stage-enter-active,
 .card-stage-leave-active {
     transition: opacity 0.35s ease;

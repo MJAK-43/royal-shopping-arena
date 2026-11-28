@@ -27,6 +27,7 @@ final class AdvanceGamePhase
         private readonly LiquidationEngine $liquidations,
         private readonly PowerShopEngine $shop,
         private readonly SpecialEventEngine $specialEvents,
+        private readonly FinalRound $finals,
     ) {}
 
     public function handle(GameSession $game, int $expectedVersion, string $idempotencyKey, ?User $actor = null): GameSession
@@ -68,8 +69,23 @@ final class AdvanceGamePhase
                 }
             }
 
+            $replayFinal = false;
             if ($current === GamePhaseType::Ranking) {
-                $this->ranking->resolve($game);
+                $session = $this->ranking->resolve($game);
+                if ($this->finals->isFinal($game)) {
+                    if ($session->winner_tie_break) {
+                        // A tie in the final: another final game settles it.
+                        $replayFinal = true;
+                    } else {
+                        $game->phases()->whereNull('completed_at')->latest('id')->first()?->update(['completed_at' => $now]);
+                        $game->rounds()->where('number', $game->current_round)->update(['completed_at' => $now]);
+                        $this->finals->crown($game, $game->teams()->findOrFail($session->winner_team_id));
+                        $game->increment('state_version');
+                        $this->events->record($game, 'final.won', ['winner_team_id' => $session->winner_team_id], $idempotencyKey, $actor);
+
+                        return $game->fresh();
+                    }
+                }
             }
 
             if ($current === GamePhaseType::SurpriseEvent) {
@@ -153,7 +169,7 @@ final class AdvanceGamePhase
                 ? $this->auctions->resolve($game)
                 : null;
             $game->phases()->whereNull('completed_at')->latest('id')->firstOrFail()->update(['completed_at' => $now]);
-            $next = GamePhasePlan::next($current);
+            $next = $replayFinal ? null : GamePhasePlan::next($current);
             $roundNumber = $game->current_round;
 
             if (! $next) {
@@ -163,6 +179,11 @@ final class AdvanceGamePhase
                 $next = GamePhasePlan::first();
                 $game->teams()->update(['is_immune' => false]);
                 $game->stores()->whereNotNull('immune_until_round')->where('immune_until_round', '<', $roundNumber)->update(['immune_until_round' => null]);
+                // Two teams left: the round is the final, straight to its decisive game.
+                if ($this->finals->shouldStart($game)) {
+                    $this->finals->prepare($game, $round);
+                    $next = GamePhaseType::Inauguration;
+                }
             } else {
                 $round = $game->rounds()->where('number', $roundNumber)->firstOrFail();
             }

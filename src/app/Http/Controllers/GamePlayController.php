@@ -764,6 +764,15 @@ class GamePlayController extends Controller
                 'name' => $game->name,
                 'status' => $game->status->value,
                 'current_round' => $game->current_round,
+                // The final: the two finalists face each other in one decisive game.
+                'is_final' => (bool) $round?->is_final,
+                'finalists' => $round?->is_final ? $game->teams()->where('status', 'active')->orderBy('id')->get(['id', 'name', 'color'])
+                    ->map(fn ($team) => [
+                        'id' => $team->id,
+                        'name' => $teamPlayerNames[$team->id] ?? $team->name,
+                        'color' => $team->color,
+                        'avatar' => $teamAvatars[$team->id] ?? null,
+                    ]) : [],
                 'current_phase' => $game->current_phase ? [
                     'value' => $game->current_phase->value,
                     'label' => $game->current_phase->label(),
