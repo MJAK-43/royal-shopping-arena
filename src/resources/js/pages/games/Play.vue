@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import {
     Crown,
     Gavel,
@@ -308,6 +308,8 @@ type CardAnnouncement = {
     failed: boolean;
     visible_until: string;
     report?: SpyReport | null;
+    source_team?: { avatar: string | null; color: string | null };
+    target_teams?: { name: string; avatar: string | null; color: string | null }[];
 };
 type RecentActivation = { id: number; card: string; source: string; targets: string[]; result: string; failed: boolean };
 type PendingCard = {
@@ -394,6 +396,16 @@ const cardTargetStores = ref<number[]>([]);
 const cardError = ref('');
 /** The power card announcement stays on screen during the reaction window and a few seconds after the result. */
 const dismissedAnnouncement = ref('');
+const page = usePage();
+const conflictMessage = ref('');
+watch(
+    () => (page.props.errors as Record<string, string> | undefined)?.conflict,
+    (message) => {
+        if (!message) return;
+        conflictMessage.value = message;
+        window.setTimeout(() => (conflictMessage.value = ''), 6000);
+    },
+);
 const announcementKey = (announcement: CardAnnouncement) => `${announcement.id}-${announcement.status}`;
 const cardAnnouncement = computed(() => {
     const announcement = props.cards.announcement;
@@ -2974,9 +2986,76 @@ onBeforeUnmount(() => {
             </section>
         </div>
         <Teleport to="body">
+            <!-- Main screen: a large centred announcement with the teams' avatars. -->
+            <Transition name="card-stage">
+                <div
+                    v-if="cardAnnouncement && viewer.is_staff"
+                    :key="`stage-${announcementKey(cardAnnouncement)}`"
+                    class="fixed inset-0 z-[60] grid place-items-center bg-[#09030f]/75 p-4 backdrop-blur-sm"
+                    role="alertdialog"
+                    aria-live="assertive"
+                    :aria-label="`Carte pouvoir : ${cardAnnouncement.card}`"
+                    @click.self="dismissedAnnouncement = announcementKey(cardAnnouncement)"
+                >
+                    <div
+                        class="card-stage relative w-full max-w-3xl overflow-hidden rounded-[2.5rem] border-2 bg-gradient-to-br from-[#2b1146] via-[#1b0b2e] to-[#0f0620] p-6 text-center text-white shadow-[0_0_80px_rgba(252,211,77,0.25)] sm:p-10"
+                        :class="cardAnnouncement.failed ? 'border-rose-300/70' : 'border-amber-300/80'"
+                    >
+                        <span class="card-stage__rays" aria-hidden="true" />
+                        <button
+                            type="button"
+                            class="absolute right-4 top-4 rounded-full p-2 text-violet-100/60 hover:bg-white/10 hover:text-white"
+                            aria-label="Fermer l’annonce"
+                            @click="dismissedAnnouncement = announcementKey(cardAnnouncement)"
+                        >
+                            <X class="h-6 w-6" />
+                        </button>
+                        <p class="relative text-sm font-black uppercase tracking-[0.3em] text-amber-200">Carte pouvoir jouée</p>
+                        <h2 class="royal-title relative mt-2 text-4xl font-black sm:text-6xl">{{ cardAnnouncement.card }}</h2>
+                        <div class="relative mt-8 flex flex-wrap items-center justify-center gap-4 sm:gap-8">
+                            <div class="card-stage__team">
+                                <TeamAvatar :avatar="cardAnnouncement.source_team?.avatar" :color="cardAnnouncement.source_team?.color" size="lg" />
+                                <strong class="mt-3 block max-w-[10rem] truncate text-lg">{{ cardAnnouncement.source }}</strong>
+                            </div>
+                            <div class="card-stage__card grid h-24 w-24 place-items-center rounded-3xl bg-amber-300 text-[#2a1241] sm:h-28 sm:w-28">
+                                <WandSparkles class="h-12 w-12" />
+                            </div>
+                            <template v-if="cardAnnouncement.target_teams?.length">
+                                <span class="card-stage__arrow text-4xl font-black text-rose-300" aria-hidden="true">→</span>
+                                <div
+                                    v-for="target in cardAnnouncement.target_teams"
+                                    :key="target.name"
+                                    class="card-stage__team"
+                                    :class="{ 'card-stage__team--hit': cardAnnouncement.hostile }"
+                                >
+                                    <TeamAvatar :avatar="target.avatar" :color="target.color" size="lg" />
+                                    <strong class="mt-3 block max-w-[10rem] truncate text-lg text-rose-100">{{ target.name }}</strong>
+                                </div>
+                            </template>
+                        </div>
+                        <p class="relative mx-auto mt-8 max-w-xl text-lg text-violet-100/80">{{ cardAnnouncement.description }}</p>
+                        <p
+                            v-if="cardAnnouncement.status === 'pending_reaction'"
+                            class="relative mx-auto mt-6 inline-flex items-center rounded-full bg-black/30 px-6 py-3 text-xl font-black text-amber-100"
+                        >
+                            <Timer class="mr-3 h-6 w-6" />
+                            {{ announcementSeconds > 0 ? `Réaction possible : ${announcementSeconds} s` : 'Application de l’effet…' }}
+                        </p>
+                        <p
+                            v-else-if="cardAnnouncement.result"
+                            class="card-stage__result relative mx-auto mt-6 inline-block rounded-2xl px-6 py-3 text-2xl font-black"
+                            :class="cardAnnouncement.failed ? 'bg-rose-500/20 text-rose-100' : 'bg-emerald-400/20 text-emerald-100'"
+                        >
+                            {{ cardAnnouncement.result }}
+                        </p>
+                    </div>
+                </div>
+            </Transition>
+
+            <!-- Players' phones: a notification at the top of the screen. -->
             <Transition name="card-popup">
                 <div
-                    v-if="cardAnnouncement"
+                    v-if="cardAnnouncement && !viewer.is_staff"
                     :key="announcementKey(cardAnnouncement)"
                     class="fixed inset-x-0 top-3 z-[60] flex justify-center px-3 sm:top-6"
                     role="alertdialog"
@@ -2987,19 +3066,13 @@ onBeforeUnmount(() => {
                         class="w-full max-w-lg rounded-3xl border-2 bg-[#1b0b2e]/95 p-5 text-white shadow-2xl shadow-black/60 backdrop-blur-xl"
                         :class="cardAnnouncement.failed ? 'border-rose-300/70' : 'border-amber-300/80'"
                     >
-                        <div class="flex items-start gap-4">
-                            <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-amber-300 text-[#2a1241]">
-                                <WandSparkles class="h-6 w-6" />
-                            </span>
+                        <div class="flex items-start gap-3">
+                            <TeamAvatar :avatar="cardAnnouncement.source_team?.avatar" :color="cardAnnouncement.source_team?.color" size="sm" />
                             <div class="min-w-0 flex-1">
                                 <p class="text-xs font-black uppercase tracking-[0.22em] text-amber-200">Carte pouvoir jouée</p>
                                 <h2 class="mt-1 text-lg font-black leading-snug sm:text-xl">
                                     {{ cardAnnouncement.source }} joue « {{ cardAnnouncement.card }} »
                                 </h2>
-                                <p v-if="cardAnnouncement.targets.length" class="mt-1 text-sm font-bold text-rose-200">
-                                    Équipe(s) visée(s) : {{ cardAnnouncement.targets.join(', ') }}
-                                </p>
-                                <p class="mt-2 text-sm text-violet-100/75">{{ cardAnnouncement.description }}</p>
                             </div>
                             <button
                                 type="button"
@@ -3010,6 +3083,17 @@ onBeforeUnmount(() => {
                                 <X class="h-5 w-5" />
                             </button>
                         </div>
+                        <div v-if="cardAnnouncement.target_teams?.length" class="mt-3 flex flex-wrap items-center gap-2">
+                            <span class="text-sm font-bold text-rose-200">Visé(s) :</span>
+                            <span
+                                v-for="target in cardAnnouncement.target_teams"
+                                :key="target.name"
+                                class="inline-flex items-center gap-2 rounded-full bg-white/5 py-1 pl-1 pr-3 text-sm font-bold"
+                            >
+                                <TeamAvatar :avatar="target.avatar" :color="target.color" />{{ target.name }}
+                            </span>
+                        </div>
+                        <p class="mt-2 text-sm text-violet-100/75">{{ cardAnnouncement.description }}</p>
                         <p
                             v-if="cardAnnouncement.status === 'pending_reaction'"
                             class="mt-4 flex items-center rounded-2xl bg-black/25 px-4 py-2.5 text-sm font-bold text-amber-100"
@@ -3038,11 +3122,140 @@ onBeforeUnmount(() => {
                     </div>
                 </div>
             </Transition>
+
+            <!-- An action refused because the game changed meanwhile. -->
+            <Transition name="card-popup">
+                <div v-if="conflictMessage" class="fixed inset-x-0 bottom-4 z-[70] flex justify-center px-3">
+                    <p
+                        class="flex max-w-lg items-center gap-3 rounded-2xl border border-amber-300/40 bg-[#1b0b2e]/95 px-4 py-3 text-sm font-bold text-amber-100 shadow-2xl"
+                        role="status"
+                    >
+                        {{ conflictMessage }}
+                        <button
+                            type="button"
+                            class="rounded-full p-1 text-violet-100/60 hover:text-white"
+                            aria-label="Fermer"
+                            @click="conflictMessage = ''"
+                        >
+                            <X class="h-4 w-4" />
+                        </button>
+                    </p>
+                </div>
+            </Transition>
         </Teleport>
     </main>
 </template>
 
 <style scoped>
+.card-stage-enter-active,
+.card-stage-leave-active {
+    transition: opacity 0.35s ease;
+}
+.card-stage-enter-from,
+.card-stage-leave-to {
+    opacity: 0;
+}
+.card-stage-enter-active .card-stage {
+    animation: card-stage-in 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+.card-stage__rays {
+    position: absolute;
+    inset: -50%;
+    background: conic-gradient(from 0deg, transparent, rgba(252, 211, 77, 0.12), transparent 30%, rgba(167, 139, 250, 0.14), transparent 60%);
+    animation: card-stage-spin 9s linear infinite;
+    pointer-events: none;
+}
+.card-stage__card {
+    position: relative;
+    box-shadow: 0 0 0 0 rgba(252, 211, 77, 0.6);
+    animation: card-stage-glow 1.6s ease-in-out infinite;
+}
+.card-stage__team {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    animation: card-stage-pop 0.6s ease-out both;
+}
+.card-stage__team--hit {
+    animation:
+        card-stage-pop 0.6s ease-out both,
+        card-stage-shake 0.5s ease-in-out 0.7s 2;
+}
+.card-stage__arrow {
+    animation: card-stage-arrow 1.2s ease-in-out infinite;
+}
+.card-stage__result {
+    animation: card-stage-pop 0.5s ease-out both;
+}
+@keyframes card-stage-in {
+    from {
+        transform: scale(0.7) rotate(-2deg);
+        opacity: 0;
+    }
+    to {
+        transform: none;
+        opacity: 1;
+    }
+}
+@keyframes card-stage-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+@keyframes card-stage-glow {
+    0%,
+    100% {
+        box-shadow: 0 0 0 0 rgba(252, 211, 77, 0.55);
+        transform: scale(1);
+    }
+    50% {
+        box-shadow: 0 0 0 18px rgba(252, 211, 77, 0);
+        transform: scale(1.06);
+    }
+}
+@keyframes card-stage-pop {
+    from {
+        transform: scale(0.4);
+        opacity: 0;
+    }
+    to {
+        transform: none;
+        opacity: 1;
+    }
+}
+@keyframes card-stage-shake {
+    0%,
+    100% {
+        transform: translateX(0);
+    }
+    25% {
+        transform: translateX(-8px) rotate(-3deg);
+    }
+    75% {
+        transform: translateX(8px) rotate(3deg);
+    }
+}
+@keyframes card-stage-arrow {
+    0%,
+    100% {
+        transform: translateX(0);
+    }
+    50% {
+        transform: translateX(8px);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .card-stage__rays,
+    .card-stage__card,
+    .card-stage__team,
+    .card-stage__team--hit,
+    .card-stage__arrow,
+    .card-stage__result,
+    .card-stage-enter-active .card-stage {
+        animation: none;
+    }
+}
 .card-popup-enter-active,
 .card-popup-leave-active {
     transition:

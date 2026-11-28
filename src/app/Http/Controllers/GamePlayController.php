@@ -662,6 +662,13 @@ class GamePlayController extends Controller
             'source' => $teamPlayerNames[$lastActivation->source_team_id] ?? $game->teams()->whereKey($lastActivation->source_team_id)->value('name'),
             'targets' => collect($lastActivation->target_team_ids ?? [])
                 ->map(fn ($id) => $teamPlayerNames[$id] ?? $game->teams()->whereKey($id)->value('name') ?? '—')->values(),
+            // Avatars and colours, for the main screen's animated announcement.
+            'source_team' => ['avatar' => $teamAvatars[$lastActivation->source_team_id] ?? null, 'color' => $game->teams()->whereKey($lastActivation->source_team_id)->value('color')],
+            'target_teams' => collect($lastActivation->target_team_ids ?? [])->map(fn ($id) => [
+                'name' => $teamPlayerNames[$id] ?? $game->teams()->whereKey($id)->value('name') ?? '—',
+                'avatar' => $teamAvatars[$id] ?? null,
+                'color' => $game->teams()->whereKey($id)->value('color'),
+            ])->values(),
             'status' => $lastActivation->status->value,
             'reaction_deadline_at' => $lastActivation->reaction_deadline_at?->toIso8601String(),
             'result' => $lastActivation->status->value === 'resolved'
@@ -683,7 +690,9 @@ class GamePlayController extends Controller
             ])->values() : collect();
 
         $latestReveal = $participant ? CardActivation::query()->where('game_session_id', $game->id)->where('source_team_id', $participant->team_id)
-            ->where('status', 'resolved')->whereHas('instance.stock.definition', fn ($query) => $query->where('key', 'royal_spy'))->latest('id')->first() : null;
+            ->where('status', 'resolved')->whereHas('instance.stock.definition', fn ($query) => $query->where('key', 'royal_spy'))
+            // The report shows the spied team at that moment: it is kept for the round only.
+            ->where('game_round_id', $round?->id)->latest('id')->first() : null;
         // The spy's report, private to the team that played it, with the name of the spied team.
         $spyReport = $latestReveal && isset($latestReveal->effect_payload['revealed_team_id']) ? [
             'activation_id' => $latestReveal->id,

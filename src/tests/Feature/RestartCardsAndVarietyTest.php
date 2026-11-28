@@ -435,4 +435,36 @@ class RestartCardsAndVarietyTest extends TestCase
                 ->missing('cards.announcement.report')
                 ->where('cards.latest_reveal', null));
     }
+
+    public function test_an_organiser_click_on_a_game_that_changed_meanwhile_gets_a_readable_message(): void
+    {
+        ['game' => $game, 'organizer' => $organizer] = $this->createGame(2);
+        $stale = $game->state_version;
+        $game->increment('state_version');
+
+        $this->actingAs($organizer)->from(route('games.play', $game))->withHeaders(['X-Inertia' => 'true'])
+            ->post(route('games.advance', $game), ['expected_version' => $stale, 'idempotency_key' => 'stale-advance'])
+            ->assertRedirect(route('games.play', $game))
+            ->assertSessionHasErrors(['conflict' => 'La partie a changé entre-temps : la page est à jour, recommencez si besoin.']);
+
+        // A JSON client (a computer player) still gets the plain conflict status.
+        $this->flushHeaders()->actingAs($organizer)->postJson(route('games.advance', $game), ['expected_version' => $stale, 'idempotency_key' => 'stale-advance-json'])
+            ->assertStatus(409);
+    }
+
+    public function test_the_spy_report_is_kept_for_the_round_it_was_played_in(): void
+    {
+        ['game' => $game, 'players' => $players] = $this->createGame(3);
+        $game->update(['current_phase' => GamePhaseType::StoreDistribution]);
+        $spy = $this->giveCard($game, $players[0]['model']->team_id, 'royal_spy');
+        app(CardActivationEngine::class)->activate($game->fresh(), $players[0]['model'], $spy->id, [$players[1]['model']->team_id], [], 'spy-round');
+
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('cards.latest_reveal.team', 'Capitaine 1'));
+
+        $game->rounds()->create(['number' => 2, 'started_at' => now()]);
+        $game->update(['current_round' => 2]);
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('cards.latest_reveal', null));
+    }
 }
