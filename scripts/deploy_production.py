@@ -75,6 +75,7 @@ SESSION_DOMAIN={DOMAIN}
 SESSION_SECURE_COOKIE=true
 BROADCAST_CONNECTION=reverb
 FILESYSTEM_DISK=local
+PLAYER_PHOTOS_PATH={BASE_PATH}/shared/photos
 QUEUE_CONNECTION=database
 CACHE_STORE=database
 CACHE_PREFIX=rsa_christmas_
@@ -166,6 +167,11 @@ def main() -> int:
         )
 
     remote.run(f"mkdir -p {shell(BASE_PATH + '/releases')} {shell(BASE_PATH + '/backups')}")
+    # Players' photos live outside the releases, so that every deployment keeps them.
+    remote.run(
+        f"mkdir -p {shell(BASE_PATH + '/shared/photos')} && chown -R {shell(SYSTEM_USER + ':psacln')} {shell(BASE_PATH + '/shared')} "
+        f"&& chmod 750 {shell(BASE_PATH + '/shared')} {shell(BASE_PATH + '/shared/photos')}"
+    )
     existing_env = ""
     try:
         with client.open_sftp().open(BASE_PATH + "/current/.env", "r") as handle:

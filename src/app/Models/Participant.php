@@ -15,6 +15,7 @@ class Participant extends Model
         'team_id',
         'nickname',
         'avatar',
+        'previous_avatar',
         'session_token_hash',
         'is_captain',
         'is_ready',

@@ -13,6 +13,7 @@ use App\Http\Controllers\LobbySettingsController;
 use App\Http\Controllers\MemoryGameController;
 use App\Http\Controllers\MysteryImagesController;
 use App\Http\Controllers\ParticipantPresenceController;
+use App\Http\Controllers\PlayerPhotoController;
 use App\Http\Controllers\PyramidGameController;
 use App\Http\Controllers\RoyalChanceGameController;
 use App\Http\Controllers\RoyalDuelController;
@@ -76,6 +77,9 @@ Route::post('games/{game}/royal-puzzle/finish', [SkillChallengeController::class
 Route::post('games/{game}/royal-puzzle/continue', [SkillChallengeController::class, 'continuePuzzle'])->middleware('throttle:20,1')->name('games.royal-puzzle.continue');
 Route::post('games/{game}/click-royal/finish', [SkillChallengeController::class, 'finishClicks'])->middleware('throttle:20,1')->name('games.click-royal.finish');
 Route::post('games/{game}/click-royal/continue', [SkillChallengeController::class, 'continueClicks'])->middleware('throttle:20,1')->name('games.click-royal.continue');
+Route::post('games/{game}/photo', [PlayerPhotoController::class, 'store'])->middleware('throttle:10,1')->name('games.photo.store');
+Route::post('games/{game}/photo/remove', [PlayerPhotoController::class, 'destroy'])->middleware('throttle:10,1')->name('games.photo.destroy');
+Route::get('photos/{file}', [PlayerPhotoController::class, 'show'])->name('photos.show');
 Route::post('games/{game}/presence', [ParticipantPresenceController::class, 'touch'])->middleware('throttle:30,1')->name('games.presence');
 
 Route::middleware('auth')->group(function () {
@@ -95,6 +99,7 @@ Route::middleware('auth')->group(function () {
     Route::post('games/{game}/pause', [GameControlController::class, 'pause'])->name('games.pause');
     Route::post('games/{game}/resume', [GameControlController::class, 'resume'])->name('games.resume');
     Route::post('games/{game}/cancel', [GameControlController::class, 'cancel'])->name('games.cancel');
+    Route::post('games/{game}/participants/{participant}/photo/remove', [PlayerPhotoController::class, 'moderate'])->name('games.photo.moderate');
     Route::post('games/{game}/restart', [GameControlController::class, 'restart'])->name('games.restart');
     Route::post('games/{game}/advance', [GameControlController::class, 'advance'])->name('games.advance');
     Route::post('games/{game}/mini-game/launch', [GameControlController::class, 'launchMiniGame'])->name('games.mini-game.launch');

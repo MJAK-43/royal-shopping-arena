@@ -30,6 +30,13 @@ return [
 
     'disks' => [
 
+        // Players' photos, kept outside the deployed release so that they survive deployments.
+        'photos' => [
+            'driver' => 'local',
+            'root' => env('PLAYER_PHOTOS_PATH', storage_path('app/photos')),
+            'throw' => false,
+        ],
+
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
