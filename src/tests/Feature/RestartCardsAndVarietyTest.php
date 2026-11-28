@@ -467,4 +467,37 @@ class RestartCardsAndVarietyTest extends TestCase
         $this->withCookie('rsa_reconnect', $players[0]['token'])->get(route('games.play', $game))->assertOk()
             ->assertInertia(fn ($page) => $page->where('cards.latest_reveal', null));
     }
+
+    public function test_everyone_sees_the_standings_at_the_end_of_a_liquidation(): void
+    {
+        ['game' => $game, 'players' => $players] = $this->createGame(4);
+        $round = $game->rounds()->firstOrFail();
+        $teams = collect($players)->map(fn ($player) => $player['model']->team)->values();
+        $teams[0]->update(['points' => 300]);
+        $teams[1]->update(['points' => 900]);
+        $teams[2]->update(['points' => 50, 'is_immune' => true]);
+        $teams[3]->update(['points' => 0, 'status' => 'eliminated']);
+        $stores = $game->stores()->orderBy('id')->get();
+        $stores[0]->update(['owner_team_id' => $teams[0]->id]);
+        $stores[1]->update(['owner_team_id' => $teams[0]->id]);
+        $stores[2]->update(['owner_team_id' => $teams[2]->id]);
+        LiquidationMatch::query()->create([
+            'game_session_id' => $game->id, 'game_round_id' => $round->id, 'selector_team_id' => $teams[2]->id,
+            'first_team_id' => $teams[0]->id, 'second_team_id' => $teams[3]->id, 'winner_team_id' => $teams[0]->id,
+            'loser_team_id' => $teams[3]->id, 'status' => LiquidationStatus::Resolved,
+        ]);
+        $game->update(['current_phase' => GamePhaseType::Resolution]);
+
+        // A player sees every team's points and stores, not only their own.
+        $this->withCookie('rsa_reconnect', $players[1]['token'])->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('phase_data.liquidation.standings.0.name', 'Capitaine 0')
+                ->where('phase_data.liquidation.standings.0.stores_count', 2)
+                ->where('phase_data.liquidation.standings.0.points', 300)
+                ->where('phase_data.liquidation.standings.1.name', 'Capitaine 2')
+                ->where('phase_data.liquidation.standings.1.is_immune', true)
+                ->where('phase_data.liquidation.standings.2.name', 'Capitaine 1')
+                ->where('phase_data.liquidation.standings.2.points', 900)
+                ->where('phase_data.liquidation.standings.3.status', 'eliminated'));
+    }
 }

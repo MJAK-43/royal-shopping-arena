@@ -602,6 +602,25 @@ class GamePlayController extends Controller
             }
         }
 
+        // At the end of each liquidation round, everyone sees the standings: stores first, then points.
+        if ($game->current_phase === GamePhaseType::Resolution && isset($phaseData['liquidation'])) {
+            $phaseData['liquidation']['standings'] = $game->teams()->withCount('stores')->get(['id', 'name', 'color', 'points', 'status', 'is_immune'])
+                ->sort(fn ($left, $right) => [$left->status->value === 'eliminated', -$left->stores_count, -$left->points]
+                    <=> [$right->status->value === 'eliminated', -$right->stores_count, -$right->points])
+                ->values()
+                ->map(fn ($team, $index) => [
+                    'position' => $index + 1,
+                    'id' => $team->id,
+                    'name' => $teamPlayerNames[$team->id] ?? $team->name,
+                    'color' => $team->color,
+                    'avatar' => $teamAvatars[$team->id] ?? null,
+                    'points' => (int) $team->points,
+                    'stores_count' => $team->stores_count,
+                    'status' => $team->status->value,
+                    'is_immune' => $team->is_immune,
+                ]);
+        }
+
         $inventory = $participant ? CardInstance::query()->where('game_session_id', $game->id)->where('owner_team_id', $participant->team_id)
             ->whereIn('status', ['owned', 'pending'])->with('stock.definition:id,key,name,description,effect_handler,activation_windows,target_mode,hostile,counter_card')
             ->get()->map(fn ($card) => [

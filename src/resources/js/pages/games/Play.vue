@@ -241,6 +241,17 @@ type PhaseData = {
         duel_mode?: string | null;
         rps_players?: RpsPlayer[];
         rps_reveal?: RpsReveal[];
+        standings?: {
+            position: number;
+            id: number;
+            name: string;
+            color: string;
+            avatar: string | null;
+            points: number;
+            stores_count: number;
+            status: string;
+            is_immune: boolean;
+        }[];
         color_war?: {
             assignments: { red: number[]; blue: number[] };
             teams: ColorWarTeam[];
@@ -2805,6 +2816,39 @@ onBeforeUnmount(() => {
                     <p class="mt-3 text-violet-100/60">
                         {{ teamLabel(phase_data.liquidation.loser) }} est éliminée. Ses points et ses boutiques sont transférés au vainqueur.
                     </p>
+                    <div v-if="phase_data.liquidation.standings?.length" class="mx-auto mt-8 max-w-2xl text-left">
+                        <p class="text-center text-xs font-black uppercase tracking-[0.22em] text-amber-200">Classement après la liquidation</p>
+                        <div class="mt-4 space-y-2">
+                            <div
+                                v-for="team in phase_data.liquidation.standings"
+                                :key="team.id"
+                                class="flex items-center gap-3 rounded-2xl border p-3"
+                                :class="
+                                    team.status === 'eliminated'
+                                        ? 'border-white/5 bg-white/[0.02] opacity-50'
+                                        : team.position === 1
+                                          ? 'border-amber-300/40 bg-amber-300/10'
+                                          : 'border-white/10 bg-white/5'
+                                "
+                            >
+                                <b class="w-6 shrink-0 text-center text-lg text-amber-200">{{
+                                    team.status === 'eliminated' ? '—' : team.position
+                                }}</b>
+                                <TeamAvatar :avatar="team.avatar" :color="team.color" size="sm" />
+                                <div class="min-w-0 flex-1">
+                                    <strong class="block truncate">{{ team.name }}</strong>
+                                    <small v-if="team.status === 'eliminated'" class="text-rose-200">Éliminée</small>
+                                    <small v-else-if="team.is_immune" class="inline-flex items-center gap-1 text-amber-200"
+                                        ><Shield class="h-3 w-3" /> Immunisée</small
+                                    >
+                                </div>
+                                <div class="shrink-0 text-right">
+                                    <p class="font-black"><Store class="mr-1 inline h-4 w-4 text-amber-300" />{{ team.stores_count }}</p>
+                                    <p class="text-sm text-violet-100/60">{{ team.points }} pts</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </section>
 
                 <section v-else class="royal-glass mt-5 p-8 text-center">
