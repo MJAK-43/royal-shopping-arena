@@ -55,7 +55,8 @@ final class MiniGameSelector
             throw ValidationException::withMessages(['mini_game' => 'Aucun des jeux sélectionnés pour cette partie n’est jouable avec ces équipes ou n’a encore de contenu inédit.']);
         }
 
-        return $this->secureChoice($eligible);
+        // Every game of the organiser's cycle is played before one comes back, across their games.
+        return $this->secureChoice(app(GameCycle::class)->inauguration($game, $eligible));
     }
 
     /** @template TKey of array-key @template TValue */

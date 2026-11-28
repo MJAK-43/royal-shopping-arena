@@ -67,6 +67,8 @@ final class LiquidationEngine
             if ($eligible->isEmpty()) {
                 throw ValidationException::withMessages(['liquidation' => 'Aucune épreuve de liquidation compatible n’est disponible.']);
             }
+            // Every duel game of the organiser's cycle is played before one comes back, across their games.
+            $eligible = app(GameCycle::class)->liquidation($game, $eligible, $match->id);
             $match->update(['mini_game_type_id' => $eligible->values()->get(random_int(0, $eligible->count() - 1))->id]);
             $match->refresh();
         }

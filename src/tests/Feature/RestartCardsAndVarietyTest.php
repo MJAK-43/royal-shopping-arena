@@ -500,4 +500,59 @@ class RestartCardsAndVarietyTest extends TestCase
                 ->where('phase_data.liquidation.standings.2.points', 900)
                 ->where('phase_data.liquidation.standings.3.status', 'eliminated'));
     }
+
+    public function test_an_organiser_goes_through_every_game_before_one_comes_back_across_their_games(): void
+    {
+        ['game' => $first, 'organizer' => $organizer] = $this->createGame(3);
+        $playable = MiniGameType::query()->where('active', true)->whereIn('gameplay_scope', ['inauguration', 'both'])
+            ->whereNotIn('slug', ['rock_paper_scissors', 'royal_duel', 'royal_number', 'royal_coin_flip', 'color_war'])->pluck('id')->take(3)->values();
+        $first->settings->update(['mini_game_type_ids' => $playable->all()]);
+        foreach ([$playable[0], $playable[1]] as $index => $typeId) {
+            $round = $first->rounds()->create(['number' => $index + 2, 'started_at' => now()]);
+            $first->miniGameSessions()->create(['game_round_id' => $round->id, 'mini_game_type_id' => $typeId, 'status' => 'completed', 'question_count' => 1, 'started_at' => now()]);
+        }
+
+        // A new game of the same organiser (a restart): the game not played yet comes first.
+        $this->actingAs($organizer)->post(route('games.restart', $first), ['expected_version' => $first->fresh()->state_version, 'idempotency_key' => 'restart-cycle']);
+        $second = GameSession::query()->findOrFail($first->fresh()->restarted_as_id);
+        $this->actingAs($organizer)->post(route('games.start', $second), ['expected_version' => $second->fresh()->state_version, 'idempotency_key' => 'start-cycle'])
+            ->assertSessionHasNoErrors();
+        $second = $second->fresh('settings');
+        foreach (range(1, 10) as $attempt) {
+            $this->assertSame($playable[2], app(MiniGameSelector::class)->choose($second, 2)->id);
+        }
+
+        // Once every game has been played, the cycle starts again (without replaying the last game).
+        $second->miniGameSessions()->create(['game_round_id' => $second->rounds()->create(['number' => 2, 'started_at' => now()])->id, 'mini_game_type_id' => $playable[2], 'status' => 'completed', 'question_count' => 1, 'started_at' => now()]);
+        $drawn = collect(range(1, 20))->map(fn () => app(MiniGameSelector::class)->choose($second->fresh('settings'), 2)->id)->unique()->sort()->values();
+        $this->assertNotContains($playable[2], $drawn->all());
+        $this->assertNotEmpty($drawn);
+        $this->assertEmpty(array_diff($drawn->all(), [$playable[0], $playable[1]]));
+    }
+
+    public function test_liquidation_duels_also_go_through_every_game_before_one_comes_back(): void
+    {
+        ['game' => $game] = $this->createGame(3);
+        $duelGames = MiniGameType::query()->where('active', true)->whereIn('gameplay_scope', ['liquidation', 'both'])
+            ->whereHas('contents', fn ($query) => $query->where('active', true), '>=', 3)->pluck('id');
+        $teams = $game->teams()->orderBy('id')->pluck('id');
+        $inaugurationTypeId = $game->miniGameSessions()->latest('id')->value('mini_game_type_id');
+        $seen = collect();
+
+        foreach (range(1, $duelGames->count() - 1) as $number) {
+            $round = $game->rounds()->create(['number' => $number + 1, 'started_at' => now()]);
+            $game->update(['current_round' => $round->number, 'current_phase' => GamePhaseType::Liquidation]);
+            $match = LiquidationMatch::query()->create([
+                'game_session_id' => $game->id, 'game_round_id' => $round->id, 'selector_team_id' => $teams[0],
+                'first_team_id' => $teams[1], 'second_team_id' => $teams[2], 'status' => LiquidationStatus::InProgress, 'question_count' => 3,
+            ]);
+            app(LiquidationEngine::class)->start($game->fresh('settings'));
+            $typeId = $match->fresh()->mini_game_type_id;
+            $this->assertFalse($seen->contains($typeId), 'A duel game came back before the others were played.');
+            $seen->push($typeId);
+            $match->update(['status' => LiquidationStatus::Resolved]);
+        }
+        // Every duel game but possibly the inauguration one has been played once.
+        $this->assertGreaterThanOrEqual($duelGames->count() - 2, $seen->unique()->count());
+    }
 }
