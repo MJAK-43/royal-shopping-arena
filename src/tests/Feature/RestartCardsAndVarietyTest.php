@@ -371,4 +371,38 @@ class RestartCardsAndVarietyTest extends TestCase
             ->assertSessionHasNoErrors();
         $this->assertTrue($game->fresh()->phase_deadline_at->lte(now()));
     }
+
+    public function test_every_player_and_the_main_screen_see_what_a_played_card_does_and_whom_it_targets(): void
+    {
+        ['game' => $game, 'players' => $players, 'organizer' => $organizer] = $this->createGame(4);
+        $game->update(['current_phase' => GamePhaseType::Rewards]);
+        $card = $this->giveCard($game, $players[0]['model']->team_id, 'black_market');
+        $this->giveCard($game, $players[1]['model']->team_id, 'royal_spy');
+        $this->withCookie('rsa_reconnect', $players[0]['token'])->post(route('games.cards.activate', $game), [
+            'card_instance_id' => $card->id,
+            'target_team_ids' => [$players[1]['model']->team_id],
+            'idempotency_key' => 'announce-black-market',
+        ])->assertSessionHasNoErrors();
+
+        // A player who is not involved, during the reaction window.
+        $this->withCookie('rsa_reconnect', $players[3]['token'])->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('cards.announcement.card', 'Marché Noir')
+                ->where('cards.announcement.source', 'Capitaine 0')
+                ->where('cards.announcement.targets', ['Capitaine 1'])
+                ->where('cards.announcement.status', 'pending_reaction')
+                ->where('cards.announcement.description', "Vole au hasard une carte inutilisée d'un adversaire."));
+
+        $this->travel(11)->seconds();
+        $this->artisan('cards:resolve-expired')->assertSuccessful();
+
+        // The main screen shows the result.
+        $this->actingAs($organizer)->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('cards.announcement.status', 'resolved')
+                ->where('cards.announcement.result', 'Une carte a été volée.'));
+
+        // The announcement goes away a little later.
+        $this->travel(30)->seconds();
+        $this->actingAs($organizer)->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('cards.announcement', null));
+    }
 }

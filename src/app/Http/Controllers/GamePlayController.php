@@ -647,6 +647,30 @@ class GamePlayController extends Controller
 
         // The cards played during this round, with what they did, for everyone to follow.
         $teamNames = $game->teams()->pluck('name', 'id');
+        // The last power card played, announced to every player and on the main screen: what it does, who plays
+        // it, the teams it targets, then what happened. It stays up during the reaction window and 25 s after.
+        $lastActivation = CardActivation::query()->where('game_session_id', $game->id)
+            ->with('instance.stock.definition:id,key,name,description,hostile')->latest('id')->first();
+        $announcementUntil = $lastActivation
+            ? ($lastActivation->status->value === 'pending_reaction' ? $lastActivation->reaction_deadline_at : $lastActivation->resolved_at)?->copy()->addSeconds(25)
+            : null;
+        $cardAnnouncement = $lastActivation && $announcementUntil?->isFuture() ? [
+            'id' => $lastActivation->id,
+            'card' => $lastActivation->instance->stock->definition->name,
+            'description' => $lastActivation->instance->stock->definition->description,
+            'hostile' => $lastActivation->instance->stock->definition->hostile,
+            'source' => $teamPlayerNames[$lastActivation->source_team_id] ?? $game->teams()->whereKey($lastActivation->source_team_id)->value('name'),
+            'targets' => collect($lastActivation->target_team_ids ?? [])
+                ->map(fn ($id) => $teamPlayerNames[$id] ?? $game->teams()->whereKey($id)->value('name') ?? '—')->values(),
+            'status' => $lastActivation->status->value,
+            'reaction_deadline_at' => $lastActivation->reaction_deadline_at?->toIso8601String(),
+            'result' => $lastActivation->status->value === 'resolved'
+                ? $this->describeCardResult($lastActivation->instance->stock->definition->key, $lastActivation->effect_payload ?? [])
+                : null,
+            'failed' => isset($lastActivation->effect_payload['failed']),
+            'visible_until' => $announcementUntil->toIso8601String(),
+        ] : null;
+
         $recentActivations = $round ? CardActivation::query()->where('game_round_id', $round->id)->where('status', 'resolved')
             ->with('instance.stock.definition:id,key,name')->latest('id')->limit(6)->get()
             ->map(fn ($activation) => [
@@ -751,6 +775,7 @@ class GamePlayController extends Controller
                 'stores' => $game->stores()->whereNotNull('owner_team_id')->get(['id', 'name', 'owner_team_id']),
                 'pending_activations' => $pendingCards,
                 'recent_activations' => $recentActivations,
+                'announcement' => $cardAnnouncement,
                 'latest_reveal' => $latestReveal?->effect_payload,
             ],
         ]);

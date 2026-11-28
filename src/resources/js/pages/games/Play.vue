@@ -293,6 +293,19 @@ type CardDefinition = {
     counter_card?: boolean;
 };
 type PowerCard = { id: number; status?: string; price: number; definition: CardDefinition; can_activate?: boolean; windows_label?: string };
+type CardAnnouncement = {
+    id: number;
+    card: string;
+    description: string;
+    hostile: boolean;
+    source: string;
+    targets: string[];
+    status: 'pending_reaction' | 'resolved';
+    reaction_deadline_at: string | null;
+    result: string | null;
+    failed: boolean;
+    visible_until: string;
+};
 type RecentActivation = { id: number; card: string; source: string; targets: string[]; result: string; failed: boolean };
 type PendingCard = {
     id: number;
@@ -325,6 +338,7 @@ const props = defineProps<{
         stores: { id: number; name: string; owner_team_id: number }[];
         pending_activations: PendingCard[];
         recent_activations?: RecentActivation[];
+        announcement?: CardAnnouncement | null;
         latest_reveal: { revealed_team_id: number; points: number; cards: { id: number; name: string }[] } | null;
     };
     mall: { stores: MallStore[] };
@@ -375,6 +389,16 @@ const activeCardId = ref<number | null>(null);
 const cardTargetTeams = ref<number[]>([]);
 const cardTargetStores = ref<number[]>([]);
 const cardError = ref('');
+/** The power card announcement stays on screen during the reaction window and a few seconds after the result. */
+const cardAnnouncement = computed(() => {
+    const announcement = props.cards.announcement;
+    return announcement && new Date(announcement.visible_until).getTime() > now.value ? announcement : null;
+});
+const announcementSeconds = computed(() =>
+    cardAnnouncement.value?.reaction_deadline_at
+        ? Math.max(0, Math.ceil((new Date(cardAnnouncement.value.reaction_deadline_at).getTime() - now.value) / 1000))
+        : 0,
+);
 /** How many teams and stores a card needs before it can be confirmed. */
 const cardTargetNeeds = (card: PowerCard) =>
     ({
@@ -874,6 +898,14 @@ const control = (action: 'pause' | 'resume' | 'cancel' | 'advance' | 'restart') 
     );
 };
 
+// A new power card is announced with a sound.
+watch(
+    () => props.cards.announcement?.id,
+    (id, previous) => {
+        if (id && id !== previous) cue('mystery');
+    },
+);
+
 watch(
     () => props.phase_data.mini_game?.position,
     () => {
@@ -967,6 +999,43 @@ onBeforeUnmount(() => {
                             <p v-if="currentTeam.display_name === currentTeam.name" class="text-xs text-violet-100/45">{{ currentTeam.name }}</p>
                             <p class="text-2xl font-black">{{ currentTeam.points ?? '—' }} <span class="text-xs text-violet-100/50">pts</span></p>
                         </div>
+                    </div>
+                </div>
+            </section>
+
+            <section
+                v-if="cardAnnouncement"
+                :key="`${cardAnnouncement.id}-${cardAnnouncement.status}`"
+                class="card-announcement mt-5 rounded-3xl border p-5 sm:p-6"
+                :class="cardAnnouncement.failed ? 'border-rose-300/40 bg-rose-500/10' : 'border-amber-300/40 bg-amber-300/10'"
+                role="status"
+                aria-live="polite"
+            >
+                <div class="flex flex-wrap items-start gap-4">
+                    <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-amber-300 text-[#2a1241]">
+                        <WandSparkles class="h-6 w-6" />
+                    </span>
+                    <div class="min-w-0 flex-1">
+                        <p class="text-xs font-black uppercase tracking-[0.22em] text-amber-200">Carte pouvoir jouée</p>
+                        <h2 class="mt-1 text-xl font-black sm:text-2xl">
+                            {{ cardAnnouncement.source }} joue « {{ cardAnnouncement.card }} »
+                            <span v-if="cardAnnouncement.targets.length" class="text-rose-200">→ {{ cardAnnouncement.targets.join(', ') }}</span>
+                        </h2>
+                        <p class="mt-1 text-sm text-violet-100/70">{{ cardAnnouncement.description }}</p>
+                        <p
+                            v-if="cardAnnouncement.status === 'pending_reaction'"
+                            class="mt-3 inline-flex rounded-full bg-black/20 px-3 py-1.5 text-sm font-bold text-amber-100"
+                        >
+                            <Timer class="mr-2 h-4 w-4" />
+                            {{ announcementSeconds > 0 ? `Les équipes visées peuvent réagir : ${announcementSeconds} s` : 'Application de l’effet…' }}
+                        </p>
+                        <p
+                            v-else-if="cardAnnouncement.result"
+                            class="mt-3 text-base font-black"
+                            :class="cardAnnouncement.failed ? 'text-rose-200' : 'text-emerald-200'"
+                        >
+                            {{ cardAnnouncement.result }}
+                        </p>
                     </div>
                 </div>
             </section>
@@ -2927,3 +2996,19 @@ onBeforeUnmount(() => {
         </div>
     </main>
 </template>
+
+<style scoped>
+.card-announcement {
+    animation: card-announcement-in 0.45s ease-out;
+}
+@keyframes card-announcement-in {
+    from {
+        transform: translateY(-8px) scale(0.98);
+        opacity: 0;
+    }
+    to {
+        transform: none;
+        opacity: 1;
+    }
+}
+</style>
