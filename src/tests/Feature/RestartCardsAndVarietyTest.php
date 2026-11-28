@@ -555,4 +555,34 @@ class RestartCardsAndVarietyTest extends TestCase
         // Every duel game but possibly the inauguration one has been played once.
         $this->assertGreaterThanOrEqual($duelGames->count() - 2, $seen->unique()->count());
     }
+
+    public function test_a_played_card_shows_what_moved_between_the_teams(): void
+    {
+        ['game' => $game, 'players' => $players] = $this->createGame(3);
+        $game->update(['current_phase' => GamePhaseType::Rewards]);
+        $players[1]['model']->team->update(['points' => 800]);
+        $players[2]['model']->team->update(['points' => 600]);
+        $robbery = $this->giveCard($game, $players[0]['model']->team_id, 'total_robbery');
+        app(CardActivationEngine::class)->activate($game->fresh(), $players[0]['model'], $robbery->id, [$players[1]['model']->team_id], [], 'robbery');
+        $this->travel(11)->seconds();
+        $this->artisan('cards:resolve-expired')->assertSuccessful();
+
+        // Coins go from the robbed team to the robber.
+        $this->withCookie('rsa_reconnect', $players[2]['token'])->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('cards.announcement.transfer.kind', 'points')
+                ->where('cards.announcement.transfer.from.name', 'Capitaine 1')
+                ->where('cards.announcement.transfer.to.name', 'Capitaine 0'));
+
+        // The same card blocked by a shield shows the shield.
+        $this->travel(40)->seconds();
+        $half = $this->giveCard($game, $players[0]['model']->team_id, 'half_and_half');
+        $shield = $this->giveCard($game, $players[2]['model']->team_id, 'royal_shield');
+        $activation = app(CardActivationEngine::class)->activate($game->fresh(), $players[0]['model'], $half->id, [$players[2]['model']->team_id], [], 'half');
+        app(CardActivationEngine::class)->react($game->fresh(), $players[2]['model'], $activation->id, $shield->id, $players[2]['model']->team_id, 'cancel', 'shield');
+        $this->travel(11)->seconds();
+        $this->artisan('cards:resolve-expired')->assertSuccessful();
+        $this->withCookie('rsa_reconnect', $players[1]['token'])->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('cards.announcement.transfer.kind', 'shield')
+                ->where('cards.announcement.transfer.to.name', 'Capitaine 2'));
+    }
 }

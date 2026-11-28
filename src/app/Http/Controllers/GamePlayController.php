@@ -695,6 +695,7 @@ class GamePlayController extends Controller
                 : null,
             'failed' => isset($lastActivation->effect_payload['failed']),
             'visible_until' => $announcementUntil->toIso8601String(),
+            'transfer' => $this->cardTransfer($game, $lastActivation, $teamPlayerNames, $teamAvatars),
         ] : null;
 
         $recentActivations = $round ? CardActivation::query()->where('game_round_id', $round->id)->where('status', 'resolved')
@@ -1186,5 +1187,46 @@ class GamePlayController extends Controller
             $key === 'royal_spy' => 'Inventaire et points révélés.',
             default => 'Effet activé.',
         };
+    }
+
+    /**
+     * What a resolved card moved between two teams, for the animated effect: coins, stores, a card, the spy's look,
+     * or a shield when a counter card blocked it.
+     *
+     * @param  array<int, string>  $names
+     * @param  array<int, string|null>  $avatars
+     * @return array<string, mixed>|null
+     */
+    private function cardTransfer(GameSession $game, CardActivation $activation, array $names, array $avatars): ?array
+    {
+        $payload = $activation->effect_payload ?? [];
+        $targetId = $activation->target_team_ids[0] ?? null;
+        if ($activation->status->value !== 'resolved' || isset($payload['failed']) || ! $targetId) {
+            return null;
+        }
+        $key = $activation->instance->stock->definition->key;
+        $blocked = $activation->reactions()->whereIn('reaction_type', ['cancel', 'refuse'])->exists()
+            || ! empty($payload['cancelled_for_team_ids']);
+        $kind = match (true) {
+            $blocked => 'shield',
+            in_array($key, ['total_robbery', 'half_and_half', 'royal_tax', 'royal_exchange', 'diverted_points'], true) => 'points',
+            in_array($key, ['double_heist', 'devils_pact', 'poisoned_gift'], true) => 'stores',
+            $key === 'black_market' => 'card',
+            $key === 'royal_spy' => 'spy',
+            default => 'power',
+        };
+        $side = fn (int $teamId) => [
+            'name' => $names[$teamId] ?? $game->teams()->whereKey($teamId)->value('name') ?? '—',
+            'avatar' => $avatars[$teamId] ?? null,
+            'color' => $game->teams()->whereKey($teamId)->value('color'),
+        ];
+        // What is taken goes from the target to the player; a poisoned gift, a spy's look or a blocked card go the other way.
+        $towardsTarget = $blocked || in_array($key, ['poisoned_gift', 'royal_spy'], true) || $kind === 'power';
+
+        return [
+            'kind' => $kind,
+            'from' => $side($towardsTarget ? $activation->source_team_id : $targetId),
+            'to' => $side($towardsTarget ? $targetId : $activation->source_team_id),
+        ];
     }
 }

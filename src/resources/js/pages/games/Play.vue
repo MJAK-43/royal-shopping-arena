@@ -48,6 +48,8 @@ import RoyalReflexGame, { type RoyalReflexState } from '@/components/RoyalReflex
 import RoyalSequenceGame, { type RoyalSequenceState, type SequenceConfig } from '@/components/RoyalSequenceGame.vue';
 import RoyalMinefieldGame, { type RoyalMinefieldState } from '@/components/RoyalMinefieldGame.vue';
 import TeamAvatar from '@/components/TeamAvatar.vue';
+import TransferEffect, { type TransferKind } from '@/components/TransferEffect.vue';
+import { confettiBurst, fireworks } from '@/lib/effects';
 
 type Team = {
     id: number;
@@ -322,6 +324,11 @@ type CardAnnouncement = {
     report?: SpyReport | null;
     source_team?: { avatar: string | null; color: string | null };
     target_teams?: { name: string; avatar: string | null; color: string | null }[];
+    transfer?: {
+        kind: TransferKind;
+        from: { name: string; avatar: string | null; color: string | null };
+        to: { name: string; avatar: string | null; color: string | null };
+    } | null;
 };
 type RecentActivation = { id: number; card: string; source: string; targets: string[]; result: string; failed: boolean };
 type PendingCard = {
@@ -395,6 +402,33 @@ watch(
     },
 );
 onBeforeUnmount(() => music(null));
+// Celebrations: fireworks for the victory, confetti for the moments a team wins something.
+watch(
+    () => props.game.status,
+    (status, previous) => {
+        if (status === 'completed' && previous && previous !== 'completed') fireworks(8);
+    },
+);
+watch(
+    () => props.game.current_phase?.value,
+    (phase, previous) => {
+        if (!phase || phase === previous) return;
+        if (phase === 'ranking' || phase === 'advantage_reveal') confettiBurst('small');
+        if (phase === 'resolution') confettiBurst('large');
+    },
+);
+watch(
+    () => props.game.is_final,
+    (isFinal, wasFinal) => {
+        if (isFinal && !wasFinal) confettiBurst('large');
+    },
+);
+watch(
+    () => props.cards.announcement?.transfer?.kind,
+    (kind, previous) => {
+        if (kind && kind !== previous && kind !== 'shield') confettiBurst('small');
+    },
+);
 const bidAmount = ref<number | null>(props.phase_data.own_bid ?? null);
 const answer = ref<string | number>(props.phase_data.mini_game?.own_answer ?? '');
 const actionError = ref('');
@@ -2866,6 +2900,37 @@ onBeforeUnmount(() => {
                     <p class="mt-3 text-violet-100/60">
                         {{ teamLabel(phase_data.liquidation.loser) }} est éliminée. Ses points et ses boutiques sont transférés au vainqueur.
                     </p>
+                    <div v-if="phase_data.liquidation.winner && phase_data.liquidation.loser" class="mx-auto mt-6 grid max-w-xl gap-3">
+                        <TransferEffect
+                            :from="{
+                                name: teamLabel(phase_data.liquidation.loser),
+                                avatar: teamAvatar(phase_data.liquidation.loser),
+                                color: phase_data.liquidation.loser.color,
+                            }"
+                            :to="{
+                                name: teamLabel(phase_data.liquidation.winner),
+                                avatar: teamAvatar(phase_data.liquidation.winner),
+                                color: phase_data.liquidation.winner.color,
+                            }"
+                            kind="stores"
+                            label="Les boutiques du perdant passent au vainqueur"
+                        />
+                        <TransferEffect
+                            size="sm"
+                            :from="{
+                                name: teamLabel(phase_data.liquidation.loser),
+                                avatar: teamAvatar(phase_data.liquidation.loser),
+                                color: phase_data.liquidation.loser.color,
+                            }"
+                            :to="{
+                                name: teamLabel(phase_data.liquidation.winner),
+                                avatar: teamAvatar(phase_data.liquidation.winner),
+                                color: phase_data.liquidation.winner.color,
+                            }"
+                            kind="points"
+                            label="Les points du perdant passent au vainqueur"
+                        />
+                    </div>
                     <div v-if="phase_data.liquidation.standings?.length" class="mx-auto mt-8 max-w-2xl text-left">
                         <p class="text-center text-xs font-black uppercase tracking-[0.22em] text-amber-200">Classement après la liquidation</p>
                         <div class="mt-4 space-y-2">
@@ -3135,8 +3200,15 @@ onBeforeUnmount(() => {
                             <Timer class="mr-3 h-6 w-6" />
                             {{ announcementSeconds > 0 ? `Réaction possible : ${announcementSeconds} s` : 'Application de l’effet…' }}
                         </p>
+                        <TransferEffect
+                            v-if="cardAnnouncement.transfer"
+                            class="relative mx-auto mt-6 max-w-xl"
+                            :from="cardAnnouncement.transfer.from"
+                            :to="cardAnnouncement.transfer.to"
+                            :kind="cardAnnouncement.transfer.kind"
+                        />
                         <p
-                            v-else-if="cardAnnouncement.result"
+                            v-if="cardAnnouncement.status !== 'pending_reaction' && cardAnnouncement.result"
                             class="card-stage__result relative mx-auto mt-6 inline-block rounded-2xl px-6 py-3 text-2xl font-black"
                             :class="cardAnnouncement.failed ? 'bg-rose-500/20 text-rose-100' : 'bg-emerald-400/20 text-emerald-100'"
                         >
@@ -3202,6 +3274,14 @@ onBeforeUnmount(() => {
                         >
                             {{ cardAnnouncement.result }}
                         </p>
+                        <TransferEffect
+                            v-if="cardAnnouncement.transfer"
+                            class="mt-3"
+                            size="sm"
+                            :from="cardAnnouncement.transfer.from"
+                            :to="cardAnnouncement.transfer.to"
+                            :kind="cardAnnouncement.transfer.kind"
+                        />
                         <div v-if="cardAnnouncement.report" class="mt-3 rounded-2xl border border-cyan-300/30 bg-cyan-300/10 p-4">
                             <p class="text-xs font-black uppercase tracking-[0.18em] text-cyan-200">
                                 Rapport secret · {{ cardAnnouncement.report.team }}
