@@ -7,6 +7,7 @@ use App\Enums\GamePhaseType;
 use App\Enums\GameStatus;
 use App\Enums\ShopVisitStatus;
 use App\Events\GameStateChanged;
+use App\Models\AuctionResult;
 use App\Models\CardInstance;
 use App\Models\GameSession;
 use App\Models\Participant;
@@ -33,11 +34,18 @@ final class PowerShopEngine
         }
         $ranking = $round->miniGameSession()->firstOrFail()->scores()->orderByDesc('score')->orderBy('id')->get();
         $eligibleCount = $round->number % 2 === 0 && $game->teams()->where('status', 'active')->count() > 2 ? 2 : 1;
-        foreach ($ranking->take($eligibleCount)->values() as $index => $score) {
+        $visitors = $ranking->take($eligibleCount)->pluck('team_id');
+        // Shop pass advantage: the auction winner visits the shop too, after the teams that earned it.
+        $auction = AuctionResult::query()->where('game_round_id', $round->id)->with('advantage:id,key')->first();
+        if ($auction?->winner_team_id && $auction->advantage?->key === 'shop_pass' && ! $visitors->contains($auction->winner_team_id)
+            && $game->teams()->whereKey($auction->winner_team_id)->where('status', 'active')->exists()) {
+            $visitors->push($auction->winner_team_id);
+        }
+        foreach ($visitors->values() as $index => $teamId) {
             ShopVisit::query()->create([
                 'game_session_id' => $game->id,
                 'game_round_id' => $round->id,
-                'team_id' => $score->team_id,
+                'team_id' => $teamId,
                 'selection_order' => $index + 1,
                 'status' => $index === 0 ? ShopVisitStatus::Open : ShopVisitStatus::Waiting,
             ]);

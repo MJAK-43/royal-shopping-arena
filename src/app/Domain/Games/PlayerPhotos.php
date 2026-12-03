@@ -22,22 +22,7 @@ final class PlayerPhotos
 
     public function store(Participant $participant, UploadedFile $file): Participant
     {
-        $image = @imagecreatefromstring((string) file_get_contents($file->getRealPath()));
-        if (! $image) {
-            throw ValidationException::withMessages(['photo' => "Cette image n'a pas pu être lue."]);
-        }
-        $side = min(imagesx($image), imagesy($image));
-        $square = imagecreatetruecolor(self::SIZE, self::SIZE);
-        imagecopyresampled(
-            $square, $image, 0, 0,
-            intdiv(imagesx($image) - $side, 2), intdiv(imagesy($image) - $side, 2),
-            self::SIZE, self::SIZE, $side, $side,
-        );
-        ob_start();
-        imagewebp($square, null, 82);
-        $bytes = (string) ob_get_clean();
-        imagedestroy($image);
-        imagedestroy($square);
+        $bytes = $this->encode((string) file_get_contents($file->getRealPath()));
 
         $version = bin2hex(random_bytes(6));
         Storage::disk('photos')->put(self::fileName($participant->id, $version), $bytes);
@@ -61,6 +46,49 @@ final class PlayerPhotos
         GameStateChanged::dispatch($participant->gameSession()->firstOrFail());
 
         return $participant;
+    }
+
+    /**
+     * Crops the image to a square and re-encodes it: WebP when the server's GD can write it, JPEG otherwise.
+     * Without GD, the picture the phone already reduced is kept as it is.
+     */
+    private function encode(string $source): string
+    {
+        if (! function_exists('imagecreatefromstring')) {
+            return $source;
+        }
+        $image = @imagecreatefromstring($source);
+        if (! $image) {
+            throw ValidationException::withMessages(['photo' => "Cette image n'a pas pu être lue. Essayez une autre photo (JPEG ou PNG)."]);
+        }
+        $side = min(imagesx($image), imagesy($image));
+        $square = imagecreatetruecolor(self::SIZE, self::SIZE);
+        imagecopyresampled(
+            $square, $image, 0, 0,
+            intdiv(imagesx($image) - $side, 2), intdiv(imagesy($image) - $side, 2),
+            self::SIZE, self::SIZE, $side, $side,
+        );
+        ob_start();
+        $written = function_exists('imagewebp') && (imagetypes() & IMG_WEBP) ? imagewebp($square, null, 82) : false;
+        if (! $written) {
+            ob_clean();
+            imagejpeg($square, null, 85);
+        }
+        $bytes = (string) ob_get_clean();
+        imagedestroy($image);
+        imagedestroy($square);
+
+        return $bytes;
+    }
+
+    /** The type of a stored photo, read from its first bytes (WebP, or JPEG/PNG on servers without WebP). */
+    public static function mimeType(string $bytes): string
+    {
+        return match (true) {
+            str_starts_with($bytes, "\xFF\xD8") => 'image/jpeg',
+            str_starts_with($bytes, "\x89PNG") => 'image/png',
+            default => 'image/webp',
+        };
     }
 
     public static function isPhoto(?string $avatar): bool

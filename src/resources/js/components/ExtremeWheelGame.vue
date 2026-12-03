@@ -82,7 +82,8 @@ const spin = async () => {
 };
 
 const reset = () => {
-    if (spinning.value || props.disabled || props.revealed) return;
+    // Once the three turns are played the score is final: it can only be sent again.
+    if (spinning.value || complete.value || props.disabled || props.revealed) return;
     turns.value = [];
     currentChain.value = [];
     multiplier.value = 1;
@@ -155,7 +156,17 @@ const wheelBackground = computed(
         </div>
 
         <div class="mt-6 flex flex-wrap gap-3">
+            <!-- The score could not be sent (network, time): it can be sent again without spinning again. -->
             <button
+                v-if="complete && !spinning && !disabled && !revealed"
+                type="button"
+                class="royal-button royal-button--gold flex-1"
+                @click="(emit('update:modelValue', String(total)), emit('submit'))"
+            >
+                <Sparkles class="h-5 w-5" /> Envoyer mon score ({{ total }})
+            </button>
+            <button
+                v-else
                 type="button"
                 class="royal-button royal-button--gold flex-1"
                 :disabled="spinning || complete || disabled || revealed"
@@ -164,7 +175,7 @@ const wheelBackground = computed(
                 <Sparkles v-if="spinning" class="h-5 w-5 animate-spin" /><Play v-else class="h-5 w-5" />
                 {{ spinning ? 'La roue tourne…' : complete ? '3 tours terminés' : `Tourner la roue · tour ${turns.length + 1}/3` }}
             </button>
-            <button type="button" class="royal-button royal-button--ghost" :disabled="spinning || disabled || revealed" @click="reset">
+            <button type="button" class="royal-button royal-button--ghost" :disabled="spinning || complete || disabled || revealed" @click="reset">
                 <RotateCcw class="h-4 w-4" /> Réinitialiser
             </button>
         </div>

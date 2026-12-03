@@ -23,6 +23,8 @@ class LobbyController extends Controller
         $staffCanView = $user && ($game->organizer_id === $user->id || $user->role === UserRole::Admin);
 
         abort_unless($staffCanView || $participant, 403);
+        $canManage = (bool) $staffCanView;
+        $staffCanView = $sessions->viewsAsOrganizer($request, $game, $canManage, $participant);
 
         if ($game->status->value !== 'lobby') {
             return to_route('games.play', $game);
@@ -55,6 +57,7 @@ class LobbyController extends Controller
             'mini_games' => $staffCanView ? GameSessionController::selectableMiniGames() : [],
             'viewer' => [
                 'is_staff' => (bool) $staffCanView,
+                'can_switch_view' => $canManage && $participant !== null,
                 'participant_id' => $participant?->id,
                 'can_start' => (bool) $staffCanView
                     && $game->status->value === 'lobby'

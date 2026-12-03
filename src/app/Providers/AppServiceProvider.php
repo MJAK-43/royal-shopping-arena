@@ -23,7 +23,8 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         RateLimiter::for('join-game', function (Request $request) {
-            return Limit::perMinute(10)->by($request->ip());
+            // Players of a party often share one Wi-Fi, so one address: a whole group can join at once.
+            return Limit::perMinute(40)->by($request->ip());
         });
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Domain\Games;
 
+use App\Models\AuctionResult;
 use App\Models\GameSession;
 use App\Models\MiniGameSession;
 use App\Models\MiniGameTeamScore;
@@ -14,6 +15,12 @@ final class InaugurationRankingResolver
     public const RANKING_POINTS = [300, 200, 100];
 
     public const PARTICIPATION_POINTS = 50;
+
+    /** Royal bonus advantage: the auction winner's ranking points are raised by half. */
+    public const ROYAL_BONUS_RATE = 1.5;
+
+    /** Tie crown advantage: points the auction winner receives at the end of the game. */
+    public const TIE_CROWN_POINTS = 100;
 
     public function __construct(
         private readonly GameEventRecorder $events,
@@ -28,20 +35,50 @@ final class InaugurationRankingResolver
      */
     private function awardRankingPoints(MiniGameSession $session, $ordered, int $winnerTeamId): void
     {
+        $auction = $this->auction($session);
+        $advantage = $auction?->advantage?->key;
         $ranking = $ordered->sortBy(fn ($score) => $score->team_id === $winnerTeamId ? 0 : 1, SORT_REGULAR, false)->values();
         foreach ($ranking as $position => $score) {
             $team = $score->team()->first();
             if (! $team || $team->status->value !== 'active') {
                 continue;
             }
+            $amount = self::RANKING_POINTS[$position] ?? self::PARTICIPATION_POINTS;
+            if ($advantage === 'royal_bonus' && $auction->winner_team_id === $team->id) {
+                $amount = (int) round($amount * self::ROYAL_BONUS_RATE);
+            }
             $this->points->handle(
                 $team,
-                self::RANKING_POINTS[$position] ?? self::PARTICIPATION_POINTS,
+                $amount,
                 'mini_game_ranking',
                 "ranking-points:{$session->id}:{$score->team_id}",
                 'mini_game_session',
                 $session->id,
             );
+        }
+        $this->applyAuctionAdvantage($session, $auction, $winnerTeamId);
+    }
+
+    /** The auction of the round, when a team won it with an advantage. */
+    private function auction(MiniGameSession $session): ?AuctionResult
+    {
+        $auction = AuctionResult::query()->where('game_round_id', $session->game_round_id)->with(['advantage', 'winner'])->first();
+
+        return $auction?->winner_team_id && $auction->advantage ? $auction : null;
+    }
+
+    /** The advantages that pay out once the game is ranked. */
+    private function applyAuctionAdvantage(MiniGameSession $session, ?AuctionResult $auction, int $winnerTeamId): void
+    {
+        $team = $auction?->winner;
+        if (! $team || $team->status->value !== 'active') {
+            return;
+        }
+        if ($auction->advantage->key === 'tie_crown') {
+            $this->points->handle($team, self::TIE_CROWN_POINTS, 'auction_advantage', "advantage-tie-crown:{$session->id}", 'auction_result', $auction->id);
+        }
+        if ($auction->advantage->key === 'bid_insurance' && $team->id !== $winnerTeamId && $auction->highest_amount > 0) {
+            $this->points->handle($team, (int) $auction->highest_amount, 'auction_advantage', "advantage-refund:{$session->id}", 'auction_result', $auction->id);
         }
     }
 
@@ -107,7 +144,17 @@ final class InaugurationRankingResolver
         }
         $tieBreak = null;
         $winner = $leaders->first();
-        if ($leaders->count() > 1) {
+        $crown = $this->auction($session);
+        $crowned = $crown?->advantage->key === 'tie_crown' ? $leaders->firstWhere('team_id', $crown->winner_team_id) : null;
+        if ($leaders->count() > 1 && $crowned) {
+            // The tie crown settles a tie for first place in favour of the auction winner.
+            $winner = $crowned;
+            $tieBreak = [
+                'candidate_team_ids' => $leaders->pluck('team_id')->all(),
+                'advantage' => 'tie_crown',
+                'selected_index' => $leaders->search($crowned),
+            ];
+        } elseif ($leaders->count() > 1) {
             $nonce = random_bytes(16);
             $index = unpack('N', substr($nonce, 0, 4))[1] % $leaders->count();
             $winner = $leaders->get($index);

@@ -107,8 +107,8 @@ class GamePhaseThreeTest extends TestCase
     {
         $this->assertDatabaseCount('mini_game_types', 23);
         $this->assertDatabaseCount('mini_game_contents', 539);
-        $this->assertDatabaseCount('auction_advantages', 6);
-        $this->assertSame(2, AuctionAdvantage::query()->where('active', true)->count());
+        $this->assertDatabaseCount('auction_advantages', 11);
+        $this->assertSame(5, AuctionAdvantage::query()->where('active', true)->count());
     }
 
     public function test_first_zero_balance_auction_is_shown_then_skipped_without_artificial_points(): void

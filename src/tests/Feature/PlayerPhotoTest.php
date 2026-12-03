@@ -104,4 +104,43 @@ class PlayerPhotoTest extends TestCase
         ])->assertSessionHasErrors('photo');
         $this->assertSame('royal-lion', $players[0]['model']->fresh()->avatar);
     }
+
+    public function test_a_photo_stored_as_jpeg_is_served_as_jpeg(): void
+    {
+        // Servers whose GD cannot write WebP keep a JPEG under the same name.
+        $jpeg = UploadedFile::fake()->image('moi.jpg', 20, 20)->getContent();
+        Storage::disk('photos')->put('7-0123456789ab.webp', $jpeg);
+
+        $this->get(route('photos.show', '7-0123456789ab.webp'))->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+    }
+
+    public function test_an_organiser_who_joined_as_a_player_plays_on_their_phone(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'players' => $players] = $this->lobby();
+        $players[0]['model']->update(['is_ready' => false]);
+
+        // On the phone where they joined, the organiser sees the player's lobby, photo included.
+        $this->actingAs($organizer)->withCookie('rsa_reconnect', $players[0]['token'])->get(route('games.lobby', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('viewer.is_staff', false)->where('viewer.can_switch_view', true)
+                ->where('viewer.participant_id', $players[0]['model']->id));
+        // They can switch that device to the organiser's view, and back.
+        $this->actingAs($organizer)->withCookie('rsa_reconnect', $players[0]['token'])->get(route('games.lobby', ['game' => $game, 'vue' => 'organisateur']))
+            ->assertInertia(fn ($page) => $page->where('viewer.is_staff', true));
+        $this->actingAs($organizer)->withCookie('rsa_reconnect', $players[0]['token'])->get(route('games.lobby', $game))
+            ->assertInertia(fn ($page) => $page->where('viewer.is_staff', true));
+        $this->actingAs($organizer)->withCookie('rsa_reconnect', $players[0]['token'])->get(route('games.lobby', ['game' => $game, 'vue' => 'joueur']))
+            ->assertInertia(fn ($page) => $page->where('viewer.is_staff', false));
+
+        // The main screen, without a player, stays the organiser's.
+        $this->defaultCookies = [];
+        $this->actingAs($organizer)->get(route('games.lobby', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('viewer.is_staff', true)->where('viewer.can_switch_view', false));
+
+        // Once the game runs, the phone answers as the player.
+        $players[0]['model']->update(['is_ready' => true]);
+        $this->actingAs($organizer)->post(route('games.start', $game), ['expected_version' => $game->fresh()->state_version, 'idempotency_key' => 'start'])
+            ->assertSessionHasNoErrors();
+        $this->actingAs($organizer)->withCookie('rsa_reconnect', $players[0]['token'])->get(route('games.play', ['game' => $game, 'vue' => 'joueur']))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('viewer.is_staff', false)->where('viewer.team_id', $players[0]['model']->team_id));
+    }
 }

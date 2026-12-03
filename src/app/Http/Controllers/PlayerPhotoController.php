@@ -55,7 +55,7 @@ class PlayerPhotoController extends Controller
         abort_unless($disk->exists($file), 404);
 
         return response()->file($disk->path($file), [
-            'Content-Type' => 'image/webp',
+            'Content-Type' => PlayerPhotos::mimeType((string) $disk->get($file)),
             'Cache-Control' => 'public, max-age=31536000, immutable',
             'X-Content-Type-Options' => 'nosniff',
         ]);

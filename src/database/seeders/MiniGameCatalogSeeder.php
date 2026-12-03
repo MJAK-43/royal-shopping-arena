@@ -101,11 +101,16 @@ class MiniGameCatalogSeeder extends Seeder
         $this->seedRoyalSequence();
         $this->seedRoyalMinefield();
 
-
-
         foreach ([
-            ['double_score', 'Multiplicateur ×2', 'Double les points gagnés pendant cette inauguration.', null, true],
-            ['score_bonus', 'Bonus de score', 'Ajoute 200 points au score final de la manche.', null, true],
+            // Every advantage works in every game and helps without deciding the game on its own.
+            ['royal_bonus', 'Prime royale', 'Votre bonus de classement de cette épreuve est augmenté de 50 % (1ʳᵉ place : 450 points au lieu de 300).', null, true],
+            ['bid_insurance', 'Assurance enchère', 'Si votre équipe ne gagne pas cette épreuve, votre mise vous est remboursée.', null, true],
+            ['tie_crown', 'Couronne de départage', 'En cas d’égalité pour la 1ʳᵉ place de cette épreuve, votre équipe l’emporte. Vous recevez aussi 100 points à la fin de l’épreuve.', null, true],
+            ['free_card', 'Carte offerte', 'Votre équipe reçoit tout de suite une carte de pouvoir tirée au hasard (150 points si votre inventaire est plein).', null, true],
+            ['shop_pass', 'Passe boutique', 'Votre équipe est sûre d’entrer dans la Boutique de pouvoirs de cette manche, même sans finir en tête de l’épreuve.', null, true],
+            // Former advantages: they only worked in some games and could decide the game on their own.
+            ['double_score', 'Multiplicateur ×2', 'Double les points gagnés pendant cette inauguration.', null, false],
+            ['score_bonus', 'Bonus de score', 'Ajoute 200 points au score final de la manche.', null, false],
             ['extra_joker', 'Joker royal', 'Accorde un joker utilisable pendant le mini-jeu.', null, false],
             ['hint', 'Indice royal', 'Révèle un indice supplémentaire.', ['logic', 'deduction'], false],
             ['second_attempt', 'Seconde tentative', 'Autorise une seconde réponse sur une question.', ['sequence'], false],

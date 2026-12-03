@@ -190,6 +190,13 @@ type PhaseData = {
     ranking?: Ranking[];
     mini_game_name?: string;
     mini_game_slug?: string;
+    auction_advantage?: {
+        key: string;
+        name: string;
+        description: string;
+        team_id: number;
+        team: { id: number; name: string; color: string };
+    } | null;
     secret_code_reveal?: { images: SecretImage[]; order: string[] } | null;
     distribution?: {
         id: number;
@@ -355,7 +362,14 @@ const props = defineProps<{
         teams: Team[];
         winner: Team | null;
     };
-    viewer: { is_staff: boolean; participant_id: number | null; nickname: string | null; team_id: number | null; is_captain: boolean };
+    viewer: {
+        is_staff: boolean;
+        can_switch_view?: boolean;
+        participant_id: number | null;
+        nickname: string | null;
+        team_id: number | null;
+        is_captain: boolean;
+    };
     phase_data: PhaseData;
     phase_guide: { title: string; description: string; action_required: boolean } | null;
     cards: {
@@ -519,6 +533,12 @@ const teamAvatar = (team: { id: number } | null | undefined) =>
 const currentTeam = computed(() => props.game.teams.find((team) => team.id === props.viewer.team_id));
 const teamLabel = (team: { id: number; name: string; display_name?: string } | null | undefined) =>
     team ? (props.game.teams.find((candidate) => candidate.id === team.id)?.display_name ?? team.display_name ?? team.name) : '—';
+/** The ranking bonus shown next to a team, with the Royal bonus advantage of the auction winner. */
+const rankingBonus = (index: number, teamId: number) => {
+    const bonus = [300, 200, 100][index] ?? 50;
+    const advantage = props.phase_data.auction_advantage;
+    return advantage?.key === 'royal_bonus' && advantage.team_id === teamId ? Math.round(bonus * 1.5) : bonus;
+};
 const remainingSeconds = computed(() =>
     props.game.phase_deadline_at ? Math.max(0, Math.ceil((new Date(props.game.phase_deadline_at).getTime() - now.value) / 1000)) : null,
 );
@@ -1048,7 +1068,14 @@ onBeforeUnmount(() => {
                 >
                     <Crown class="h-5 w-5" /> ROYAL SHOPPING ARENA
                 </Link>
-                <div class="flex items-center gap-3">
+                <div class="flex flex-wrap items-center gap-3">
+                    <Link
+                        v-if="viewer.can_switch_view"
+                        :href="`${route('games.play', { game: game.code })}?vue=${viewer.is_staff ? 'joueur' : 'organisateur'}`"
+                        class="rounded-full border border-white/10 bg-white/5 px-3 py-2 text-sm font-bold text-violet-100/80 hover:border-amber-300/40 hover:text-amber-200"
+                    >
+                        {{ viewer.is_staff ? 'Jouer sur cet appareil' : 'Vue organisateur' }}
+                    </Link>
                     <button
                         type="button"
                         class="grid h-11 w-11 place-items-center rounded-full border border-white/10 bg-white/5 text-violet-100/70 transition hover:border-amber-300/40 hover:text-amber-200"
@@ -2391,6 +2418,21 @@ onBeforeUnmount(() => {
                     <p class="mt-2 text-sm text-violet-100/55">
                         Bonus de classement pour chaque équipe : 1ʳᵉ +300 · 2ᵉ +200 · 3ᵉ +100 · suivantes +50 points.
                     </p>
+                    <div
+                        v-if="phase_data.auction_advantage"
+                        class="mt-4 flex items-center gap-3 rounded-2xl border border-amber-300/30 bg-amber-300/10 p-4"
+                    >
+                        <TeamAvatar
+                            :avatar="teamAvatar(phase_data.auction_advantage.team)"
+                            :color="phase_data.auction_advantage.team.color"
+                            size="sm"
+                        />
+                        <p class="min-w-0 text-sm text-violet-100/75">
+                            <b class="text-amber-200">{{ phase_data.auction_advantage.name }}</b> pour
+                            {{ teamLabel(phase_data.auction_advantage.team) }} :
+                            {{ phase_data.auction_advantage.description }}
+                        </p>
+                    </div>
                     <div class="mt-6 space-y-3">
                         <div
                             v-for="(entry, index) in phase_data.ranking"
@@ -2401,7 +2443,7 @@ onBeforeUnmount(() => {
                             <span
                                 class="shrink-0 rounded-full bg-amber-300/15 px-2.5 py-1 text-xs font-black text-amber-200"
                                 :title="'Bonus de classement crédité à la fin du classement'"
-                                >+{{ [300, 200, 100][index] ?? 50 }}</span
+                                >+{{ rankingBonus(index, entry.team_id) }}</span
                             >
                             <TeamAvatar :avatar="teamAvatar(entry.team)" :color="entry.team.color" size="sm" />
                             <strong class="flex-1">{{ teamLabel(entry.team) }}</strong>

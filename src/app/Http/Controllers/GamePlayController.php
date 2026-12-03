@@ -45,6 +45,8 @@ class GamePlayController extends Controller
         $user = $request->user();
         $isStaff = (bool) ($user && ($game->organizer_id === $user->id || $user->role === UserRole::Admin));
         abort_unless($isStaff || $participant, 403);
+        $canManage = $isStaff;
+        $isStaff = $sessions->viewsAsOrganizer($request, $game, $canManage, $participant);
 
         if ($game->status === GameStatus::Lobby) {
             return to_route('games.lobby', $game);
@@ -468,6 +470,13 @@ class GamePlayController extends Controller
                     ->orderBy('id')->get(),
                 'mini_game_name' => $miniGame->type->name,
                 'mini_game_slug' => $miniGame->type->slug,
+                'auction_advantage' => ($auction = AuctionResult::query()->where('game_round_id', $round->id)->with(['advantage:id,key,name,description', 'winner:id,name,color'])->first())?->winner_team_id && $auction->advantage ? [
+                    'key' => $auction->advantage->key,
+                    'name' => $auction->advantage->name,
+                    'description' => $auction->advantage->description,
+                    'team_id' => $auction->winner_team_id,
+                    'team' => $auction->winner,
+                ] : null,
                 'secret_code_reveal' => $miniGame->type->slug === 'royal_secret_code' ? [
                     'images' => data_get($completedUsage?->content?->metadata, 'images', []),
                     'order' => explode('|', (string) data_get($completedUsage?->content?->correct_answer, 'value', '')),
@@ -812,6 +821,7 @@ class GamePlayController extends Controller
             'finale' => $finale,
             'viewer' => [
                 'is_staff' => $isStaff,
+                'can_switch_view' => $canManage && $participant !== null,
                 'participant_id' => $participant?->id,
                 'nickname' => $participant?->nickname,
                 'avatar' => $participant?->avatar,

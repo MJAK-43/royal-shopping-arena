@@ -2,15 +2,21 @@
 
 namespace App\Domain\Games;
 
+use App\Enums\CardInstanceStatus;
 use App\Models\AuctionAdvantage;
 use App\Models\AuctionResult;
+use App\Models\CardInstance;
 use App\Models\GameRound;
 use App\Models\GameSession;
+use App\Models\Team;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
 final class AuctionResolver
 {
+    /** Free card advantage: points given instead when no card can be given. */
+    public const FREE_CARD_FALLBACK_POINTS = 150;
+
     public function __construct(
         private readonly AdjustTeamPoints $points,
         private readonly GameEventRecorder $events,
@@ -74,6 +80,10 @@ final class AuctionResolver
             'resolved_at' => now(),
         ]);
 
+        if ($advantage?->key === 'free_card') {
+            $this->giveFreeCard($game, $winningBid->team, $result);
+        }
+
         $this->events->record($game, 'auction.resolved', [
             'round' => $round->number,
             'winner_team_id' => $winningBid?->team_id,
@@ -84,6 +94,24 @@ final class AuctionResolver
         ]);
 
         return $result;
+    }
+
+    /** Free card advantage: a power card drawn from the stock, or points when the inventory is full or the stock empty. */
+    private function giveFreeCard(GameSession $game, Team $team, AuctionResult $result): void
+    {
+        $limit = (int) ($game->settings()->value('card_inventory_limit') ?? 3);
+        $owned = CardInstance::query()->where('game_session_id', $game->id)->where('owner_team_id', $team->id)
+            ->where('status', CardInstanceStatus::Owned->value)->count();
+        $cards = CardInstance::query()->where('game_session_id', $game->id)->where('status', CardInstanceStatus::Available->value)
+            ->whereHas('stock', fn ($query) => $query->where('active', true))->lockForUpdate()->get();
+        if ($owned >= $limit || $cards->isEmpty()) {
+            $this->points->handle($team, self::FREE_CARD_FALLBACK_POINTS, 'auction_advantage', "advantage-free-card:{$result->id}", 'auction_result', $result->id);
+
+            return;
+        }
+        $card = $cards->get(random_int(0, $cards->count() - 1));
+        $card->update(['owner_team_id' => $team->id, 'status' => CardInstanceStatus::Owned, 'acquired_at' => now()]);
+        $this->events->record($game, 'auction.free_card', ['team_id' => $team->id, 'card_instance_id' => $card->id]);
     }
 
     /** @return array{0: mixed, 1: array<string, mixed>|null} */

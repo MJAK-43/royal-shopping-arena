@@ -12,6 +12,7 @@ import {
     Pencil,
     Bot,
     UserMinus,
+    Image as ImageIcon,
     Link as LinkIcon,
     Maximize2,
     Pause,
@@ -52,7 +53,7 @@ const props = defineProps<{
         teams: Team[];
         selected_mini_game_type_ids: number[] | null;
     };
-    viewer: { is_staff: boolean; participant_id: number | null; can_start: boolean };
+    viewer: { is_staff: boolean; can_switch_view?: boolean; participant_id: number | null; can_start: boolean };
     mini_games: { id: number; slug: string; name: string; cover_image: string | null }[];
 }>();
 
@@ -180,12 +181,12 @@ const uploadPhoto = async (event: Event) => {
             {
                 forceFormData: true,
                 preserveScroll: true,
-                onError: (errors) => (photoError.value = errors.photo ?? "La photo n'a pas pu être envoyée."),
+                onError: (errors) => (photoError.value = errors.photo ?? Object.values(errors)[0] ?? "La photo n'a pas pu être envoyée."),
                 onFinish: () => (photoBusy.value = false),
             },
         );
     } catch {
-        photoError.value = "Cette image n'a pas pu être lue. Essayez une autre photo.";
+        photoError.value = "Cette image n'a pas pu être lue sur ce téléphone. Essayez « Prendre une photo » ou une image JPEG.";
         photoBusy.value = false;
     }
 };
@@ -313,6 +314,13 @@ onBeforeUnmount(() => {
                 >
                     <Crown class="h-5 w-5" /> ROYAL SHOPPING ARENA
                 </Link>
+                <Link
+                    v-if="viewer.can_switch_view"
+                    :href="`${route('games.lobby', { game: game.code })}?vue=${viewer.is_staff ? 'joueur' : 'organisateur'}`"
+                    class="rounded-full border border-white/10 bg-white/5 px-3 py-2 text-sm font-bold text-violet-100/80 hover:border-amber-300/40 hover:text-amber-200"
+                >
+                    {{ viewer.is_staff ? 'Jouer sur cet appareil' : 'Vue organisateur' }}
+                </Link>
                 <button
                     type="button"
                     class="grid h-10 w-10 place-items-center rounded-full border border-white/10 bg-white/5 text-violet-100 hover:bg-white/10"
@@ -401,8 +409,16 @@ onBeforeUnmount(() => {
                                     class="royal-button royal-button--gold cursor-pointer"
                                     :class="{ 'pointer-events-none opacity-50': photoBusy }"
                                 >
-                                    <Camera class="h-4 w-4" /> {{ hasPhoto(me.avatar) ? 'Changer la photo' : 'Prendre une photo' }}
+                                    <Camera class="h-4 w-4" /> Prendre une photo
                                     <input type="file" accept="image/*" capture="user" class="sr-only" :disabled="photoBusy" @change="uploadPhoto" />
+                                </label>
+                                <!-- Without "capture", the phone offers its gallery and files as well as the camera. -->
+                                <label
+                                    class="royal-button royal-button--ghost cursor-pointer"
+                                    :class="{ 'pointer-events-none opacity-50': photoBusy }"
+                                >
+                                    <ImageIcon class="h-4 w-4" /> Choisir dans la galerie
+                                    <input type="file" accept="image/*" class="sr-only" :disabled="photoBusy" @change="uploadPhoto" />
                                 </label>
                                 <button
                                     v-if="hasPhoto(me.avatar)"
