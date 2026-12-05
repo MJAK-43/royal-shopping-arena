@@ -386,7 +386,7 @@ class RestartCardsAndVarietyTest extends TestCase
 
         // A player who is not involved, during the reaction window.
         $this->withCookie('rsa_reconnect', $players[3]['token'])->get(route('games.play', $game))->assertOk()
-            ->assertInertia(fn ($page) => $page->where('cards.announcement.card', 'Marché Noir')
+            ->assertInertia(fn ($page) => $page->where('cards.announcement.card', 'Marché Noir')->where('cards.announcement.card_key', 'black_market')
                 ->where('cards.announcement.source', 'Capitaine 0')
                 ->where('cards.announcement.targets', ['Capitaine 1'])
                 ->where('cards.announcement.status', 'pending_reaction')

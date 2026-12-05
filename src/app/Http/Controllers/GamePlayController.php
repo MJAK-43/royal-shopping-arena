@@ -89,6 +89,10 @@ class GamePlayController extends Controller
                 'amount' => $result->highest_amount,
                 'advantage' => $result->advantage,
                 'mini_game_type' => $result->miniGameType,
+                // Every bid, once the auction is closed: the main screen reveals them from the lowest to the highest.
+                'bids' => $game->bids()->where('game_round_id', $round->id)->where('amount', '>', 0)->with('team:id,name,color')
+                    ->orderBy('amount')->orderByDesc('id')->get()
+                    ->map(fn ($bid) => ['team' => $bid->team, 'amount' => (int) $bid->amount])->values(),
             ] : null];
         }
 
@@ -689,6 +693,7 @@ class GamePlayController extends Controller
         $cardAnnouncement = $lastActivation && $announcementUntil?->isFuture() ? [
             'id' => $lastActivation->id,
             'card' => $lastActivation->instance->stock->definition->name,
+            'card_key' => $lastActivation->instance->stock->definition->key,
             'description' => $lastActivation->instance->stock->definition->description,
             'hostile' => $lastActivation->instance->stock->definition->hostile,
             'source' => $teamPlayerNames[$lastActivation->source_team_id] ?? $game->teams()->whereKey($lastActivation->source_team_id)->value('name'),

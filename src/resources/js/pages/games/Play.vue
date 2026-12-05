@@ -58,6 +58,14 @@ import RoyalSequenceGame, { type RoyalSequenceState, type SequenceConfig } from 
 import RoyalMinefieldGame, { type RoyalMinefieldState } from '@/components/RoyalMinefieldGame.vue';
 import TeamAvatar from '@/components/TeamAvatar.vue';
 import TransferEffect, { type TransferKind } from '@/components/TransferEffect.vue';
+import AnimatedNumber from '@/components/AnimatedNumber.vue';
+import BidReveal from '@/components/BidReveal.vue';
+import CardSignature from '@/components/CardSignature.vue';
+import FinalCeremony, { type PodiumTeam } from '@/components/FinalCeremony.vue';
+import LiveScoreboard from '@/components/LiveScoreboard.vue';
+import PhaseCurtain from '@/components/PhaseCurtain.vue';
+import PointsToast from '@/components/PointsToast.vue';
+import { SIGNATURES, signatureOf } from '@/lib/cardSignatures';
 import { confettiBurst, fireworks } from '@/lib/effects';
 
 type Team = {
@@ -193,6 +201,7 @@ type PhaseData = {
     auction_result?: {
         winner: Team | null;
         amount: number;
+        bids?: { team: { id: number; name: string; color: string }; amount: number }[];
         advantage: { key: string; name: string; description: string } | null;
         mini_game_type: { slug: string; name: string };
     } | null;
@@ -329,6 +338,7 @@ type SpyReport = { activation_id: number; team: string; points: number; stores_c
 type CardAnnouncement = {
     id: number;
     card: string;
+    card_key?: string;
     description: string;
     hostile: boolean;
     source: string;
@@ -410,7 +420,7 @@ const props = defineProps<{
 const now = ref(Date.now());
 const busy = ref(false);
 const showMall = ref(false);
-const { soundEnabled, toggleSound, cue, unlock, music, fanfare, ambience, setEffectsLevel } = useGameExperience();
+const { soundEnabled, toggleSound, cue, unlock, music, fanfare, ambience, sfx, setEffectsLevel, vibrate } = useGameExperience();
 setEffectsLevel(props.viewer.is_staff ? 1 : 0.5);
 // Each round has its landscape, and each landscape its ambient sound (quieter on the phones).
 watch(
@@ -433,7 +443,7 @@ watch(musicTheme, (theme) => music(theme, props.viewer.is_staff ? 0.1 : 0.05), {
 watch(
     () => props.game.status,
     (status, previous) => {
-        if (status === 'completed' && previous && previous !== 'completed') void fanfare();
+        if (status === 'completed' && previous && previous !== 'completed' && !props.viewer.is_staff) void fanfare();
     },
 );
 onBeforeUnmount(() => {
@@ -444,7 +454,7 @@ onBeforeUnmount(() => {
 watch(
     () => props.game.status,
     (status, previous) => {
-        if (status === 'completed' && previous && previous !== 'completed') fireworks(8);
+        if (status === 'completed' && previous && previous !== 'completed' && !props.viewer.is_staff) fireworks(8);
     },
 );
 watch(
@@ -1141,6 +1151,128 @@ watch(
         if (phase === 'resolution') playMood(props.phase_data.liquidation?.winner?.id, 'happy', 6000);
     },
 );
+/*
+ * Animations of the main screen and the phones (lots A, B and C). Each lasts three seconds at most and never
+ * blocks the game; the big ones play on the main screen only, the phones get a short message and a vibration.
+ */
+// The curtain between two phases: "Manche 2 · Enchères".
+const curtain = ref<{ title: string; subtitle: string } | null>(null);
+let curtainTimer = 0;
+watch(
+    () => (props.game.status === 'in_progress' ? `${props.game.current_round}-${props.game.current_phase?.value}` : null),
+    (key, previous) => {
+        if (!key || !previous || key === previous || !props.viewer.is_staff) return;
+        curtain.value = {
+            title: props.game.is_final ? 'Manche finale' : `Manche ${props.game.current_round}`,
+            subtitle: props.game.current_phase?.label ?? '',
+        };
+        void sfx('whoosh');
+        clearTimeout(curtainTimer);
+        curtainTimer = window.setTimeout(() => (curtain.value = null), 2000);
+    },
+);
+// The last ten seconds: the timer pulses red and ticks; the phones that must act vibrate at 3, 2, 1.
+const timerTense = computed(() => remainingSeconds.value !== null && remainingSeconds.value > 0 && remainingSeconds.value <= 10);
+watch(remainingSeconds, (seconds, previous) => {
+    if (seconds === null || seconds === previous || seconds <= 0 || seconds > 10 || props.game.status !== 'in_progress') return;
+    const mustAct = !props.viewer.is_staff && (props.phase_guide?.action_required ?? false);
+    if (props.viewer.is_staff || mustAct) void sfx('tick');
+    if (mustAct && seconds <= 3) vibrate(90);
+});
+// On the phone: "Votre équipe gagne +300", with a vibration.
+const pointsDelta = ref<number | null>(null);
+let pointsTimer = 0;
+watch(
+    () => currentTeam.value?.points,
+    (points, previous) => {
+        if (props.viewer.is_staff || points === null || points === undefined || previous === null || previous === undefined || points === previous)
+            return;
+        pointsDelta.value = points - previous;
+        vibrate(points > previous ? [60, 40, 60] : 220);
+        void sfx(points > previous ? 'coins' : 'hit');
+        clearTimeout(pointsTimer);
+        pointsTimer = window.setTimeout(() => (pointsDelta.value = null), 2600);
+    },
+);
+// The live ranking of the main screen: a short sound when a team overtakes another.
+const scoreboardTeams = computed(() => props.game.teams.map((team) => ({ ...team, name: teamLabel(team), avatar: teamAvatar(team) })));
+const onOvertake = (teamId: number) => {
+    void sfx('pop');
+    playMood(teamId, 'cheer', 2000);
+};
+// The card's signature sound when it is played.
+watch(
+    () => (props.cards.announcement?.status === 'pending_reaction' || !props.cards.announcement ? props.cards.announcement?.id : null),
+    (id, previous) => {
+        if (id && id !== previous && props.viewer.is_staff) void sfx(SIGNATURES[signatureOf(props.cards.announcement?.card_key)].sfx);
+    },
+);
+// The auction bids, from the lowest to the highest, with a drum roll.
+const revealedBids = computed(() =>
+    (props.phase_data.auction_result?.bids ?? []).map((bid) => ({
+        id: bid.team.id,
+        name: teamLabel(bid.team),
+        color: bid.team.color,
+        avatar: teamAvatar(bid.team),
+        amount: bid.amount,
+    })),
+);
+const onBidsRevealed = () => {
+    void sfx('reveal');
+    const winner = props.phase_data.auction_result?.winner;
+    if (winner && props.viewer.is_staff) confettiBurst('small', [winner.color, '#fde68a', '#ffffff']);
+};
+// The ranking of a mini-game, revealed from the last to the first.
+const rankingStep = computed(() => Math.min(0.45, 2.4 / Math.max(1, props.phase_data.ranking?.length ?? 1)));
+watch(
+    () => (props.game.current_phase?.value === 'ranking' ? `${props.game.current_round}` : null),
+    (round, previous) => {
+        if (!round || round === previous) return;
+        void sfx('drumroll');
+        window.setTimeout(() => void sfx('reveal'), Math.round(rankingStep.value * ((props.phase_data.ranking?.length ?? 1) - 1) * 1000) + 300);
+    },
+);
+// The stores that change hands flip to their new owner's colour; the main screen opens the map to show it.
+const flippedStores = ref<number[]>([]);
+watch(
+    () => props.mall.stores.map((store) => `${store.id}:${store.owner?.id ?? 0}`).join(','),
+    (owners, previous) => {
+        if (!previous) return;
+        const before = Object.fromEntries(previous.split(',').map((item) => item.split(':')));
+        const changed = props.mall.stores
+            .filter((store) => store.id in before && before[store.id] !== String(store.owner?.id ?? 0))
+            .map((store) => store.id);
+        if (!changed.length) return;
+        flippedStores.value = changed;
+        if (props.viewer.is_staff) showMall.value = true;
+        void sfx('flip');
+        window.setTimeout(() => (flippedStores.value = []), 1400);
+    },
+);
+// The end of the game on the main screen: dark screen, 3-2-1, the podium, confetti and fireworks in the winner's colours.
+const showCeremony = ref(false);
+watch(
+    () => props.game.status,
+    (status, previous) => {
+        if (status === 'completed' && previous && previous !== 'completed' && props.viewer.is_staff) showCeremony.value = true;
+    },
+);
+const podium = computed<PodiumTeam[]>(() =>
+    (props.finale?.ranking ?? []).slice(0, 3).map((team) => ({
+        id: team.id,
+        name: teamLabel(team),
+        color: team.color,
+        avatar: teamAvatar(team),
+        points: team.points,
+        stores_count: team.stores_count,
+    })),
+);
+const onPodium = () => {
+    void fanfare();
+    const colors = [podium.value[0]?.color ?? '#fbbf24', '#fde68a', '#ffffff'];
+    confettiBurst('large', colors);
+    fireworks(6, colors);
+};
 /** An emote sent by a player: their team's character plays it. */
 const onEmote = (event: { team_id: number | null; emote: string }) => {
     playMood(event.team_id, 'emote', 2600, event.emote);
@@ -1157,6 +1289,8 @@ onBeforeUnmount(() => {
     clearInterval(clockTimer);
     clearInterval(fallbackTimer);
     stopMoods();
+    clearTimeout(curtainTimer);
+    clearTimeout(pointsTimer);
     echo?.leave(`games.${props.game.code}`);
 });
 </script>
@@ -1205,7 +1339,12 @@ onBeforeUnmount(() => {
                     >
                     <span
                         v-if="remainingSeconds !== null"
-                        class="flex items-center gap-2 rounded-full border border-amber-300/20 bg-amber-300/10 px-3 py-2 font-bold text-amber-200"
+                        class="flex items-center gap-2 rounded-full border px-3 py-2 font-bold tabular-nums"
+                        :class="
+                            timerTense
+                                ? 'timer-tense border-rose-300/60 bg-rose-500/20 text-rose-100'
+                                : 'border-amber-300/20 bg-amber-300/10 text-amber-200'
+                        "
                     >
                         <Timer class="h-4 w-4" /> {{ remainingSeconds }}s
                     </span>
@@ -1238,7 +1377,9 @@ onBeforeUnmount(() => {
                         <div>
                             <p class="text-lg font-black" :style="{ color: currentTeam.color }">{{ viewer.nickname ?? teamLabel(currentTeam) }}</p>
                             <p v-if="currentTeam.display_name === currentTeam.name" class="text-xs text-violet-100/45">{{ currentTeam.name }}</p>
-                            <p class="text-2xl font-black">{{ currentTeam.points ?? '—' }} <span class="text-xs text-violet-100/50">pts</span></p>
+                            <p class="text-2xl font-black">
+                                <AnimatedNumber :value="currentTeam.points" /> <span class="text-xs text-violet-100/50">pts</span>
+                            </p>
                         </div>
                     </div>
                 </div>
@@ -1271,6 +1412,7 @@ onBeforeUnmount(() => {
             </section>
 
             <CharacterStage v-if="viewer.is_staff" :characters="stageCharacters" :character-style="game.ambiance.character_style" />
+            <LiveScoreboard v-if="viewer.is_staff && game.status !== 'completed'" :teams="scoreboardTeams" @overtake="onOvertake" />
 
             <section
                 v-if="phase_guide && game.status !== 'completed'"
@@ -1298,7 +1440,7 @@ onBeforeUnmount(() => {
                     v-if="isQuestionPhase && remainingSeconds !== null"
                     class="min-w-28 rounded-2xl border px-5 py-3 text-center"
                     :class="
-                        remainingSeconds <= 10 ? 'border-rose-300/50 bg-rose-400/15 text-rose-200' : 'border-amber-300/25 bg-black/15 text-amber-200'
+                        timerTense ? 'timer-tense border-rose-300/50 bg-rose-400/15 text-rose-200' : 'border-amber-300/25 bg-black/15 text-amber-200'
                     "
                 >
                     <p class="text-xs font-black uppercase tracking-wider">Question</p>
@@ -1326,9 +1468,11 @@ onBeforeUnmount(() => {
                     <article
                         v-for="(storeItem, index) in mall.stores"
                         :key="storeItem.id"
-                        class="royal-store rounded-2xl border bg-black/15 p-4"
+                        class="royal-store rounded-2xl border p-4"
+                        :class="{ 'royal-store--flip': flippedStores.includes(storeItem.id) }"
                         :style="{
                             borderColor: storeItem.owner ? `${storeItem.owner.color}66` : 'rgba(255,255,255,.1)',
+                            background: storeItem.owner ? `color-mix(in srgb, ${storeItem.owner.color} 16%, rgba(0,0,0,.25))` : 'rgba(0,0,0,.15)',
                             animationDelay: `${Math.min(index * 35, 350)}ms`,
                         }"
                     >
@@ -1466,6 +1610,15 @@ onBeforeUnmount(() => {
                             {{ teamLabel(phase_data.auction_result.winner) }}
                         </h2>
                         <p class="mt-2 text-violet-100/60">Mise gagnante : {{ phase_data.auction_result.amount }} points</p>
+                        <BidReveal
+                            v-if="revealedBids.length > 1"
+                            class="mt-6"
+                            :bids="revealedBids"
+                            :winner-id="phase_data.auction_result.winner.id"
+                            @start="sfx('drumroll')"
+                            @step="sfx('pop')"
+                            @done="onBidsRevealed"
+                        />
                         <div class="mx-auto mt-7 max-w-xl rounded-2xl border border-amber-300/20 bg-amber-300/10 p-6">
                             <h3 class="text-2xl font-black text-amber-200">{{ phase_data.auction_result.advantage?.name }}</h3>
                             <p class="mt-2 text-violet-100/70">{{ phase_data.auction_result.advantage?.description }}</p>
@@ -2576,7 +2729,9 @@ onBeforeUnmount(() => {
                         <div
                             v-for="(entry, index) in phase_data.ranking"
                             :key="entry.id"
-                            class="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 p-4"
+                            class="ranking-reveal flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 p-4"
+                            :class="{ 'ranking-reveal--first': index === 0 }"
+                            :style="{ animationDelay: `${(phase_data.ranking.length - 1 - index) * rankingStep}s` }"
                         >
                             <span class="grid h-10 w-10 place-items-center rounded-full bg-black/20 text-lg font-black">{{ index + 1 }}</span>
                             <span
@@ -3341,6 +3496,15 @@ onBeforeUnmount(() => {
             </section>
         </div>
         <Teleport to="body">
+            <PhaseCurtain :title="curtain?.title ?? null" :subtitle="curtain?.subtitle" />
+            <FinalCeremony
+                v-if="showCeremony && podium.length"
+                :podium="podium"
+                @count="sfx('tick')"
+                @podium="onPodium"
+                @close="showCeremony = false"
+            />
+            <PointsToast :delta="pointsDelta" />
             <!-- Main screen: a large centred announcement with the teams' avatars. -->
             <Transition name="card-stage">
                 <div
@@ -3372,9 +3536,7 @@ onBeforeUnmount(() => {
                                 <TeamAvatar :avatar="cardAnnouncement.source_team?.avatar" :color="cardAnnouncement.source_team?.color" size="lg" />
                                 <strong class="mt-3 block max-w-[10rem] truncate text-lg">{{ cardAnnouncement.source }}</strong>
                             </div>
-                            <div class="card-stage__card grid h-24 w-24 place-items-center rounded-3xl bg-amber-300 text-[#2a1241] sm:h-28 sm:w-28">
-                                <WandSparkles class="h-12 w-12" />
-                            </div>
+                            <CardSignature :key="cardAnnouncement.id" class="card-stage__card" :card-key="cardAnnouncement.card_key" />
                             <template v-if="cardAnnouncement.target_teams?.length">
                                 <span class="card-stage__arrow text-4xl font-black text-rose-300" aria-hidden="true">→</span>
                                 <div
@@ -3517,6 +3679,73 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* The last ten seconds of a timer. */
+.timer-tense {
+    animation: timer-tense 1s ease-in-out infinite;
+}
+@keyframes timer-tense {
+    0%,
+    100% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.5);
+    }
+    50% {
+        transform: scale(1.08);
+        box-shadow: 0 0 22px 4px rgba(244, 63, 94, 0.45);
+    }
+}
+/* A mini-game ranking, revealed from the last team to the first. */
+.ranking-reveal {
+    animation: ranking-reveal 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ranking-reveal--first {
+    animation-name: ranking-reveal-first;
+    animation-duration: 0.9s;
+    border-color: rgba(252, 211, 77, 0.6);
+}
+@keyframes ranking-reveal {
+    from {
+        opacity: 0;
+        transform: translateX(-40px);
+    }
+}
+@keyframes ranking-reveal-first {
+    0% {
+        opacity: 0;
+        transform: scale(0.6);
+    }
+    60% {
+        opacity: 1;
+        transform: scale(1.05);
+        box-shadow: 0 0 40px rgba(252, 211, 77, 0.5);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+/* A store that changes hands flips to its new owner's colour. */
+.royal-store--flip {
+    animation: store-flip 1.2s ease-in-out;
+}
+@keyframes store-flip {
+    0% {
+        transform: rotateY(0);
+    }
+    50% {
+        transform: rotateY(90deg);
+    }
+    100% {
+        transform: rotateY(0);
+        box-shadow: 0 0 26px currentColor;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .timer-tense,
+    .ranking-reveal,
+    .royal-store--flip {
+        animation: none;
+    }
+}
 .final-banner {
     box-shadow: 0 0 60px rgba(252, 211, 77, 0.2);
 }

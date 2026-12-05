@@ -165,4 +165,39 @@ class AuctionAdvantagesTest extends TestCase
             ->assertInertia(fn ($page) => $page->where('phase_data.auction_advantage.key', 'royal_bonus')
                 ->where('phase_data.auction_advantage.team_id', $teams[0]));
     }
+
+    public function test_the_closed_auction_reveals_every_bid_from_the_lowest(): void
+    {
+        $organizer = User::factory()->create();
+        $this->actingAs($organizer)->post(route('games.store'), [
+            'name' => 'Mises', 'team_count' => 3, 'max_participants' => 8, 'store_count' => 6,
+            'stores_per_inauguration' => 2, 'phase_duration_seconds' => 60, 'mystery_box_price' => 600,
+        ])->assertRedirect();
+        $game = GameSession::query()->latest('id')->firstOrFail();
+        $players = [];
+        foreach ($game->teams()->orderBy('id')->get() as $index => $team) {
+            $players[] = $game->participants()->create([
+                'team_id' => $team->id, 'nickname' => "Joueur {$index}", 'session_token_hash' => hash('sha256', self::token($game, $index)),
+                'is_captain' => true, 'is_ready' => true, 'last_seen_at' => now(),
+            ]);
+        }
+        $this->actingAs($organizer)->post(route('games.start', $game), ['expected_version' => 0, 'idempotency_key' => 'start'])->assertSessionHasNoErrors();
+        auth()->logout();
+        $game->teams()->update(['points' => 1000]);
+        $game->refresh()->update(['current_phase' => GamePhaseType::Auction, 'phase_deadline_at' => now()->addMinute()]);
+        app(SubmitBid::class)->handle($game->fresh(), $players[1]->fresh(), 300, 'bid-1');
+        app(SubmitBid::class)->handle($game->fresh(), $players[2]->fresh(), 120, 'bid-2');
+        app(SubmitBid::class)->handle($game->fresh(), $players[0]->fresh(), 450, 'bid-0');
+
+        // While it is open, nobody sees the amounts.
+        $this->withCookie('rsa_reconnect', self::token($game, 1))->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->missing('phase_data.auction_result'));
+
+        $this->advance($game, 'auction');
+        $this->withCookie('rsa_reconnect', self::token($game, 1))->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('phase_data.auction_result.bids.0.amount', 120)
+                ->where('phase_data.auction_result.bids.0.team.id', $players[2]->team_id)
+                ->where('phase_data.auction_result.bids.2.amount', 450)
+                ->where('phase_data.auction_result.winner.id', $players[0]->team_id));
+    }
 }
