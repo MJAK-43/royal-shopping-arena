@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, useForm } from '@inertiajs/vue3';
-import { Crown, Gamepad2, Settings2, Sparkles } from 'lucide-vue-next';
+import { Coins, Crown, Gamepad2, Settings2, Skull, Sparkles, Swords } from 'lucide-vue-next';
 
 const props = defineProps<{ mini_games: { id: number; slug: string; name: string; cover_image: string | null }[] }>();
 
@@ -16,6 +16,9 @@ const form = useForm({
     last_place_revenge_enabled: true,
     mystery_box_price: 600,
     card_inventory_limit: 3,
+    // What a liquidation does to the losing team, and the number of stores that wins in bankruptcy mode.
+    liquidation_mode: 'elimination' as 'elimination' | 'bankruptcy',
+    stores_to_win: 10,
     // Every game is selected by default; the organiser unticks the ones to exclude.
     mini_game_type_ids: props.mini_games.map((game) => game.id),
 });
@@ -100,6 +103,41 @@ const submit = () => form.post(route('games.store'));
                         ></label
                     >
                 </div>
+                <fieldset class="rounded-2xl border border-white/10 bg-black/20 p-4 sm:col-span-2">
+                    <legend class="flex items-center gap-2 px-2 font-black text-amber-200"><Swords class="h-5 w-5" /> Liquidation</legend>
+                    <p class="text-sm text-violet-100/60">Ce qui arrive à l’équipe qui perd un duel de liquidation.</p>
+                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                        <label
+                            class="cursor-pointer rounded-2xl border p-4 transition"
+                            :class="form.liquidation_mode === 'elimination' ? 'border-amber-300 bg-amber-300/10' : 'border-white/10 bg-white/5'"
+                        >
+                            <input v-model="form.liquidation_mode" type="radio" value="elimination" class="sr-only" />
+                            <strong class="flex items-center gap-2"><Skull class="h-5 w-5 text-rose-300" /> Élimination</strong>
+                            <small class="mt-1 block text-violet-100/60"
+                                >Le perdant quitte la partie et ses biens passent au vainqueur. La dernière équipe en jeu gagne.</small
+                            >
+                        </label>
+                        <label
+                            class="cursor-pointer rounded-2xl border p-4 transition"
+                            :class="form.liquidation_mode === 'bankruptcy' ? 'border-amber-300 bg-amber-300/10' : 'border-white/10 bg-white/5'"
+                        >
+                            <input v-model="form.liquidation_mode" type="radio" value="bankruptcy" class="sr-only" />
+                            <strong class="flex items-center gap-2"><Coins class="h-5 w-5 text-amber-300" /> Faillite</strong>
+                            <small class="mt-1 block text-violet-100/60"
+                                >Le perdant reste en jeu mais perd tout : points et boutiques passent au vainqueur. La première équipe qui atteint
+                                l’objectif de boutiques gagne.</small
+                            >
+                        </label>
+                    </div>
+                    <label v-if="form.liquidation_mode === 'bankruptcy'" class="royal-field mt-4"
+                        ><span>Boutiques à posséder pour gagner</span
+                        ><input v-model.number="form.stores_to_win" type="number" min="2" :max="form.store_count" required /><small
+                            v-if="form.errors.stores_to_win"
+                            class="!text-rose-300"
+                            >{{ form.errors.stores_to_win }}</small
+                        ><small v-else>Sur {{ form.store_count }} boutiques dans le centre.</small></label
+                    >
+                </fieldset>
                 <fieldset class="rounded-2xl border border-white/10 bg-black/20 p-4 sm:col-span-2">
                     <legend class="flex items-center gap-2 px-2 font-black text-amber-200"><Gamepad2 class="h-5 w-5" /> Jeux de la partie</legend>
                     <div class="flex flex-wrap items-center justify-between gap-2">

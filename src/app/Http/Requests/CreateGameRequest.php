@@ -25,8 +25,20 @@ class CreateGameRequest extends FormRequest
             'last_place_revenge_enabled' => ['sometimes', 'boolean'],
             'mystery_box_price' => ['required', 'integer', 'between:0,100000'],
             'card_inventory_limit' => ['sometimes', 'integer', 'between:1,10'],
+            // Bankruptcy: the loser of a liquidation stays with nothing, and the first team to own this many stores wins.
+            'liquidation_mode' => ['sometimes', 'in:elimination,bankruptcy'],
+            'stores_to_win' => ['exclude_unless:liquidation_mode,bankruptcy', 'required', 'integer', 'min:2', 'lte:store_count'],
             'mini_game_type_ids' => ['sometimes', 'nullable', 'array', 'min:1'],
             'mini_game_type_ids.*' => ['integer', 'exists:mini_game_types,id'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'stores_to_win.required' => 'Indiquez le nombre de magasins à atteindre pour gagner.',
+            'stores_to_win.lte' => 'L’objectif ne peut pas dépasser le nombre de magasins du centre.',
+            'stores_to_win.min' => 'L’objectif doit être d’au moins 2 magasins.',
         ];
     }
 }

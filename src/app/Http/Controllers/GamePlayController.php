@@ -30,6 +30,7 @@ use App\Models\SecretCodeAttempt;
 use App\Models\ShopVisit;
 use App\Models\StoreDistributionBatch;
 use App\Models\SurpriseEvent;
+use App\Models\TeamCardEffect;
 use App\Models\WordGameAttempt;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -621,6 +622,8 @@ class GamePlayController extends Controller
 
         // At the end of each liquidation round, everyone sees the standings: stores first, then points.
         if ($game->current_phase === GamePhaseType::Resolution && isset($phaseData['liquidation'])) {
+            // What the loser hands over when the phase ends (its points and stores), and what becomes of it.
+            $phaseData['liquidation']['transfer'] = $this->liquidationTransfer($game, $phaseData['liquidation']['loser']?->id);
             $phaseData['liquidation']['standings'] = $game->teams()->withCount('stores')->get(['id', 'name', 'color', 'points', 'status', 'is_immune'])
                 ->sort(fn ($left, $right) => [$left->status->value === 'eliminated', -$left->stores_count, -$left->points]
                     <=> [$right->status->value === 'eliminated', -$right->stores_count, -$right->points])
@@ -787,6 +790,11 @@ class GamePlayController extends Controller
                 'current_round' => $game->current_round,
                 // The scene: landscape of the round, the organiser's choices and the characters' style.
                 'landscape' => Landscapes::forRound($game, $game->current_round ?: 1),
+                // What a liquidation does to the loser, and the store target that wins in bankruptcy mode.
+                'rules' => [
+                    'liquidation_mode' => $game->settings?->liquidation_mode ?? 'elimination',
+                    'stores_to_win' => $game->settings?->isBankruptcyMode() ? $game->settings->stores_to_win : null,
+                ],
                 'ambiance' => [
                     'landscapes' => array_values((array) ($game->settings?->landscapes ?? [])),
                     'character_style' => $game->settings?->character_style ?? 'expressive',
@@ -1252,10 +1260,45 @@ class GamePlayController extends Controller
         // What is taken goes from the target to the player; a poisoned gift, a spy's look or a blocked card go the other way.
         $towardsTarget = $blocked || in_array($key, ['poisoned_gift', 'royal_spy'], true) || $kind === 'power';
 
+        $points = (int) ($payload['points_transferred'] ?? 0);
+        $stores = (int) ($payload['stores_transferred'] ?? 0);
+
         return [
             'kind' => $kind,
             'from' => $side($towardsTarget ? $activation->source_team_id : $targetId),
             'to' => $side($towardsTarget ? $targetId : $activation->source_team_id),
+            // What moved, shown above the team that receives it.
+            'amount' => match (true) {
+                $blocked => 'Bloquée !',
+                $points > 0 => "+{$points} pts",
+                $stores > 0 => '+'.$stores.' boutique'.($stores > 1 ? 's' : ''),
+                $kind === 'card' => '+1 carte',
+                default => null,
+            },
+        ];
+    }
+
+    /**
+     * What the loser of a liquidation hands over to the winner, announced on the resolution screen before it moves:
+     * its points (kept by a Guardian Angel in bankruptcy mode) and its stores, and whether it is eliminated, saved
+     * by a Guardian Angel or bankrupt (it stays in the game with nothing).
+     *
+     * @return array{points: int, stores: int, outcome: string}|null
+     */
+    private function liquidationTransfer(GameSession $game, ?int $loserId): ?array
+    {
+        $loser = $loserId ? $game->teams()->withCount('stores')->find($loserId) : null;
+        if (! $loser) {
+            return null;
+        }
+        $guardian = TeamCardEffect::query()->where('game_session_id', $game->id)->where('team_id', $loser->id)
+            ->where('effect_key', 'guardian_angel')->whereNull('consumed_at')->exists();
+        $bankruptcy = (bool) $game->settings?->isBankruptcyMode();
+
+        return [
+            'points' => $bankruptcy && $guardian ? 0 : (int) $loser->points,
+            'stores' => (int) $loser->stores_count,
+            'outcome' => $bankruptcy ? 'bankrupt' : ($guardian ? 'saved' : 'eliminated'),
         ];
     }
 }

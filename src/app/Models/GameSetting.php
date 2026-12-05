@@ -19,7 +19,14 @@ class GameSetting extends Model
             'question_duration_seconds' => 'integer',
             'mini_game_type_ids' => 'array',
             'landscapes' => 'array',
+            'stores_to_win' => 'integer',
         ];
+    }
+
+    /** In bankruptcy mode, the team that loses a liquidation stays in the game with nothing, instead of being eliminated. */
+    public function isBankruptcyMode(): bool
+    {
+        return $this->liquidation_mode === 'bankruptcy';
     }
 
     public function gameSession(): BelongsTo

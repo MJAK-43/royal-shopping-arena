@@ -20,8 +20,14 @@ final class VictoryEvaluator
             return $game->winner;
         }
 
-        $active = $game->teams()->where('status', TeamStatus::Active->value)->get();
+        $active = $game->teams()->where('status', TeamStatus::Active->value)->withCount('stores')->get();
         $winner = $active->count() === 1 ? $active->first() : null;
+        // Bankruptcy mode: the first team to reach the store target wins (the most stores, then points, if two do).
+        $target = $game->settings?->isBankruptcyMode() ? (int) $game->settings->stores_to_win : 0;
+        if (! $winner && $target > 0) {
+            $winner = $active->filter(fn (Team $team) => $team->stores_count >= $target)
+                ->sortByDesc(fn (Team $team) => [$team->stores_count, $team->points])->first();
+        }
         if (! $winner && $game->stores()->whereNull('owner_team_id')->doesntExist()) {
             $ownerIds = $game->stores()->distinct()->pluck('owner_team_id')->filter();
             $winner = $ownerIds->count() === 1 ? $active->firstWhere('id', $ownerIds->first()) : null;

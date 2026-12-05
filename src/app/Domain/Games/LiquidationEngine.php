@@ -235,30 +235,32 @@ final class LiquidationEngine
         }
         $winner = $game->teams()->findOrFail($match->winner_team_id);
         $loser = $game->teams()->lockForUpdate()->findOrFail($match->loser_team_id);
-        foreach ($loser->stores()->lockForUpdate()->get() as $store) {
+        $bankruptcy = (bool) $game->settings?->isBankruptcyMode();
+        $guardian = TeamCardEffect::query()->where('game_session_id', $game->id)->where('team_id', $loser->id)
+            ->where('effect_key', 'guardian_angel')->whereNull('consumed_at')->lockForUpdate()->first();
+        $stores = $loser->stores()->lockForUpdate()->get();
+        foreach ($stores as $store) {
             $this->stores->handle($store, $winner, 'liquidation_transfer', "liquidation:{$match->id}:store:{$store->id}");
         }
-        $amount = (int) $loser->points;
+        // In bankruptcy mode nobody is eliminated, so the Guardian Angel saves the loser's points instead.
+        $amount = $bankruptcy && $guardian ? 0 : (int) $loser->points;
         if ($amount > 0) {
             $this->points->handle($loser, -$amount, 'liquidation_loss', "liquidation:{$match->id}:points:loss", 'liquidation_match', $match->id);
             $this->points->handle($winner, $amount, 'liquidation_gain', "liquidation:{$match->id}:points:gain", 'liquidation_match', $match->id);
         }
-        $guardian = TeamCardEffect::query()->where('game_session_id', $game->id)->where('team_id', $loser->id)
-            ->where('effect_key', 'guardian_angel')->whereNull('consumed_at')->lockForUpdate()->first();
-        if ($guardian) {
-            $guardian->update(['consumed_at' => now()]);
-            $loser->update(['status' => TeamStatus::Active, 'is_immune' => false]);
-        } else {
-            $loser->update(['status' => TeamStatus::Eliminated, 'is_immune' => false]);
-        }
+        $guardian?->update(['consumed_at' => now()]);
+        $loser->update(['status' => $bankruptcy || $guardian ? TeamStatus::Active : TeamStatus::Eliminated, 'is_immune' => false]);
         $match->update(['assets_transferred_at' => now()]);
         $this->events->record($game, 'liquidation.assets_transferred', [
             'match_id' => $match->id,
             'winner_team_id' => $winner->id,
             'loser_team_id' => $loser->id,
             'points' => $amount,
+            'stores' => $stores->count(),
+            'outcome' => $bankruptcy ? 'bankrupt' : ($guardian ? 'saved' : 'eliminated'),
+            'guardian_angel' => (bool) $guardian,
         ]);
-        if (! $guardian) {
+        if ($bankruptcy || ! $guardian) {
             $this->victory->evaluate($game);
         }
 

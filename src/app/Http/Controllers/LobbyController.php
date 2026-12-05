@@ -45,6 +45,11 @@ class LobbyController extends Controller
                 'current_round' => $game->current_round,
                 // The scene: landscape of the round, the organiser's choices and the characters' style.
                 'landscape' => Landscapes::forRound($game, $game->current_round ?: 1),
+                // What a liquidation does to the loser, and the store target that wins in bankruptcy mode.
+                'rules' => [
+                    'liquidation_mode' => $game->settings?->liquidation_mode ?? 'elimination',
+                    'stores_to_win' => $game->settings?->isBankruptcyMode() ? $game->settings->stores_to_win : null,
+                ],
                 'ambiance' => [
                     'landscapes' => array_values((array) ($game->settings?->landscapes ?? [])),
                     'character_style' => $game->settings?->character_style ?? 'expressive',

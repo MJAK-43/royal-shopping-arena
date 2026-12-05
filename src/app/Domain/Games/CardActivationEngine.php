@@ -25,6 +25,7 @@ final class CardActivationEngine
     public function __construct(
         private readonly CardEffectEngine $effects,
         private readonly GameEventRecorder $events,
+        private readonly VictoryEvaluator $victory,
     ) {}
 
     public function activate(GameSession $game, Participant $actor, int $instanceId, array $teamIds, array $storeIds, string $idempotencyKey): CardActivation
@@ -183,6 +184,10 @@ final class CardActivationEngine
             $activation->update(['status' => CardActivationStatus::Resolved, 'effect_payload' => $payload, 'resolved_at' => now()]);
             $game = $activation->sourceTeam->gameSession()->firstOrFail();
             $game->increment('state_version');
+            // In bankruptcy mode, a stolen store can be the one that reaches the target.
+            if (! empty($payload['stores_transferred']) && $game->settings?->isBankruptcyMode()) {
+                $this->victory->evaluate($game);
+            }
             $this->events->record($game, 'card.resolved', ['activation_id' => $activation->id, 'blocked_team_ids' => $blocked, 'reflected_team_ids' => $reflected]);
             GameStateChanged::dispatch($game->fresh());
 

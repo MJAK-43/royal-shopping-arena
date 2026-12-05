@@ -571,7 +571,8 @@ class RestartCardsAndVarietyTest extends TestCase
         $this->withCookie('rsa_reconnect', $players[2]['token'])->get(route('games.play', $game))->assertOk()
             ->assertInertia(fn ($page) => $page->where('cards.announcement.transfer.kind', 'points')
                 ->where('cards.announcement.transfer.from.name', 'Capitaine 1')
-                ->where('cards.announcement.transfer.to.name', 'Capitaine 0'));
+                ->where('cards.announcement.transfer.to.name', 'Capitaine 0')
+                ->where('cards.announcement.transfer.amount', '+800 pts'));
 
         // The same card blocked by a shield shows the shield.
         $this->travel(40)->seconds();
@@ -583,6 +584,7 @@ class RestartCardsAndVarietyTest extends TestCase
         $this->artisan('cards:resolve-expired')->assertSuccessful();
         $this->withCookie('rsa_reconnect', $players[1]['token'])->get(route('games.play', $game))->assertOk()
             ->assertInertia(fn ($page) => $page->where('cards.announcement.transfer.kind', 'shield')
-                ->where('cards.announcement.transfer.to.name', 'Capitaine 2'));
+                ->where('cards.announcement.transfer.to.name', 'Capitaine 2')
+                ->where('cards.announcement.transfer.amount', 'Bloquée !'));
     }
 }

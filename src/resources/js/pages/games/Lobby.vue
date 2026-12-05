@@ -46,6 +46,7 @@ const props = defineProps<{
         code: string;
         landscape: string;
         ambiance: Ambiance;
+        rules: { liquidation_mode: 'elimination' | 'bankruptcy'; stores_to_win: number | null };
         name: string;
         status: string;
         current_round: number;
@@ -352,6 +353,20 @@ onBeforeUnmount(() => {
                     </div>
                     <h1 class="mt-6 text-2xl font-black">{{ game.name }}</h1>
                     <p class="mt-2 text-violet-100/60">{{ game.participant_count }} / {{ game.max_participants }} joueurs connectés</p>
+                    <p
+                        class="mx-auto mt-3 w-fit rounded-full border px-4 py-1.5 text-sm font-bold"
+                        :class="
+                            game.rules.liquidation_mode === 'bankruptcy'
+                                ? 'border-amber-300/40 bg-amber-300/10 text-amber-100'
+                                : 'border-rose-300/30 bg-rose-400/10 text-rose-100'
+                        "
+                    >
+                        {{
+                            game.rules.liquidation_mode === 'bankruptcy'
+                                ? `Mode faillite · ${game.rules.stores_to_win} boutiques pour gagner`
+                                : 'Mode élimination · la dernière équipe gagne'
+                        }}
+                    </p>
                     <div class="mt-5 h-2 overflow-hidden rounded-full bg-white/10">
                         <div
                             class="h-full rounded-full bg-gradient-to-r from-violet-400 to-amber-300 transition-all"
