@@ -22,8 +22,11 @@ import {
 import QRCode from 'qrcode';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { echo } from '@/lib/echo';
+import type { LandscapeKey } from '@/lib/landscapes';
 import { useGameExperience } from '@/composables/useGameExperience';
 import PlayerAvatar from '@/components/PlayerAvatar.vue';
+import AmbianceSettings, { type Ambiance } from '@/components/AmbianceSettings.vue';
+import LandscapeBackdrop from '@/components/LandscapeBackdrop.vue';
 import PlayerPhotoPicker from '@/components/PlayerPhotoPicker.vue';
 import TeamAvatar from '@/components/TeamAvatar.vue';
 
@@ -41,6 +44,8 @@ type Team = { id: number; name: string; color: string; emblem: string; participa
 const props = defineProps<{
     game: {
         code: string;
+        landscape: string;
+        ambiance: Ambiance;
         name: string;
         status: string;
         current_round: number;
@@ -133,13 +138,22 @@ const qrOpen = ref(false);
 const busy = ref(false);
 const teamError = ref('');
 // The lobby has its own calm music, started on the first touch.
-const { soundEnabled, toggleSound, music } = useGameExperience();
+const { soundEnabled, toggleSound, music, ambience } = useGameExperience();
+// The landscape of the first round already plays its ambient sound in the lobby.
+watch(
+    () => props.game.landscape,
+    (landscape) => ambience((landscape ?? 'palace') as LandscapeKey, props.viewer.is_staff ? 0.45 : 0.2),
+    { immediate: true },
+);
 watch(
     () => props.game.status,
     (status) => music(status === 'lobby' ? 'lobby' : null, props.viewer.is_staff ? 0.1 : 0.05),
     { immediate: true },
 );
-onBeforeUnmount(() => music(null));
+onBeforeUnmount(() => {
+    music(null);
+    ambience(null);
+});
 const hasPhoto = (avatar: string | null | undefined) => (avatar ?? '').startsWith('photo:');
 
 const moderatePhoto = (participantId: number) => {
@@ -252,7 +266,8 @@ onBeforeUnmount(() => {
 <template>
     <Head :title="`Lobby · ${game.name}`" />
     <main class="royal-shell min-h-screen px-5 py-6 text-white lg:px-8">
-        <div class="mx-auto max-w-7xl">
+        <LandscapeBackdrop :landscape="game.landscape" />
+        <div class="relative z-[1] mx-auto max-w-7xl">
             <header class="mb-8 flex flex-wrap items-center justify-between gap-4">
                 <Link
                     :href="viewer.is_staff ? route('dashboard') : route('home')"
@@ -475,6 +490,9 @@ onBeforeUnmount(() => {
                             </button>
                         </div>
                         <p v-if="emptyTeamCount === 0 && !botCount" class="mt-2 text-xs text-violet-100/45">Toutes les équipes ont déjà un joueur.</p>
+                    </section>
+                    <section v-if="viewer.is_staff && game.status === 'lobby'" class="royal-glass mb-5 p-5">
+                        <AmbianceSettings :game-code="game.code" :ambiance="game.ambiance" :current-round="1" />
                     </section>
                     <section v-if="viewer.is_staff && game.status === 'lobby' && mini_games.length" class="royal-glass mb-5 p-5">
                         <div class="flex flex-wrap items-center justify-between gap-3">

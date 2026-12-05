@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Domain\Games\ExtremeWheel;
 use App\Domain\Games\GameRecap;
+use App\Domain\Games\Landscapes;
 use App\Domain\Games\MemoryGameDeck;
 use App\Domain\Games\MiniGameEngine;
 use App\Domain\Games\ParticipantSession;
@@ -778,6 +779,14 @@ class GamePlayController extends Controller
                 'name' => $game->name,
                 'status' => $game->status->value,
                 'current_round' => $game->current_round,
+                // The scene: landscape of the round, the organiser's choices and the characters' style.
+                'landscape' => Landscapes::forRound($game, $game->current_round ?: 1),
+                'ambiance' => [
+                    'landscapes' => array_values((array) ($game->settings?->landscapes ?? [])),
+                    'character_style' => $game->settings?->character_style ?? 'expressive',
+                    'landscape_options' => Landscapes::options(Landscapes::ALL),
+                    'character_style_options' => Landscapes::options(Landscapes::CHARACTER_STYLES),
+                ],
                 // The final: the two finalists face each other in one decisive game.
                 'is_final' => (bool) $round?->is_final,
                 'finalists' => $round?->is_final ? $game->teams()->where('status', 'active')->orderBy('id')->get(['id', 'name', 'color'])

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Games\Landscapes;
 use App\Domain\Games\ParticipantSession;
 use App\Enums\UserRole;
 use App\Models\GameSession;
@@ -42,6 +43,14 @@ class LobbyController extends Controller
                 'name' => $game->name,
                 'status' => $game->status,
                 'current_round' => $game->current_round,
+                // The scene: landscape of the round, the organiser's choices and the characters' style.
+                'landscape' => Landscapes::forRound($game, $game->current_round ?: 1),
+                'ambiance' => [
+                    'landscapes' => array_values((array) ($game->settings?->landscapes ?? [])),
+                    'character_style' => $game->settings?->character_style ?? 'expressive',
+                    'landscape_options' => Landscapes::options(Landscapes::ALL),
+                    'character_style_options' => Landscapes::options(Landscapes::CHARACTER_STYLES),
+                ],
                 'current_phase' => $game->current_phase ? [
                     'value' => $game->current_phase->value,
                     'label' => $game->current_phase->label(),

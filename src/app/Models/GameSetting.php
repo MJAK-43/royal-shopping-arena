@@ -18,6 +18,7 @@ class GameSetting extends Model
             'phase_duration_seconds' => 'integer',
             'question_duration_seconds' => 'integer',
             'mini_game_type_ids' => 'array',
+            'landscapes' => 'array',
         ];
     }
 

@@ -5,6 +5,7 @@ use App\Http\Controllers\AdminMiniGameController;
 use App\Http\Controllers\CardDefinitionController;
 use App\Http\Controllers\ExtremeWheelController;
 use App\Http\Controllers\GameActionController;
+use App\Http\Controllers\GameAmbianceController;
 use App\Http\Controllers\GameControlController;
 use App\Http\Controllers\GamePlayController;
 use App\Http\Controllers\GameSessionController;
@@ -96,6 +97,7 @@ Route::middleware('auth')->group(function () {
     Route::post('games/{game}/start', [GameControlController::class, 'start'])->name('games.start');
     Route::post('games/{game}/teams/{team}/rename', [LobbySettingsController::class, 'renameTeam'])->name('games.teams.rename');
     Route::post('games/{game}/mini-games', [LobbySettingsController::class, 'selectMiniGames'])->name('games.mini-games.select');
+    Route::post('games/{game}/ambiance', [GameAmbianceController::class, 'update'])->name('games.ambiance.update');
     Route::post('games/{game}/bots', [LobbySettingsController::class, 'addBots'])->name('games.bots.add');
     Route::post('games/{game}/bots/remove', [LobbySettingsController::class, 'removeBots'])->name('games.bots.remove');
     Route::post('games/{game}/pause', [GameControlController::class, 'pause'])->name('games.pause');

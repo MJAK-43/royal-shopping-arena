@@ -1,5 +1,8 @@
 import { ref } from 'vue';
+import { playAmbience, stopAmbience } from '@/lib/ambience';
+import type { LandscapeKey } from '@/lib/landscapes';
 import { type MusicTheme, playFanfare, playMusic, stopMusic } from '@/lib/music';
+import { playSfx, type Sfx } from '@/lib/sfx';
 
 type Cue = 'phase' | 'success' | 'warning' | 'mystery' | 'victory';
 type AudioWindow = Window & typeof globalThis & { webkitAudioContext?: typeof AudioContext };
@@ -20,6 +23,10 @@ let audioContext: AudioContext | null = null;
 let unlockListenersInstalled = false;
 /** The music the page asked for, started as soon as sound is allowed. */
 let wantedMusic: { theme: MusicTheme | null; level: number } = { theme: null, level: 0.06 };
+/** The ambient sound of the landscape, started with the music. */
+let wantedAmbience: { key: LandscapeKey | null; level: number } = { key: null, level: 0.5 };
+/** Phones play effects lower than the main screen. */
+let effectsLevel = 1;
 
 const frequencies: Record<Cue, number[]> = {
     phase: [392, 523],
@@ -59,6 +66,7 @@ const unlockAudio = async () => {
         }
 
         if (context.state === 'running' && wantedMusic.theme) playMusic(context, wantedMusic.theme, wantedMusic.level);
+        if (context.state === 'running' && wantedAmbience.key) playAmbience(context, wantedAmbience.key, wantedAmbience.level);
         return context.state === 'running';
     } catch {
         return false;
@@ -117,8 +125,10 @@ export function useGameExperience() {
         if (soundEnabled.value) {
             await cue('success');
             if (wantedMusic.theme) playMusic(getAudioContext(), wantedMusic.theme, wantedMusic.level);
+            if (wantedAmbience.key) playAmbience(getAudioContext(), wantedAmbience.key, wantedAmbience.level);
         } else {
             stopMusic();
+            stopAmbience();
             if (audioContext?.state === 'running') await audioContext.suspend();
         }
     };
@@ -138,5 +148,31 @@ export function useGameExperience() {
         playFanfare(getAudioContext());
     };
 
-    return { soundEnabled, toggleSound, cue, unlock, music, fanfare };
+    /** The ambient sound of the landscape (null for none), under the music. */
+    const ambience = (key: LandscapeKey | null, level = 0.5) => {
+        wantedAmbience = { key, level };
+        if (!soundEnabled.value || !key) {
+            stopAmbience();
+            return;
+        }
+        const context = getAudioContext();
+        if (context?.state === 'running') playAmbience(context, key, level);
+    };
+
+    /** A sound effect of an animation; `level` sets the effects' volume for this device (lower on phones). */
+    const sfx = async (name: Sfx) => {
+        if (!soundEnabled.value || !(await unlock())) return;
+        const context = getAudioContext();
+        if (context) playSfx(context, name, effectsLevel);
+    };
+    const setEffectsLevel = (level: number) => {
+        effectsLevel = level;
+    };
+
+    /** A short vibration on phones that support it (not iPhones). */
+    const vibrate = (pattern: number | number[]) => {
+        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(pattern);
+    };
+
+    return { soundEnabled, toggleSound, cue, unlock, music, fanfare, ambience, sfx, setEffectsLevel, vibrate };
 }

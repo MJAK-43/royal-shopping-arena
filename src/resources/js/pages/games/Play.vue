@@ -22,6 +22,7 @@ import {
     X,
 } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { type LandscapeKey, landscapeOf } from '@/lib/landscapes';
 import { useGameExperience } from '@/composables/useGameExperience';
 import type { MusicTheme } from '@/lib/music';
 import { echo } from '@/lib/echo';
@@ -30,6 +31,8 @@ import MemoryPairsGame, { type MemoryGameState } from '@/components/MemoryPairsG
 import MiniGameInteraction from '@/components/MiniGameInteraction.vue';
 import PlayerAvatar from '@/components/PlayerAvatar.vue';
 import GameRecap, { type Recap } from '@/components/GameRecap.vue';
+import AmbianceSettings, { type Ambiance } from '@/components/AmbianceSettings.vue';
+import LandscapeBackdrop from '@/components/LandscapeBackdrop.vue';
 import PlayerPhotoPicker from '@/components/PlayerPhotoPicker.vue';
 import ExtremeWheelGame, { type WheelState } from '@/components/ExtremeWheelGame.vue';
 import RoyalBaccalaureateGame, { type BaccalaureateMetadata } from '@/components/RoyalBaccalaureateGame.vue';
@@ -357,6 +360,8 @@ const props = defineProps<{
         name: string;
         status: string;
         current_round: number;
+        landscape: string;
+        ambiance: Ambiance;
         is_final?: boolean;
         finalists?: { id: number; name: string; color: string; avatar: string | null }[];
         current_phase: { value: string; label: string } | null;
@@ -401,7 +406,14 @@ const props = defineProps<{
 const now = ref(Date.now());
 const busy = ref(false);
 const showMall = ref(false);
-const { soundEnabled, toggleSound, cue, unlock, music, fanfare } = useGameExperience();
+const { soundEnabled, toggleSound, cue, unlock, music, fanfare, ambience, setEffectsLevel } = useGameExperience();
+setEffectsLevel(props.viewer.is_staff ? 1 : 0.5);
+// Each round has its landscape, and each landscape its ambient sound (quieter on the phones).
+watch(
+    () => props.game.landscape,
+    (landscape) => ambience((landscape ?? 'palace') as LandscapeKey, props.viewer.is_staff ? 0.45 : 0.18),
+    { immediate: true },
+);
 /** The background music follows the moment of the game; the main screen plays it louder than the phones. */
 const musicTheme = computed<MusicTheme | null>(() => {
     if (props.game.status !== 'in_progress') return null;
@@ -420,7 +432,10 @@ watch(
         if (status === 'completed' && previous && previous !== 'completed') void fanfare();
     },
 );
-onBeforeUnmount(() => music(null));
+onBeforeUnmount(() => {
+    music(null);
+    ambience(null);
+});
 // Celebrations: fireworks for the victory, confetti for the moments a team wins something.
 watch(
     () => props.game.status,
@@ -453,6 +468,7 @@ const answer = ref<string | number>(props.phase_data.mini_game?.own_answer ?? ''
 const actionError = ref('');
 /** The player's photo panel, open from the header during the game. */
 const showPhoto = ref(false);
+const showAmbiance = ref(false);
 const selectedTeamId = ref<number | null>(null);
 const immuneStoreId = ref<number | null>(props.phase_data.distribution?.immune_store_id ?? null);
 const activeTeamIds = computed(() => props.game.teams.filter((team) => team.status === 'active').map((team) => team.id));
@@ -1082,7 +1098,8 @@ onBeforeUnmount(() => {
 <template>
     <Head :title="`${game.name} · Arène`" />
     <main class="royal-shell min-h-screen px-4 py-5 text-white sm:px-6 lg:px-8">
-        <div class="mx-auto max-w-6xl">
+        <LandscapeBackdrop :landscape="game.landscape" />
+        <div class="relative z-[1] mx-auto max-w-6xl">
             <header class="mb-6 flex flex-wrap items-center justify-between gap-4">
                 <Link
                     :href="viewer.is_staff ? route('dashboard') : route('home')"
@@ -3222,6 +3239,21 @@ onBeforeUnmount(() => {
                 <button class="royal-button border border-white/10 bg-white/10" :disabled="busy" @click="control('restart')">
                     <RotateCcw class="mr-2 inline h-4 w-4" /> Relancer la partie
                 </button>
+            </section>
+
+            <section v-if="viewer.is_staff && game.status !== 'completed'" class="royal-glass mt-5 overflow-hidden">
+                <button
+                    type="button"
+                    class="flex w-full items-center justify-between gap-3 p-4 text-left"
+                    :aria-expanded="showAmbiance"
+                    @click="showAmbiance = !showAmbiance"
+                >
+                    <strong>Ambiance : {{ landscapeOf(game.landscape).name }}</strong>
+                    <span class="text-sm font-bold text-amber-200">{{ showAmbiance ? 'Masquer' : 'Changer' }}</span>
+                </button>
+                <div v-if="showAmbiance" class="border-t border-white/10 p-4">
+                    <AmbianceSettings :game-code="game.code" :ambiance="game.ambiance" :current-round="game.current_round" />
+                </div>
             </section>
         </div>
         <Teleport to="body">
