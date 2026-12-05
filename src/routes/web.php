@@ -15,6 +15,7 @@ use App\Http\Controllers\LobbySettingsController;
 use App\Http\Controllers\MemoryGameController;
 use App\Http\Controllers\MysteryImagesController;
 use App\Http\Controllers\ParticipantPresenceController;
+use App\Http\Controllers\PlayerEmoteController;
 use App\Http\Controllers\PlayerPhotoController;
 use App\Http\Controllers\PyramidGameController;
 use App\Http\Controllers\RoyalChanceGameController;
@@ -66,6 +67,7 @@ Route::post('games/{game}/color-war/assign', [TeamArenaController::class, 'assig
 Route::post('games/{game}/mystery-images/guess', [MysteryImagesController::class, 'guess'])->middleware('throttle:120,1')->name('games.mystery-images.guess');
 Route::post('games/{game}/royal-reflex/press', [RoyalReflexController::class, 'press'])->middleware('throttle:60,1')->name('games.royal-reflex.press');
 Route::post('games/{game}/royal-reflex/configure', [RoyalReflexController::class, 'configure'])->middleware('throttle:30,1')->name('games.royal-reflex.configure');
+Route::post('games/{game}/emote', [PlayerEmoteController::class, 'store'])->middleware('throttle:12,1')->name('games.emote');
 Route::post('games/{game}/wheel/spin', [ExtremeWheelController::class, 'spin'])->middleware('throttle:60,1')->name('games.wheel.spin');
 Route::post('games/{game}/royal-sequence/submit', [RoyalSequenceController::class, 'submit'])->middleware('throttle:60,1')->name('games.royal-sequence.submit');
 Route::post('games/{game}/royal-sequence/configure', [RoyalSequenceController::class, 'configure'])->middleware('throttle:30,1')->name('games.royal-sequence.configure');

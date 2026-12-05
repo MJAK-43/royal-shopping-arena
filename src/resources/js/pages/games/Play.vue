@@ -23,6 +23,7 @@ import {
 } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { type LandscapeKey, landscapeOf } from '@/lib/landscapes';
+import { useCharacterMoods } from '@/composables/useCharacterMoods';
 import { useGameExperience } from '@/composables/useGameExperience';
 import type { MusicTheme } from '@/lib/music';
 import { echo } from '@/lib/echo';
@@ -33,6 +34,9 @@ import PlayerAvatar from '@/components/PlayerAvatar.vue';
 import GameRecap, { type Recap } from '@/components/GameRecap.vue';
 import AmbianceSettings, { type Ambiance } from '@/components/AmbianceSettings.vue';
 import LandscapeBackdrop from '@/components/LandscapeBackdrop.vue';
+import CharacterStage, { type StageCharacter } from '@/components/CharacterStage.vue';
+import EmoteBar from '@/components/EmoteBar.vue';
+import GameCharacter, { type CharacterMood } from '@/components/GameCharacter.vue';
 import PlayerPhotoPicker from '@/components/PlayerPhotoPicker.vue';
 import ExtremeWheelGame, { type WheelState } from '@/components/ExtremeWheelGame.vue';
 import RoyalBaccalaureateGame, { type BaccalaureateMetadata } from '@/components/RoyalBaccalaureateGame.vue';
@@ -335,8 +339,8 @@ type CardAnnouncement = {
     failed: boolean;
     visible_until: string;
     report?: SpyReport | null;
-    source_team?: { avatar: string | null; color: string | null };
-    target_teams?: { name: string; avatar: string | null; color: string | null }[];
+    source_team?: { id?: number; avatar: string | null; color: string | null };
+    target_teams?: { id?: number; name: string; avatar: string | null; color: string | null }[];
     transfer?: {
         kind: TransferKind;
         from: { name: string; avatar: string | null; color: string | null };
@@ -1081,16 +1085,78 @@ watch(
     },
 );
 
+// The teams' characters: a lasting mood (eliminated, winner) and passing moments (cards, victories, emotes).
+const { play: playMood, moodOf, stop: stopMoods } = useCharacterMoods();
+const lastingMood = (team: Team): CharacterMood => {
+    if (team.status === 'eliminated') return 'eliminated';
+    if (props.game.status === 'completed') return team.id === props.game.winner?.id ? 'happy' : 'cheer';
+    return 'idle';
+};
+const stageCharacters = computed<StageCharacter[]>(() =>
+    props.game.teams.map((team) => {
+        const moment = moodOf(team.id, lastingMood(team));
+        return {
+            id: team.id,
+            name: teamLabel(team),
+            avatar: teamAvatar(team),
+            color: team.color,
+            mood: moment.mood,
+            emote: moment.emote,
+            moodKey: moment.key,
+        };
+    }),
+);
+const ownCharacter = computed(() => stageCharacters.value.find((character) => character.id === props.viewer.team_id) ?? null);
+watch(
+    () => (props.cards.announcement ? `${props.cards.announcement.id}-${props.cards.announcement.status}` : null),
+    (key, previous) => {
+        const announcement = props.cards.announcement;
+        if (!key || key === previous || !announcement) return;
+        const targets = (announcement.target_teams ?? []).map((team) => team.id);
+        if (announcement.status === 'pending_reaction') {
+            playMood(announcement.source_team?.id, 'attack', 1600);
+            targets.forEach((id) => playMood(id, 'think', 6000));
+            return;
+        }
+        if (announcement.failed) {
+            playMood(announcement.source_team?.id, 'sad', 3000);
+            return;
+        }
+        const blocked = announcement.transfer?.kind === 'shield';
+        playMood(announcement.source_team?.id, blocked ? 'sad' : 'attack', blocked ? 3000 : 1600);
+        setTimeout(() => targets.forEach((id) => playMood(id, blocked ? 'shield' : 'hit', 2400)), blocked ? 0 : 500);
+    },
+);
+watch(
+    () => `${props.game.current_round}-${props.game.current_phase?.value}`,
+    (key, previous) => {
+        if (!previous || key === previous) return;
+        const phase = props.game.current_phase?.value;
+        const ranking = props.phase_data.ranking;
+        if (phase === 'ranking' && ranking?.length) {
+            playMood(ranking[0].team_id, 'happy', 6000);
+            if (ranking.length > 1) playMood(ranking[ranking.length - 1].team_id, 'sad', 5000);
+        }
+        if (phase === 'advantage_reveal') playMood(props.phase_data.auction_result?.winner?.id, 'cheer', 5000);
+        if (phase === 'resolution') playMood(props.phase_data.liquidation?.winner?.id, 'happy', 6000);
+    },
+);
+/** An emote sent by a player: their team's character plays it. */
+const onEmote = (event: { team_id: number | null; emote: string }) => {
+    playMood(event.team_id, 'emote', 2600, event.emote);
+};
+
 onMounted(() => {
     clockTimer = setInterval(() => (now.value = Date.now()), 1000);
     fallbackTimer = setInterval(refresh, 10000);
-    echo?.channel(`games.${props.game.code}`).listen('.game.state.changed', refresh);
+    echo?.channel(`games.${props.game.code}`).listen('.game.state.changed', refresh).listen('.player.emoted', onEmote);
     document.addEventListener('pointerdown', unlock, { once: true });
 });
 
 onBeforeUnmount(() => {
     clearInterval(clockTimer);
     clearInterval(fallbackTimer);
+    stopMoods();
     echo?.leave(`games.${props.game.code}`);
 });
 </script>
@@ -1158,7 +1224,17 @@ onBeforeUnmount(() => {
                         <h1 class="royal-title mt-2 text-4xl font-black sm:text-6xl">{{ game.current_phase?.label ?? 'Partie terminée' }}</h1>
                     </div>
                     <div v-if="currentTeam" class="flex items-center gap-4 rounded-2xl border border-white/10 bg-black/15 px-4 py-3 text-right">
-                        <TeamAvatar :avatar="currentTeam.avatar" :color="currentTeam.color" size="md" />
+                        <GameCharacter
+                            v-if="ownCharacter"
+                            :avatar="ownCharacter.avatar"
+                            :color="ownCharacter.color"
+                            :mood="ownCharacter.mood"
+                            :emote="ownCharacter.emote"
+                            :mood-key="ownCharacter.moodKey"
+                            :character-style="game.ambiance.character_style"
+                            size="sm"
+                        />
+                        <TeamAvatar v-else :avatar="currentTeam.avatar" :color="currentTeam.color" size="md" />
                         <div>
                             <p class="text-lg font-black" :style="{ color: currentTeam.color }">{{ viewer.nickname ?? teamLabel(currentTeam) }}</p>
                             <p v-if="currentTeam.display_name === currentTeam.name" class="text-xs text-violet-100/45">{{ currentTeam.name }}</p>
@@ -1166,6 +1242,12 @@ onBeforeUnmount(() => {
                         </div>
                     </div>
                 </div>
+                <EmoteBar
+                    v-if="!viewer.is_staff && viewer.participant_id && game.status !== 'completed'"
+                    class="relative mt-4"
+                    :game-code="game.code"
+                    @sent="(emote) => playMood(viewer.team_id, 'emote', 2600, emote)"
+                />
             </section>
 
             <section
@@ -1187,6 +1269,8 @@ onBeforeUnmount(() => {
                 </div>
                 <p class="mt-5 text-sm font-bold text-amber-100/80 sm:text-base">Le vainqueur de ce jeu remporte le ROYAL SHOPPING ARENA.</p>
             </section>
+
+            <CharacterStage v-if="viewer.is_staff" :characters="stageCharacters" :character-style="game.ambiance.character_style" />
 
             <section
                 v-if="phase_guide && game.status !== 'completed'"

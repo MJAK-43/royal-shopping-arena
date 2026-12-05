@@ -695,8 +695,9 @@ class GamePlayController extends Controller
             'targets' => collect($lastActivation->target_team_ids ?? [])
                 ->map(fn ($id) => $teamPlayerNames[$id] ?? $game->teams()->whereKey($id)->value('name') ?? '—')->values(),
             // Avatars and colours, for the main screen's animated announcement.
-            'source_team' => ['avatar' => $teamAvatars[$lastActivation->source_team_id] ?? null, 'color' => $game->teams()->whereKey($lastActivation->source_team_id)->value('color')],
+            'source_team' => ['id' => $lastActivation->source_team_id, 'avatar' => $teamAvatars[$lastActivation->source_team_id] ?? null, 'color' => $game->teams()->whereKey($lastActivation->source_team_id)->value('color')],
             'target_teams' => collect($lastActivation->target_team_ids ?? [])->map(fn ($id) => [
+                'id' => (int) $id,
                 'name' => $teamPlayerNames[$id] ?? $game->teams()->whereKey($id)->value('name') ?? '—',
                 'avatar' => $teamAvatars[$id] ?? null,
                 'color' => $game->teams()->whereKey($id)->value('color'),

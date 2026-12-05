@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Domain\Games\Landscapes;
 use App\Events\GameStateChanged;
+use App\Events\PlayerEmoted;
 use App\Models\GameSession;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
@@ -88,5 +89,19 @@ class AmbianceTest extends TestCase
             ->assertSessionHasErrors('landscapes.0');
         $this->actingAs(User::factory()->create())->post(route('games.ambiance.update', $game), ['landscapes' => [], 'character_style' => 'expressive'])
             ->assertForbidden();
+    }
+
+    public function test_a_player_sends_an_emote_that_plays_on_every_screen(): void
+    {
+        ['game' => $game, 'token' => $token] = $this->lobby();
+        Event::fake([PlayerEmoted::class]);
+
+        $this->withCredentials()->withCookie('rsa_reconnect', $token)->postJson(route('games.emote', $game), ['emote' => '🔥'])->assertNoContent();
+        Event::assertDispatched(PlayerEmoted::class, fn (PlayerEmoted $event) => $event->emote === '🔥'
+            && $event->broadcastWith()['team_id'] === $event->participant->team_id);
+
+        $this->withCredentials()->withCookie('rsa_reconnect', $token)->postJson(route('games.emote', $game), ['emote' => '💩'])->assertUnprocessable();
+        $this->defaultCookies = [];
+        $this->postJson(route('games.emote', $game), ['emote' => '🔥'])->assertForbidden();
     }
 }
