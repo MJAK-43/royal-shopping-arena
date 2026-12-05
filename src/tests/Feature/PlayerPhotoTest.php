@@ -143,4 +143,21 @@ class PlayerPhotoTest extends TestCase
         $this->actingAs($organizer)->withCookie('rsa_reconnect', $players[0]['token'])->get(route('games.play', ['game' => $game, 'vue' => 'joueur']))->assertOk()
             ->assertInertia(fn ($page) => $page->where('viewer.is_staff', false)->where('viewer.team_id', $players[0]['model']->team_id));
     }
+
+    public function test_a_player_puts_a_photo_during_the_game(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'players' => $players] = $this->lobby();
+        $this->actingAs($organizer)->post(route('games.start', $game), ['expected_version' => $game->fresh()->state_version, 'idempotency_key' => 'start'])
+            ->assertSessionHasNoErrors();
+        auth()->logout();
+
+        $this->withCookie('rsa_reconnect', $players[1]['token'])->post(route('games.photo.store', $game), [
+            'photo' => UploadedFile::fake()->image('moi.jpg', 600, 600),
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $avatar = $players[1]['model']->fresh()->avatar;
+        $this->assertStringStartsWith('photo:', $avatar);
+        $this->withCookie('rsa_reconnect', $players[1]['token'])->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('viewer.avatar', $avatar));
+    }
 }

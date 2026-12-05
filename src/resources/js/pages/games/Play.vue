@@ -29,6 +29,7 @@ import LogicPuzzleInteraction, { type LogicPuzzleMetadata } from '@/components/L
 import MemoryPairsGame, { type MemoryGameState } from '@/components/MemoryPairsGame.vue';
 import MiniGameInteraction from '@/components/MiniGameInteraction.vue';
 import PlayerAvatar from '@/components/PlayerAvatar.vue';
+import PlayerPhotoPicker from '@/components/PlayerPhotoPicker.vue';
 import ExtremeWheelGame, { type WheelState } from '@/components/ExtremeWheelGame.vue';
 import RoyalBaccalaureateGame, { type BaccalaureateMetadata } from '@/components/RoyalBaccalaureateGame.vue';
 import RoyalPyramidGame, { type PyramidMetadata } from '@/components/RoyalPyramidGame.vue';
@@ -447,6 +448,8 @@ watch(
 const bidAmount = ref<number | null>(props.phase_data.own_bid ?? null);
 const answer = ref<string | number>(props.phase_data.mini_game?.own_answer ?? '');
 const actionError = ref('');
+/** The player's photo panel, open from the header during the game. */
+const showPhoto = ref(false);
 const selectedTeamId = ref<number | null>(null);
 const immuneStoreId = ref<number | null>(props.phase_data.distribution?.immune_store_id ?? null);
 const activeTeamIds = computed(() => props.game.teams.filter((team) => team.status === 'active').map((team) => team.id));
@@ -1093,6 +1096,15 @@ onBeforeUnmount(() => {
                         {{ viewer.is_staff ? 'Jouer sur cet appareil' : 'Vue organisateur' }}
                     </Link>
                     <button
+                        v-if="!viewer.is_staff && viewer.participant_id && game.status !== 'completed'"
+                        type="button"
+                        class="rounded-full border border-white/10 bg-white/5 px-3 py-2 text-sm font-bold text-violet-100/80 hover:border-amber-300/40 hover:text-amber-200"
+                        :aria-expanded="showPhoto"
+                        @click="showPhoto = !showPhoto"
+                    >
+                        Ma photo
+                    </button>
+                    <button
                         type="button"
                         class="grid h-11 w-11 place-items-center rounded-full border border-white/10 bg-white/5 text-violet-100/70 transition hover:border-amber-300/40 hover:text-amber-200"
                         :aria-label="soundEnabled ? 'Couper les sons' : 'Activer les sons'"
@@ -1113,6 +1125,10 @@ onBeforeUnmount(() => {
                     </span>
                 </div>
             </header>
+
+            <section v-if="showPhoto && !viewer.is_staff && viewer.participant_id" class="royal-glass mb-5 p-5">
+                <PlayerPhotoPicker :game-code="game.code" :avatar="viewer.avatar ?? null" :is-captain="viewer.is_captain" />
+            </section>
 
             <section class="royal-glass relative overflow-hidden p-5 sm:p-8">
                 <div class="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-violet-500/20 blur-3xl" />
