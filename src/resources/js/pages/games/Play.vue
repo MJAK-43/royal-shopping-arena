@@ -29,6 +29,7 @@ import LogicPuzzleInteraction, { type LogicPuzzleMetadata } from '@/components/L
 import MemoryPairsGame, { type MemoryGameState } from '@/components/MemoryPairsGame.vue';
 import MiniGameInteraction from '@/components/MiniGameInteraction.vue';
 import PlayerAvatar from '@/components/PlayerAvatar.vue';
+import GameRecap, { type Recap } from '@/components/GameRecap.vue';
 import PlayerPhotoPicker from '@/components/PlayerPhotoPicker.vue';
 import ExtremeWheelGame, { type WheelState } from '@/components/ExtremeWheelGame.vue';
 import RoyalBaccalaureateGame, { type BaccalaureateMetadata } from '@/components/RoyalBaccalaureateGame.vue';
@@ -393,6 +394,7 @@ const props = defineProps<{
             fortune: { id: number; name: string; color: string; points: number } | null;
             empire: { id: number; name: string; color: string; stores_count: number } | null;
         };
+        recap?: Recap;
     };
 }>();
 
@@ -1292,6 +1294,7 @@ onBeforeUnmount(() => {
                             </div>
                         </div>
                     </div>
+                    <GameRecap v-if="finale?.recap" class="relative mx-auto mt-9 max-w-4xl" :recap="finale.recap" :game-name="game.name" />
                 </section>
 
                 <div v-else-if="game.status === 'paused'" class="royal-glass mt-5 flex items-center gap-4 border-amber-300/30 p-5">

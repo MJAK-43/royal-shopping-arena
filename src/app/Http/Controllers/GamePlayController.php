@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Games\ExtremeWheel;
+use App\Domain\Games\GameRecap;
 use App\Domain\Games\MemoryGameDeck;
 use App\Domain\Games\MiniGameEngine;
 use App\Domain\Games\ParticipantSession;
@@ -768,6 +769,7 @@ class GamePlayController extends Controller
                 'fortune' => $teams->sortByDesc('points')->first()?->only(['id', 'name', 'color', 'points']),
                 'empire' => $teams->sortByDesc('stores_count')->first()?->only(['id', 'name', 'color', 'stores_count']),
             ],
+            'recap' => app(GameRecap::class)->build($game),
         ] : null;
 
         return Inertia::render('games/Play', [

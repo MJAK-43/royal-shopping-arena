@@ -2,11 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Domain\Games\AdjustTeamPoints;
 use App\Domain\Games\AdvanceGamePhase;
 use App\Enums\GamePhaseType;
 use App\Enums\GameStatus;
 use App\Events\GameStateChanged;
+use App\Models\Answer;
+use App\Models\CardActivation;
+use App\Models\CardInstance;
 use App\Models\GameSession;
+use App\Models\MiniGameContent;
 use App\Models\MiniGameSession;
 use App\Models\MiniGameType;
 use App\Models\Participant;
@@ -127,5 +132,44 @@ class FinalRoundTest extends TestCase
 
         $this->assertFalse($game->rounds()->where('number', $game->current_round)->value('is_final'));
         $this->assertSame(GamePhaseType::Auction, $game->current_phase);
+    }
+
+    public function test_the_finished_game_shows_a_souvenir_to_share(): void
+    {
+        ['game' => $game, 'players' => $players] = $this->createGame(3);
+        [$first, $second, $third] = collect($players)->map(fn ($player) => $player['model']->team_id)->all();
+        $game->teams()->whereKey($third)->update(['status' => 'eliminated']);
+        $game = $this->endRound($game, 'to-final');
+        // The first finalist answered in the final it wins, and played a card twice.
+        $session = MiniGameSession::query()->where('game_session_id', $game->id)->latest('id')->firstOrFail();
+        $contentId = MiniGameContent::query()->where('mini_game_type_id', $session->mini_game_type_id)->value('id');
+        Answer::query()->create([
+            'game_session_id' => $game->id, 'mini_game_session_id' => $session->id, 'mini_game_content_id' => $contentId,
+            'team_id' => $first, 'participant_id' => $players[0]['model']->id, 'answer' => ['value' => 'A'], 'submitted_at' => now(),
+        ]);
+        $card = CardInstance::query()->where('game_session_id', $game->id)->firstOrFail();
+        foreach (['card-1', 'card-2'] as $key) {
+            CardActivation::query()->create([
+                'game_session_id' => $game->id, 'card_instance_id' => $card->id, 'source_team_id' => $first,
+                'participant_id' => $players[0]['model']->id, 'status' => 'resolved', 'idempotency_key' => $key,
+            ]);
+        }
+        // The second finalist fell to 100 points, then climbed back.
+        app(AdjustTeamPoints::class)->handle($game->teams()->findOrFail($second), -($game->teams()->findOrFail($second)->points - 100), 'test', 'fall');
+        app(AdjustTeamPoints::class)->handle($game->teams()->findOrFail($second), 700, 'test', 'climb');
+
+        $game = $this->finishFinal($game, [$first => 300, $second => 100], 'final-ranking');
+
+        $this->withCookie('rsa_reconnect', $players[1]['token'])->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('finale.recap.best_player.id', $players[0]['model']->id)
+                ->where('finale.recap.best_player.wins', 1)
+                ->where('finale.recap.best_player.cards', 2)
+                ->where('finale.recap.top_card.count', 2)
+                ->where('finale.recap.comeback.team.id', $second)
+                ->where('finale.recap.comeback.from', 100)
+                ->has('finale.recap.teams', 3)
+                ->where('finale.recap.teams.0.is_winner', true)
+                ->has('finale.recap.teams.0.players', 1));
     }
 }
