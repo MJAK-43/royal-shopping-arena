@@ -95,7 +95,7 @@ onBeforeUnmount(() => timers.forEach((timer) => clearTimeout(timer)));
     display: grid;
     place-items: center;
     padding: 1rem;
-    background: radial-gradient(circle at 50% 60%, rgba(76, 29, 149, 0.55), rgba(5, 2, 10, 0.96) 70%);
+    background: radial-gradient(circle at 50% 60%, rgba(46, 16, 101, 0.97), rgba(5, 2, 10, 0.99) 70%);
     color: white;
     text-align: center;
     animation: ceremony-dark 0.6s ease-out;

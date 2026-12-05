@@ -218,13 +218,12 @@ const signature = computed(() => signatureOf(props.cardKey));
     0% {
         transform: scaleY(0);
     }
-    35%,
+    40%,
     55% {
         transform: scaleY(1);
     }
     100% {
-        transform: translate(160%, -40%) scaleY(1) rotate(-20deg);
-        opacity: 0;
+        transform: scaleY(0.55);
     }
 }
 @keyframes sig-store {
@@ -233,11 +232,13 @@ const signature = computed(() => signatureOf(props.cardKey));
         transform: translate(0, 10%);
     }
     55% {
-        transform: translate(0, -5%) rotate(-6deg);
+        transform: translate(0, 5%) rotate(-6deg);
+    }
+    80% {
+        transform: translate(0, -22%) rotate(6deg);
     }
     100% {
-        opacity: 0;
-        transform: translate(160%, -120%) rotate(-25deg);
+        transform: translate(0, -18%) rotate(-4deg);
     }
 }
 /* Pact: the contract burns and the devil grins. */
@@ -633,8 +634,21 @@ const signature = computed(() => signatureOf(props.cardKey));
     animation-delay: 0.27s;
 }
 .sig__rps--3 {
+    animation-name: sig-rps-last;
     animation-delay: 0.53s;
     animation-fill-mode: forwards;
+}
+/* The last hand stays: the duel is on. */
+@keyframes sig-rps-last {
+    0% {
+        opacity: 0;
+        transform: scale(0.6);
+    }
+    15%,
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
 }
 @keyframes sig-rps {
     0%,
