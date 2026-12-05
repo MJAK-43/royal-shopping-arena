@@ -369,6 +369,7 @@ const props = defineProps<{
         can_switch_view?: boolean;
         participant_id: number | null;
         nickname: string | null;
+        avatar?: string | null;
         team_id: number | null;
         is_captain: boolean;
     };
