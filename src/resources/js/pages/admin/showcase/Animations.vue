@@ -3,6 +3,10 @@ import { Head, Link } from '@inertiajs/vue3';
 import { Crown, Play, Sparkles, Volume2, VolumeX } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import BidReveal from '@/components/BidReveal.vue';
+import CardReveal from '@/components/CardReveal.vue';
+import LiquidationVictory, { type LiquidationOutcome } from '@/components/LiquidationVictory.vue';
+import StoreCapture, { type StoreCaptureEvent } from '@/components/StoreCapture.vue';
+import TransferEffect, { type TransferKind } from '@/components/TransferEffect.vue';
 import CardSignature from '@/components/CardSignature.vue';
 import FinalCeremony from '@/components/FinalCeremony.vue';
 import LandscapeBackdrop from '@/components/LandscapeBackdrop.vue';
@@ -85,6 +89,46 @@ const playToast = (delta: number) => {
     vibrate(delta > 0 ? [60, 40, 60] : 220);
     void sfx(delta > 0 ? 'coins' : 'hit');
     window.setTimeout(() => (toast.value = null), 2600);
+};
+
+// Liquidation, stores and powers.
+const duel = ref<{ outcome: LiquidationOutcome; key: number } | null>(null);
+const playDuel = (outcome: LiquidationOutcome) => (duel.value = { outcome, key: Date.now() });
+const onDuelBeat = (beat: 'clash' | 'loot' | 'verdict') => {
+    void sfx(({ clash: 'hit', loot: 'coins', verdict: 'reveal' } as const)[beat]);
+    if (beat === 'verdict') confettiBurst('large', [teams.value[0].color, '#fde68a', '#ffffff']);
+};
+const side = (index: number) => ({ name: teams.value[index].name, color: teams.value[index].color, avatar: teams.value[index].avatar });
+const capture = ref<StoreCaptureEvent | null>(null);
+const playCapture = (stolen: boolean) => {
+    capture.value = {
+        id: Date.now(),
+        team: side(1),
+        from: stolen ? side(3) : null,
+        stores: stolen ? ['Bijouterie', 'Parfumerie', 'Fleuriste'] : ['Chocolaterie', 'Librairie'],
+    };
+    void sfx('flip');
+};
+const revealCard = ref<{ key: string; name: string; id: number } | null>(null);
+const playReveal = () => {
+    const card = pick(props.cards);
+    revealCard.value = { key: card.key, name: card.name, id: Date.now() };
+    window.setTimeout(() => void sfx(SIGNATURES[signatureOf(card.key)].sfx), 1000);
+};
+const TRANSFERS: { kind: TransferKind; name: string; amount: string | null }[] = [
+    { kind: 'points', name: 'Points volés', amount: '+350 pts' },
+    { kind: 'stores', name: 'Boutiques prises', amount: '+2 boutiques' },
+    { kind: 'card', name: 'Carte volée', amount: '+1 carte' },
+    { kind: 'spy', name: 'Espionnage', amount: null },
+    { kind: 'power', name: 'Pouvoir subi', amount: null },
+    { kind: 'shield', name: 'Bloquée par un bouclier', amount: 'Bloquée !' },
+];
+const storesToast = ref<number | null>(null);
+const playStoresToast = (delta: number) => {
+    storesToast.value = delta;
+    vibrate(delta > 0 ? [60, 40, 60] : 220);
+    void sfx(delta > 0 ? 'flip' : 'hit');
+    window.setTimeout(() => (storesToast.value = null), 2800);
 };
 
 // Lot C.
@@ -299,6 +343,57 @@ const sortedCards = computed(() => props.cards);
                 </div>
             </article>
 
+            <!-- Liquidation, stores and powers -->
+            <h2 class="mt-12 text-2xl font-black text-amber-200">Liquidation, conquêtes et pouvoirs</h2>
+            <div class="mt-4 grid gap-5 lg:grid-cols-3">
+                <article class="royal-glass p-5">
+                    <h3 class="font-black">Victoire en liquidation</h3>
+                    <p class="mt-1 text-sm text-violet-100/55">Face-à-face, choc, chute du perdant, butin qui change de camp, verdict.</p>
+                    <div class="mt-4 flex flex-wrap gap-2">
+                        <button type="button" class="royal-button royal-button--gold" @click="playDuel('eliminated')">Élimination</button>
+                        <button type="button" class="royal-button royal-button--ghost" @click="playDuel('bankrupt')">Faillite</button>
+                        <button type="button" class="royal-button royal-button--ghost" @click="playDuel('saved')">Ange Gardien</button>
+                    </div>
+                </article>
+                <article class="royal-glass p-5">
+                    <h3 class="font-black">Boutiques récupérées</h3>
+                    <p class="mt-1 text-sm text-violet-100/55">
+                        Les enseignes tombent sur la bannière de l’équipe, ou quittent l’équipe qui les perd.
+                    </p>
+                    <div class="mt-4 flex flex-wrap gap-2">
+                        <button type="button" class="royal-button royal-button--gold" @click="playCapture(false)">Nouvelles boutiques</button>
+                        <button type="button" class="royal-button royal-button--ghost" @click="playCapture(true)">Boutiques conquises</button>
+                    </div>
+                </article>
+                <article class="royal-glass p-5">
+                    <h3 class="font-black">Activation d’un pouvoir</h3>
+                    <p class="mt-1 text-sm text-violet-100/55">La carte part de l’équipe qui la joue, se retourne et lance son animation.</p>
+                    <button type="button" class="royal-button royal-button--gold mt-4" @click="playReveal">
+                        <Play class="h-4 w-4" /> Carte au hasard
+                    </button>
+                    <div v-if="revealCard" class="mt-4 flex justify-center overflow-hidden py-2">
+                        <CardReveal :key="revealCard.id" :card-key="revealCard.key" :name="revealCard.name" :color="teams[0].color" />
+                    </div>
+                </article>
+            </div>
+            <article class="royal-glass mt-5 p-5">
+                <h3 class="font-black">Effets de transfert</h3>
+                <p class="mt-1 text-sm text-violet-100/55">Ce qui passe d’une équipe à l’autre, avec le montant au-dessus de l’équipe qui reçoit.</p>
+                <div class="mt-5 grid gap-8 lg:grid-cols-2">
+                    <div v-for="transfer in TRANSFERS" :key="transfer.kind">
+                        <p class="mb-8 text-sm font-black text-amber-200">{{ transfer.name }}</p>
+                        <TransferEffect :from="side(3)" :to="side(0)" :kind="transfer.kind" :amount="transfer.amount" />
+                    </div>
+                </div>
+            </article>
+            <article class="royal-glass mt-5 p-5">
+                <h3 class="font-black">Messages sur le téléphone</h3>
+                <div class="mt-4 flex flex-wrap gap-2">
+                    <button type="button" class="royal-button royal-button--gold" @click="playStoresToast(2)">Boutiques gagnées</button>
+                    <button type="button" class="royal-button royal-button--ghost" @click="playStoresToast(-3)">Boutiques perdues</button>
+                </div>
+            </article>
+
             <!-- Landscapes and sounds -->
             <h2 class="mt-12 text-2xl font-black text-amber-200">Paysages et sons</h2>
             <p class="mt-1 text-sm text-violet-100/55">Touchez un paysage pour écouter son ambiance ; touchez-le encore pour l’arrêter.</p>
@@ -328,7 +423,19 @@ const sortedCards = computed(() => props.cards);
 
         <PhaseCurtain :title="curtain?.title ?? null" :subtitle="curtain?.subtitle" />
         <FinalCeremony v-if="showCeremony" :podium="podium" @count="sfx('tick')" @podium="onPodium" @close="showCeremony = false" />
-        <PointsToast :delta="toast" />
+        <PointsToast :delta="toast" :stores="storesToast" />
+        <LiquidationVictory
+            v-if="duel"
+            :key="duel.key"
+            :winner="side(0)"
+            :loser="side(3)"
+            :points="850"
+            :stores="3"
+            :outcome="duel.outcome"
+            @beat="onDuelBeat"
+            @close="duel = null"
+        />
+        <StoreCapture v-if="capture" :key="capture.id" :capture="capture" @done="capture = null" />
     </main>
 </template>
 

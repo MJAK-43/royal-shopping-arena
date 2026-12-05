@@ -7,7 +7,7 @@ import { SIGNATURES, signatureOf } from '@/lib/cardSignatures';
  * beam for the spy, a crossed-out price tag for Black Friday… It plays once (under 3 s) and holds its last image.
  * Original drawings made of emoji and CSS shapes. With reduced motion, only the last image is shown.
  */
-const props = withDefaults(defineProps<{ cardKey: string | null | undefined; size?: 'md' | 'lg' }>(), { size: 'lg' });
+const props = withDefaults(defineProps<{ cardKey: string | null | undefined; size?: 'sm' | 'md' | 'lg' }>(), { size: 'lg' });
 const signature = computed(() => signatureOf(props.cardKey));
 </script>
 
@@ -106,6 +106,12 @@ const signature = computed(() => signatureOf(props.cardKey));
         inset 0 -8px 20px rgba(120, 53, 15, 0.35);
     font-size: 3.4rem;
     line-height: 1;
+}
+.sig--sm {
+    width: 3.6rem;
+    height: 3.6rem;
+    border-radius: 0.9rem;
+    font-size: 1.35rem;
 }
 .sig--md {
     width: 6rem;
