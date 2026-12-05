@@ -18,6 +18,10 @@ defineProps<{
                     ><Link v-if="can_manage_cards" :href="route('admin.mini-games.index')" class="royal-button royal-button--ghost"
                         >Jeux du système</Link
                     ><Link v-if="can_manage_cards" :href="route('cards.index')" class="royal-button royal-button--ghost">Catalogue des pouvoirs</Link
+                    ><Link v-if="can_manage_cards" :href="route('admin.showcase.animations')" class="royal-button royal-button--ghost"
+                        >Démo des animations</Link
+                    ><Link v-if="can_manage_cards" :href="route('admin.showcase.characters')" class="royal-button royal-button--ghost"
+                        >Démo des personnages</Link
                     ><Link :href="route('games.create')" class="royal-button royal-button--gold">Nouvelle partie</Link
                     ><button class="royal-button royal-button--ghost" @click="router.post(route('logout'))">Déconnexion</button>
                 </div>

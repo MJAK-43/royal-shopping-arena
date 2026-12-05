@@ -58,6 +58,8 @@ const formatDate = (date: string | null) =>
                     <Link :href="route('dashboard')" class="royal-button royal-button--ghost">Tableau de bord</Link>
                     <Link :href="route('admin.mini-games.index')" class="royal-button royal-button--ghost">Jeux du système</Link>
                     <Link :href="route('cards.index')" class="royal-button royal-button--ghost">Pouvoirs</Link>
+                    <Link :href="route('admin.showcase.animations')" class="royal-button royal-button--ghost">Démo des animations</Link>
+                    <Link :href="route('admin.showcase.characters')" class="royal-button royal-button--ghost">Démo des personnages</Link>
                     <Link :href="route('games.create')" class="royal-button royal-button--gold">Nouvelle partie</Link>
                 </nav>
             </header>

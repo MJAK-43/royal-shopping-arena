@@ -26,11 +26,24 @@ const props = withDefaults(
         /** Faces left (for the second duellist): the attack goes the other way. */
         flip?: boolean;
         moodKey?: string | number;
+        /** A picture shown as the head instead of the avatar (the admin preview of a photo that is not uploaded). */
+        photoSrc?: string | null;
     }>(),
-    { avatar: null, color: null, name: null, mood: 'idle', emote: null, characterStyle: 'expressive', size: 'md', flip: false, moodKey: 0 },
+    {
+        avatar: null,
+        color: null,
+        name: null,
+        mood: 'idle',
+        emote: null,
+        characterStyle: 'expressive',
+        size: 'md',
+        flip: false,
+        moodKey: 0,
+        photoSrc: null,
+    },
 );
 
-const photo = computed(() => photoUrl(props.avatar));
+const photo = computed(() => props.photoSrc ?? photoUrl(props.avatar));
 const look = computed(() => avatarOf(props.avatar));
 const styleKey = computed<CharacterStyle>(() =>
     ['expressive', 'illustrated', 'relief'].includes(props.characterStyle) ? (props.characterStyle as CharacterStyle) : 'expressive',
