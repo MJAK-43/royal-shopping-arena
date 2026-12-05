@@ -229,9 +229,17 @@ const loot = computed(() => [
     opacity: 0.85;
 }
 .duel__name {
+    position: relative;
+    z-index: 1;
     margin-top: 1rem;
     font-size: clamp(1.2rem, 2.6vw, 2.2rem);
     font-weight: 900;
+}
+.duel--step-2 .duel__fighter--lose .duel__name,
+.duel--step-3 .duel__fighter--lose .duel__name,
+.duel--step-4 .duel__fighter--lose .duel__name {
+    margin-top: 4.5rem;
+    color: rgba(255, 255, 255, 0.6);
 }
 .duel__versus {
     position: relative;

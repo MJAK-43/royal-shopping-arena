@@ -76,7 +76,7 @@ const shown = props.capture.stores.slice(0, 6);
     align-items: center;
     border: 2px solid color-mix(in srgb, var(--team) 70%, transparent);
     border-radius: 2rem;
-    background: radial-gradient(circle at 50% 120%, color-mix(in srgb, var(--team) 45%, transparent), rgba(16, 7, 28, 0.95) 70%);
+    background: radial-gradient(circle at 50% 120%, color-mix(in srgb, var(--team) 45%, transparent), transparent 70%), #12081f;
     box-shadow: 0 0 60px color-mix(in srgb, var(--team) 45%, transparent);
     padding: 1rem 1.5rem 1.25rem;
     color: white;
