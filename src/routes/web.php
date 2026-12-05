@@ -3,6 +3,7 @@
 use App\Http\Controllers\AdminGameController;
 use App\Http\Controllers\AdminMiniGameController;
 use App\Http\Controllers\CardDefinitionController;
+use App\Http\Controllers\ExtremeWheelController;
 use App\Http\Controllers\GameActionController;
 use App\Http\Controllers\GameControlController;
 use App\Http\Controllers\GamePlayController;
@@ -64,6 +65,7 @@ Route::post('games/{game}/color-war/assign', [TeamArenaController::class, 'assig
 Route::post('games/{game}/mystery-images/guess', [MysteryImagesController::class, 'guess'])->middleware('throttle:120,1')->name('games.mystery-images.guess');
 Route::post('games/{game}/royal-reflex/press', [RoyalReflexController::class, 'press'])->middleware('throttle:60,1')->name('games.royal-reflex.press');
 Route::post('games/{game}/royal-reflex/configure', [RoyalReflexController::class, 'configure'])->middleware('throttle:30,1')->name('games.royal-reflex.configure');
+Route::post('games/{game}/wheel/spin', [ExtremeWheelController::class, 'spin'])->middleware('throttle:60,1')->name('games.wheel.spin');
 Route::post('games/{game}/royal-sequence/submit', [RoyalSequenceController::class, 'submit'])->middleware('throttle:60,1')->name('games.royal-sequence.submit');
 Route::post('games/{game}/royal-sequence/configure', [RoyalSequenceController::class, 'configure'])->middleware('throttle:30,1')->name('games.royal-sequence.configure');
 Route::post('games/{game}/royal-minefield/pick', [RoyalMinefieldController::class, 'pick'])->middleware('throttle:60,1')->name('games.royal-minefield.pick');

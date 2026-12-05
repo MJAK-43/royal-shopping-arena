@@ -1,21 +1,40 @@
 <script setup lang="ts">
 import { Play, RotateCcw, Sparkles } from 'lucide-vue-next';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 type WheelValue = number | '*2' | '/2';
 type TurnResult = { chain: WheelValue[]; value: number };
+/** The turns the server drew for this player (game mode). */
+export type WheelState = { turns: (TurnResult & { indexes: number[] })[]; total: number };
+
+/**
+ * La Roue Extrême. In a game the server draws every turn: the component asks for a turn ("spin"), then turns the
+ * wheel to the drawn segments. Without a state (admin test page) it draws the turns itself.
+ */
 const props = withDefaults(
-    defineProps<{ modelValue: string | number; disabled?: boolean; revealed?: boolean; demo?: boolean; segments?: WheelValue[] }>(),
+    defineProps<{
+        modelValue: string | number;
+        disabled?: boolean;
+        revealed?: boolean;
+        demo?: boolean;
+        segments?: WheelValue[];
+        state?: WheelState | null;
+        /** A spin request is on its way to the server. */
+        pending?: boolean;
+    }>(),
     {
         disabled: false,
         revealed: false,
         demo: false,
         segments: () => [100, -100, 200, -200, 300, -300, 500, -500, 1000, -1000, 0, '*2', '/2'],
+        state: null,
+        pending: false,
     },
 );
-const emit = defineEmits<{ 'update:modelValue': [value: string]; submit: [] }>();
+const emit = defineEmits<{ 'update:modelValue': [value: string]; submit: []; spin: [] }>();
 
 const segments = computed(() => props.segments);
+const serverMode = computed(() => props.state !== null);
 const colors = [
     '#d39b15',
     '#a71932',
@@ -33,11 +52,14 @@ const colors = [
 ];
 const rotation = ref(0);
 const spinning = ref(false);
-const turns = ref<TurnResult[]>([]);
+const localTurns = ref<TurnResult[]>([]);
+/** Server turns already shown: the turns of a reloaded page appear at once, a new turn is animated first. */
+const shownServerTurns = ref(props.state?.turns.length ?? 0);
 const currentChain = ref<WheelValue[]>([]);
 const multiplier = ref(1);
 const lastLanded = ref<WheelValue | null>(null);
-const total = computed(() => turns.value.reduce((sum, turn) => sum + turn.value, 0));
+const turns = computed<TurnResult[]>(() => (serverMode.value ? (props.state?.turns ?? []).slice(0, shownServerTurns.value) : localTurns.value));
+const total = computed(() => Math.round(turns.value.reduce((sum, turn) => sum + turn.value, 0) * 100) / 100);
 const complete = computed(() => turns.value.length >= 3);
 const segmentAngle = computed(() => 360 / segments.value.length);
 
@@ -48,8 +70,8 @@ const randomIndex = () => {
 };
 const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
-const spinOnce = async () => {
-    const index = randomIndex();
+/** Turns the wheel so that the given segment stops under the pointer. */
+const spinTo = async (index: number) => {
     const target = 360 - (index * segmentAngle.value + segmentAngle.value / 2);
     const currentNormalized = ((rotation.value % 360) + 360) % 360;
     rotation.value += 360 * 5 + ((target - currentNormalized + 360) % 360);
@@ -57,23 +79,61 @@ const spinOnce = async () => {
     return segments.value[index];
 };
 
+/** Shows one turn: every segment of its chain, ×2 and ÷2 included. */
+const animateTurn = async (indexes: number[]) => {
+    for (const [position, index] of indexes.entries()) {
+        if (position > 0) await wait(850);
+        const landed = await spinTo(index);
+        currentChain.value.push(landed);
+        lastLanded.value = landed;
+        if (landed === '*2' || landed === '/2') multiplier.value *= landed === '*2' ? 2 : 0.5;
+    }
+    currentChain.value = [];
+    multiplier.value = 1;
+};
+
+// A new turn drawn by the server: animate it, then add it to the summary.
+watch(
+    () => props.state?.turns.length ?? 0,
+    async (count) => {
+        if (!serverMode.value || count <= shownServerTurns.value) return;
+        spinning.value = true;
+        while (shownServerTurns.value < count) {
+            await animateTurn(props.state?.turns[shownServerTurns.value]?.indexes ?? []);
+            shownServerTurns.value += 1;
+        }
+        spinning.value = false;
+    },
+);
+// The request failed: the wheel can be spun again.
+watch(
+    () => props.pending,
+    (pending) => {
+        if (!pending && serverMode.value && (props.state?.turns.length ?? 0) <= shownServerTurns.value) spinning.value = false;
+    },
+);
+
 const spin = async () => {
     if (spinning.value || complete.value || props.disabled || props.revealed) return;
     spinning.value = true;
-    let landed = await spinOnce();
+    if (serverMode.value) {
+        emit('spin');
+        return;
+    }
+    let landed = await spinTo(randomIndex());
     currentChain.value.push(landed);
     lastLanded.value = landed;
 
     while (landed === '*2' || landed === '/2') {
         multiplier.value *= landed === '*2' ? 2 : 0.5;
         await wait(850);
-        landed = await spinOnce();
+        landed = await spinTo(randomIndex());
         currentChain.value.push(landed);
         lastLanded.value = landed;
     }
 
     const value = Math.round(Number(landed) * multiplier.value * 100) / 100;
-    turns.value.push({ chain: [...currentChain.value], value });
+    localTurns.value.push({ chain: [...currentChain.value], value });
     currentChain.value = [];
     multiplier.value = 1;
     spinning.value = false;
@@ -82,9 +142,9 @@ const spin = async () => {
 };
 
 const reset = () => {
-    // Once the three turns are played the score is final: it can only be sent again.
-    if (spinning.value || complete.value || props.disabled || props.revealed) return;
-    turns.value = [];
+    // Once the three turns are played the score is final; in a game, the server keeps the turns.
+    if (serverMode.value || spinning.value || complete.value || props.disabled || props.revealed) return;
+    localTurns.value = [];
     currentChain.value = [];
     multiplier.value = 1;
     lastLanded.value = null;
@@ -158,7 +218,7 @@ const wheelBackground = computed(
         <div class="mt-6 flex flex-wrap gap-3">
             <!-- The score could not be sent (network, time): it can be sent again without spinning again. -->
             <button
-                v-if="complete && !spinning && !disabled && !revealed"
+                v-if="!serverMode && complete && !spinning && !disabled && !revealed"
                 type="button"
                 class="royal-button royal-button--gold flex-1"
                 @click="(emit('update:modelValue', String(total)), emit('submit'))"
@@ -175,7 +235,13 @@ const wheelBackground = computed(
                 <Sparkles v-if="spinning" class="h-5 w-5 animate-spin" /><Play v-else class="h-5 w-5" />
                 {{ spinning ? 'La roue tourne…' : complete ? '3 tours terminés' : `Tourner la roue · tour ${turns.length + 1}/3` }}
             </button>
-            <button type="button" class="royal-button royal-button--ghost" :disabled="spinning || complete || disabled || revealed" @click="reset">
+            <button
+                v-if="!serverMode"
+                type="button"
+                class="royal-button royal-button--ghost"
+                :disabled="spinning || complete || disabled || revealed"
+                @click="reset"
+            >
                 <RotateCcw class="h-4 w-4" /> Réinitialiser
             </button>
         </div>

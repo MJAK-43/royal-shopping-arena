@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Games\ExtremeWheel;
 use App\Domain\Games\MemoryGameDeck;
 use App\Domain\Games\MiniGameEngine;
 use App\Domain\Games\ParticipantSession;
@@ -353,6 +354,7 @@ class GamePlayController extends Controller
                             || ($isCaptainDuel && $participant && ! $participant->is_captain)
                             || ($miniGame->type->slug === 'royal_number' && ! $royalNumberEligible)),
                     'own_answer' => $ownAnswer ? (string) data_get($ownAnswer->answer, 'value', '') : null,
+                    'wheel' => $miniGame->type->slug === 'extreme_wheel' && $participant ? ExtremeWheel::stateOf($miniGame, $participant->id) : null,
                     'pyramid_feedback' => $pyramidFeedback,
                     'word' => $miniGame->type->slug === 'word_scramble' ? [
                         'attempt_count' => $wordAttempts->count(),

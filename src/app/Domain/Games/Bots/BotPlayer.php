@@ -295,11 +295,18 @@ final class BotPlayer
             return;
         }
         $content = $usage->content;
+        // La Roue Extrême is drawn by the server: the computer spins its turns like a player.
+        if ($slug === 'extreme_wheel') {
+            foreach (range(1, max(1, (int) data_get($content->metadata, 'turns', 3))) as $turn) {
+                $this->send($bot, $game, 'games.wheel.spin', [], "{$key}:spin:{$turn}", 30);
+            }
+
+            return;
+        }
         $value = match ($slug) {
             'rock_paper_scissors', 'royal_coin_flip' => $this->pick($bot, $key, $content->options ?? ['Pile', 'Face']),
             'royal_duel' => $this->duelCard($bot, $session, $key),
             'royal_number' => (string) (int) round(15 + 70 * $this->roll($bot, $key)),
-            'extreme_wheel' => (string) $this->spinWheel($bot, $key, data_get($content->metadata, 'segments', []), (int) data_get($content->metadata, 'turns', 3)),
             'count_words' => (string) $this->nearNumber($bot, $key, (int) data_get($content->correct_answer, 'value', 0)),
             'royal_baccalaureate' => $this->baccalaureate($bot, $key, $content),
             'royal_pyramid' => $this->pyramid($bot, $key, (string) data_get($content->correct_answer, 'value', '')),
@@ -625,26 +632,6 @@ final class BotPlayer
         $cards = collect($hand)->flatMap(fn (int $count, string $card) => array_fill(0, max(0, $count), $card))->values()->all();
 
         return $cards === [] ? 'Citoyen' : $this->pick($bot, $key, $cards);
-    }
-
-    /** Spins the wheel like the game page: ×2 and ÷2 respin and multiply the next value. */
-    private function spinWheel(Participant $bot, string $key, array $segments, int $turns): int
-    {
-        $segments = $segments ?: [100, -100, 200, -200, 300, -300, 500, -500, 1000, -1000, 0, '*2', '/2'];
-        $total = 0.0;
-        $spin = 0;
-        foreach (range(1, max(1, $turns)) as $turn) {
-            $multiplier = 1.0;
-            do {
-                $landed = $segments[(int) floor($this->roll($bot, "{$key}:spin:".$spin++) * count($segments))];
-                if ($landed === '*2' || $landed === '/2') {
-                    $multiplier *= $landed === '*2' ? 2 : 0.5;
-                }
-            } while (($landed === '*2' || $landed === '/2') && $spin < 30);
-            $total += is_numeric($landed) ? (float) $landed * $multiplier : 0;
-        }
-
-        return (int) round($total);
     }
 
     private function nearNumber(Participant $bot, string $key, int $correct): int

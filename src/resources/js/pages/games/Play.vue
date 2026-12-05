@@ -29,7 +29,7 @@ import LogicPuzzleInteraction, { type LogicPuzzleMetadata } from '@/components/L
 import MemoryPairsGame, { type MemoryGameState } from '@/components/MemoryPairsGame.vue';
 import MiniGameInteraction from '@/components/MiniGameInteraction.vue';
 import PlayerAvatar from '@/components/PlayerAvatar.vue';
-import ExtremeWheelGame from '@/components/ExtremeWheelGame.vue';
+import ExtremeWheelGame, { type WheelState } from '@/components/ExtremeWheelGame.vue';
 import RoyalBaccalaureateGame, { type BaccalaureateMetadata } from '@/components/RoyalBaccalaureateGame.vue';
 import RoyalPyramidGame, { type PyramidMetadata } from '@/components/RoyalPyramidGame.vue';
 import RpsDuelGame, { type RpsPlayer, type RpsReveal } from '@/components/RpsDuelGame.vue';
@@ -103,6 +103,7 @@ type MiniGame = {
     all_answered: boolean;
     has_answered: boolean;
     own_answer?: string | null;
+    wheel?: WheelState | null;
     pyramid_feedback?: Record<string, boolean> | null;
     ready_count: number;
     is_ready: boolean;
@@ -622,6 +623,21 @@ const continueRoyalDuel = () => {
         route('games.royal-duel.continue', { game: props.game.code }),
         { expected_version: props.game.state_version, idempotency_key: key() },
         { preserveScroll: true, onFinish: () => (busy.value = false) },
+    );
+};
+
+/** La Roue Extrême: the server draws the turn, the wheel then turns to it. */
+const spinWheel = () => {
+    actionError.value = '';
+    busy.value = true;
+    router.post(
+        route('games.wheel.spin', { game: props.game.code }),
+        { idempotency_key: key() },
+        {
+            preserveScroll: true,
+            onError: (errors) => (actionError.value = errors.wheel ?? errors.answer ?? "La roue n'a pas pu tourner. Réessayez."),
+            onFinish: () => (busy.value = false),
+        },
     );
 };
 
@@ -1914,8 +1930,10 @@ onBeforeUnmount(() => {
                             <ExtremeWheelGame
                                 v-model="answer"
                                 :segments="phase_data.mini_game.question.metadata?.segments"
-                                :disabled="busy || viewer.is_staff || phase_data.mini_game.has_answered || questionExpired"
-                                @submit="submitAnswer"
+                                :state="phase_data.mini_game.wheel ?? null"
+                                :pending="busy"
+                                :disabled="viewer.is_staff || phase_data.mini_game.has_answered || questionExpired"
+                                @spin="spinWheel"
                             />
                         </div>
 

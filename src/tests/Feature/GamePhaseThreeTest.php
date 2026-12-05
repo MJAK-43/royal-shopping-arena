@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Domain\Games\ExtremeWheel;
 use App\Domain\Games\InaugurationRankingResolver;
 use App\Domain\Games\LiquidationSelectionEngine;
 use App\Domain\Games\PowerShopEngine;
@@ -491,17 +492,65 @@ class GamePhaseThreeTest extends TestCase
         $this->artisan('games:advance-expired')->assertSuccessful();
         $game = $this->launchMiniGame($game, $organizer, 'launch-extreme-wheel');
 
-        foreach ([700, -200] as $index => $total) {
+        // The server drew these turns; the total sent by the phone is ignored.
+        $session = MiniGameSession::query()->firstOrFail();
+        $runtime = $session->runtime_state ?? [];
+        foreach ([[500, 100, 100], [-100, -300, 200]] as $index => $values) {
+            $runtime['wheel'][(string) $participants[$index]['model']->id] = [
+                'turns' => array_map(fn (int $value) => ['chain' => [$value], 'indexes' => [0], 'value' => $value], $values),
+                'total' => array_sum($values),
+            ];
+        }
+        $session->update(['runtime_state' => $runtime]);
+        foreach ([0, 1] as $index) {
             $this->withCookie('rsa_reconnect', $participants[$index]['token'])->post(route('games.answer', $game), [
-                'answer' => (string) $total,
+                'answer' => '10000',
                 'idempotency_key' => "wheel-{$index}",
             ])->assertRedirect()->assertSessionHasNoErrors();
         }
 
-        $session = MiniGameSession::query()->firstOrFail();
         $this->assertSame([700, -200], $session->scores()->orderBy('team_id')->pluck('score')->all());
         $this->assertSame([700, 0], $game->teams()->whereHas('participants')->orderBy('id')->pluck('points')->all());
         $this->assertSame(GamePhaseType::Ranking, $game->fresh()->current_phase);
+    }
+
+    public function test_the_server_draws_the_extreme_wheel_turns(): void
+    {
+        ['game' => $game, 'organizer' => $organizer, 'participants' => $participants] = $this->createGame();
+        $this->start($game, $organizer);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        AuctionResult::query()->firstOrFail()->update([
+            'mini_game_type_id' => MiniGameType::query()->where('slug', 'extreme_wheel')->value('id'),
+        ]);
+        $this->artisan('games:advance-expired')->assertSuccessful();
+        $game = $this->launchMiniGame($game, $organizer, 'launch-extreme-wheel');
+        $player = $participants[0];
+
+        // A total sent before the three turns is refused.
+        $this->withCookie('rsa_reconnect', $player['token'])->post(route('games.answer', $game), ['answer' => '3000', 'idempotency_key' => 'cheat'])
+            ->assertSessionHasErrors('answer');
+        foreach ([1, 2, 3] as $turn) {
+            $this->withCookie('rsa_reconnect', $player['token'])->post(route('games.wheel.spin', $game), ['idempotency_key' => "spin-{$turn}"])
+                ->assertRedirect()->assertSessionHasNoErrors();
+        }
+        // The same request sent twice plays one turn only, and a fourth turn is refused.
+        $this->withCookie('rsa_reconnect', $player['token'])->post(route('games.wheel.spin', $game), ['idempotency_key' => 'spin-3'])
+            ->assertSessionHasNoErrors();
+        $this->withCookie('rsa_reconnect', $player['token'])->post(route('games.wheel.spin', $game), ['idempotency_key' => 'spin-4'])
+            ->assertSessionHasErrors('wheel');
+
+        $session = MiniGameSession::query()->firstOrFail();
+        $segments = $session->usages()->with('content')->firstOrFail()->content->metadata['segments'];
+        $state = ExtremeWheel::stateOf($session, $player['model']->id);
+        $this->assertCount(3, $state['turns']);
+        foreach ($state['turns'] as $turn) {
+            $this->assertIsNumeric(end($turn['chain']));
+            $this->assertSame(array_map(fn (int $index) => $segments[$index], $turn['indexes']), $turn['chain']);
+        }
+        // The answer is the server's total, and a reloaded page shows the turns already played.
+        $this->assertSame(ExtremeWheel::format($state['total']), Answer::query()->where('participant_id', $player['model']->id)->value('answer')['value']);
+        $this->withCookie('rsa_reconnect', $player['token'])->get(route('games.play', $game))->assertOk()
+            ->assertInertia(fn ($page) => $page->has('phase_data.mini_game.wheel.turns', 3));
     }
 
     public function test_rock_paper_scissors_reveals_both_choices_and_replays_draws_until_three_wins(): void

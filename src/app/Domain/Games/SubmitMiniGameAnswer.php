@@ -63,6 +63,14 @@ final class SubmitMiniGameAnswer
 
             $answer = ['value' => trim((string) $value)];
             $typeSlug = $session->type()->value('slug');
+            // La Roue Extrême: the answer is the total the server drew, never a total sent by the phone.
+            if ($typeSlug === 'extreme_wheel') {
+                $wheel = ExtremeWheel::stateOf($session, $participant->id);
+                if (count($wheel['turns']) < max(1, (int) data_get($usage->content->metadata, 'turns', 3))) {
+                    throw ValidationException::withMessages(['answer' => 'Tournez la roue pour jouer vos trois tours.']);
+                }
+                $answer['value'] = ExtremeWheel::format($wheel['total']);
+            }
             if (in_array($typeSlug, MiniGameEngine::CAPTAIN_DUELS, true) && ! $participant->is_captain) {
                 throw ValidationException::withMessages(['answer' => 'Seul le capitaine joue ce duel au nom de l’équipe.']);
             }
