@@ -749,7 +749,7 @@ class GamePlayController extends Controller
             $cardAnnouncement['report'] = $spyReport;
         }
 
-        $teams = $game->teams()->withCount('stores')->get(['id', 'name', 'color', 'points', 'status', 'is_immune']);
+        $teams = $game->teams()->withCount('stores')->get(['id', 'name', 'color', 'points', 'status', 'is_immune', 'withdrawn_at']);
         $finalRanking = $game->status === GameStatus::Completed
             ? $teams->sort(fn ($left, $right) => [$right->stores_count, $right->points] <=> [$left->stores_count, $left->points])->values()
             : collect();
@@ -795,6 +795,8 @@ class GamePlayController extends Controller
                     'liquidation_mode' => $game->settings?->liquidation_mode ?? 'elimination',
                     'stores_to_win' => $game->settings?->isBankruptcyMode() ? $game->settings->stores_to_win : null,
                 ],
+                // Every rule the organiser can still change, with the stores already owned (the mall cannot shrink below).
+                'settings' => $game->settings ? $game->settings->editable() + ['owned_store_count' => $game->stores()->whereNotNull('owner_team_id')->count()] : null,
                 'ambiance' => [
                     'landscapes' => array_values((array) ($game->settings?->landscapes ?? [])),
                     'character_style' => $game->settings?->character_style ?? 'expressive',
@@ -832,6 +834,7 @@ class GamePlayController extends Controller
                     'avatar' => $teamAvatars[$team->id] ?? null,
                     'points' => $game->status === GameStatus::Completed || $isStaff || $participant?->team_id === $team->id ? $team->points : null,
                     'status' => $team->status->value,
+                    'withdrawn' => $team->withdrawn_at !== null,
                     'is_immune' => $team->is_immune,
                     'stores_count' => $team->stores_count,
                 ]),

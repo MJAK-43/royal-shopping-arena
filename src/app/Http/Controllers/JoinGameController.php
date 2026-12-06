@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Domain\Games\JoinGame;
 use App\Domain\Games\ParticipantSession;
 use App\Enums\GameStatus;
+use App\Enums\TeamStatus;
 use App\Http\Requests\JoinGameRequest;
 use App\Models\GameSession;
 use Illuminate\Http\RedirectResponse;
@@ -20,11 +21,20 @@ class JoinGameController extends Controller
             if ($participant->gameSession?->status === GameStatus::Lobby) {
                 return to_route('games.lobby', $participant->gameSession);
             }
+            if (in_array($participant->gameSession?->status, [GameStatus::InProgress, GameStatus::Paused], true)) {
+                return to_route('games.play', $participant->gameSession);
+            }
         }
 
+        // Players can also join a game already started (a team added by the organiser, a late guest): only the teams
+        // still in the game and not played by the computer are offered.
         $code = preg_replace('/\D/', '', (string) $request->query('code'));
         $game = strlen($code) === 6
-            ? GameSession::query()->where('code', $code)->where('status', GameStatus::Lobby)->with('teams:id,game_session_id,name,color,emblem')->first()
+            ? GameSession::query()->where('code', $code)->whereIn('status', JoinGame::OPEN_STATUSES)
+                ->with(['teams' => fn ($query) => $query->where('status', TeamStatus::Active->value)
+                    ->whereDoesntHave('participants', fn ($participants) => $participants->where('is_bot', true))
+                    ->select(['id', 'game_session_id', 'name', 'color', 'emblem'])])
+                ->first()
             : null;
 
         return Inertia::render('Join', [
@@ -54,6 +64,8 @@ class JoinGameController extends Controller
             'lax',
         );
 
-        return to_route('games.lobby', $game)->withCookie($cookie);
+        $game->refresh();
+
+        return to_route($game->status === GameStatus::Lobby ? 'games.lobby' : 'games.play', $game)->withCookie($cookie);
     }
 }

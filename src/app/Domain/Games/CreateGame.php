@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 
 final class CreateGame
 {
-    private const TEAM_COLORS = ['#8B5CF6', '#F59E0B', '#0EA5E9', '#EC4899', '#10B981', '#EF4444', '#6366F1', '#14B8A6'];
+    public const TEAM_COLORS = ['#8B5CF6', '#F59E0B', '#0EA5E9', '#EC4899', '#10B981', '#EF4444', '#6366F1', '#14B8A6'];
 
     public function __construct(private readonly GameCodeGenerator $codes) {}
 
@@ -31,6 +31,7 @@ final class CreateGame
                 'phase_duration_seconds' => $data['phase_duration_seconds'],
                 'question_duration_seconds' => $data['question_duration_seconds'] ?? 30,
                 'destiny_gift_enabled' => $data['destiny_gift_enabled'] ?? false,
+                'destiny_gift_interval' => (int) ($data['destiny_gift_interval'] ?? 3),
                 'last_place_revenge_enabled' => $data['last_place_revenge_enabled'] ?? false,
                 'mystery_box_price' => $data['mystery_box_price'],
                 'card_inventory_limit' => $data['card_inventory_limit'] ?? 3,

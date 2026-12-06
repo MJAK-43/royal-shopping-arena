@@ -33,13 +33,23 @@ final class SpecialEventEngine
         }
 
         $activeCount = $game->teams()->where('status', TeamStatus::Active->value)->count();
-        if (! in_array($activeCount, [5, 3], true)) {
-            return null;
+        if ($game->settings->isBankruptcyMode()) {
+            // Nobody is eliminated: the gift comes back every N rounds (3, 6, 9… by default).
+            $interval = max(1, (int) ($game->settings->destiny_gift_interval ?: 3));
+            if ($activeCount < 2 || $game->current_round < $interval || $game->current_round % $interval !== 0) {
+                return null;
+            }
+            $triggerKey = "destiny:round:{$game->current_round}";
+        } else {
+            if (! in_array($activeCount, [5, 3], true)) {
+                return null;
+            }
+            $triggerKey = "destiny:{$activeCount}";
         }
 
         $round = $game->rounds()->where('number', $game->current_round)->firstOrFail();
         $event = SurpriseEvent::query()->firstOrCreate(
-            ['game_session_id' => $game->id, 'trigger_key' => "destiny:{$activeCount}"],
+            ['game_session_id' => $game->id, 'trigger_key' => $triggerKey],
             [
                 'game_round_id' => $round->id,
                 'type' => 'destiny_gift',

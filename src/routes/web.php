@@ -10,6 +10,7 @@ use App\Http\Controllers\GameAmbianceController;
 use App\Http\Controllers\GameControlController;
 use App\Http\Controllers\GamePlayController;
 use App\Http\Controllers\GameSessionController;
+use App\Http\Controllers\GameSettingsController;
 use App\Http\Controllers\JoinGameController;
 use App\Http\Controllers\LobbyController;
 use App\Http\Controllers\LobbySettingsController;
@@ -103,6 +104,9 @@ Route::middleware('auth')->group(function () {
     Route::post('games/{game}/teams/{team}/rename', [LobbySettingsController::class, 'renameTeam'])->name('games.teams.rename');
     Route::post('games/{game}/mini-games', [LobbySettingsController::class, 'selectMiniGames'])->name('games.mini-games.select');
     Route::post('games/{game}/ambiance', [GameAmbianceController::class, 'update'])->name('games.ambiance.update');
+    Route::post('games/{game}/settings', [GameSettingsController::class, 'update'])->name('games.settings.update');
+    Route::post('games/{game}/teams', [GameSettingsController::class, 'addTeam'])->name('games.teams.add');
+    Route::post('games/{game}/teams/{team}/remove', [GameSettingsController::class, 'removeTeam'])->name('games.teams.remove');
     Route::post('games/{game}/bots', [LobbySettingsController::class, 'addBots'])->name('games.bots.add');
     Route::post('games/{game}/bots/remove', [LobbySettingsController::class, 'removeBots'])->name('games.bots.remove');
     Route::post('games/{game}/pause', [GameControlController::class, 'pause'])->name('games.pause');

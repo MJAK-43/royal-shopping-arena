@@ -6,6 +6,7 @@ use App\Enums\GameStatus;
 use App\Events\GameStateChanged;
 use App\Models\GameSession;
 use App\Models\Participant;
+use App\Models\Team;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -35,21 +36,8 @@ final class BotRoster
                     : 'Le nombre maximum de joueurs est atteint.']);
             }
 
-            $usedNames = $game->participants()->pluck('nickname')->all();
-            $names = array_values(array_diff(self::NAMES, $usedNames));
-            foreach ($teams->values() as $index => $team) {
-                $bot = $game->participants()->create([
-                    'team_id' => $team->id,
-                    'nickname' => $names[$index] ?? 'Ordi '.($index + 1),
-                    'avatar' => 'robot',
-                    'session_token_hash' => hash('sha256', bin2hex(random_bytes(32))),
-                    'is_captain' => true,
-                    'is_ready' => true,
-                    'is_bot' => true,
-                    'bot_level' => $level,
-                    'last_seen_at' => now(),
-                ]);
-                $bot->update(['session_token_hash' => hash('sha256', BotClient::token($bot))]);
+            foreach ($teams->values() as $team) {
+                $this->createBot($game, $team, $level);
             }
             $game->increment('state_version');
 
@@ -58,6 +46,46 @@ final class BotRoster
         GameStateChanged::dispatch($game->fresh());
 
         return $added;
+    }
+
+    /**
+     * A computer player for one team, in the lobby or during the game (a team added while the game is played).
+     * The caller holds the game's lock and broadcasts the change.
+     */
+    public function addToTeam(GameSession $game, Team $team, string $level): Participant
+    {
+        if (! array_key_exists($level, self::LEVELS)) {
+            throw ValidationException::withMessages(['level' => 'Choisissez un niveau Facile, Moyen ou Difficile.']);
+        }
+        if ($team->participants()->exists()) {
+            throw ValidationException::withMessages(['bots' => 'Cette équipe a déjà des joueurs.']);
+        }
+
+        return $this->createBot($game, $team, $level);
+    }
+
+    private function createBot(GameSession $game, Team $team, string $level): Participant
+    {
+        $usedNames = $game->participants()->pluck('nickname')->all();
+        $free = array_values(array_diff(self::NAMES, $usedNames));
+        $name = $free[0] ?? null;
+        for ($number = 1; $name === null; $number++) {
+            $name = in_array("Ordi {$number}", $usedNames, true) ? null : "Ordi {$number}";
+        }
+        $bot = $game->participants()->create([
+            'team_id' => $team->id,
+            'nickname' => $name,
+            'avatar' => 'robot',
+            'session_token_hash' => hash('sha256', bin2hex(random_bytes(32))),
+            'is_captain' => true,
+            'is_ready' => true,
+            'is_bot' => true,
+            'bot_level' => $level,
+            'last_seen_at' => now(),
+        ]);
+        $bot->update(['session_token_hash' => hash('sha256', BotClient::token($bot))]);
+
+        return $bot;
     }
 
     public function clear(GameSession $game): int

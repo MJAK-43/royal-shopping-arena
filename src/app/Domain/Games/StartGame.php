@@ -14,7 +14,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 final class StartGame
 {
-    private const STORE_CATEGORIES = ['Mode', 'Maison', 'Loisirs', 'Gastronomie', 'Tech', 'Beauté'];
+    public const STORE_CATEGORIES = ['Mode', 'Maison', 'Loisirs', 'Gastronomie', 'Tech', 'Beauté'];
 
     public function __construct(
         private readonly GameEventRecorder $events,

@@ -16,6 +16,8 @@ import {
     Pause,
     Play,
     QrCode,
+    Settings2,
+    Users,
     SkipForward,
     XCircle,
 } from 'lucide-vue-next';
@@ -26,6 +28,8 @@ import type { LandscapeKey } from '@/lib/landscapes';
 import { useGameExperience } from '@/composables/useGameExperience';
 import PlayerAvatar from '@/components/PlayerAvatar.vue';
 import AmbianceSettings, { type Ambiance } from '@/components/AmbianceSettings.vue';
+import GameSettingsPanel, { type EditableSettings } from '@/components/GameSettingsPanel.vue';
+import TeamRosterManager from '@/components/TeamRosterManager.vue';
 import LandscapeBackdrop from '@/components/LandscapeBackdrop.vue';
 import PlayerPhotoPicker from '@/components/PlayerPhotoPicker.vue';
 import TeamAvatar from '@/components/TeamAvatar.vue';
@@ -47,6 +51,7 @@ const props = defineProps<{
         landscape: string;
         ambiance: Ambiance;
         rules: { liquidation_mode: 'elimination' | 'bankruptcy'; stores_to_win: number | null };
+        settings: EditableSettings | null;
         name: string;
         status: string;
         current_round: number;
@@ -94,6 +99,16 @@ const saveTeamName = (team: Team) => {
 };
 // Computer players fill the empty teams, so that a single person can play a full game.
 const botLevels = { easy: 'Facile', medium: 'Moyen', hard: 'Difficile' } as const;
+// The teams for the organiser's roster: add one, or remove an empty one.
+const rosterTeams = computed(() =>
+    props.game.teams.map((team) => ({
+        id: team.id,
+        name: team.name,
+        color: team.color,
+        is_bot: team.participants.some((participant) => participant.is_bot),
+        players: team.participants.length,
+    })),
+);
 const botLevel = ref<keyof typeof botLevels>('medium');
 const emptyTeamCount = computed(() => props.game.teams.filter((team) => team.participants.length === 0).length);
 const botCount = computed(() => props.game.teams.flatMap((team) => team.participants).filter((participant) => participant.is_bot).length);
@@ -505,6 +520,16 @@ onBeforeUnmount(() => {
                             </button>
                         </div>
                         <p v-if="emptyTeamCount === 0 && !botCount" class="mt-2 text-xs text-violet-100/45">Toutes les équipes ont déjà un joueur.</p>
+                    </section>
+                    <section v-if="viewer.is_staff && game.status === 'lobby' && game.settings" class="royal-glass mb-5 p-5">
+                        <h3 class="mb-4 flex items-center gap-2 text-xl font-black">
+                            <Settings2 class="h-5 w-5 text-amber-300" /> Règles de la partie
+                        </h3>
+                        <GameSettingsPanel :game-code="game.code" :game-name="game.name" :settings="game.settings" />
+                    </section>
+                    <section v-if="viewer.is_staff && game.status === 'lobby'" class="royal-glass mb-5 p-5">
+                        <h3 class="mb-4 flex items-center gap-2 text-xl font-black"><Users class="h-5 w-5 text-amber-300" /> Équipes</h3>
+                        <TeamRosterManager :game-code="game.code" :teams="rosterTeams" />
                     </section>
                     <section v-if="viewer.is_staff && game.status === 'lobby'" class="royal-glass mb-5 p-5">
                         <AmbianceSettings :game-code="game.code" :ambiance="game.ambiance" :current-round="1" />

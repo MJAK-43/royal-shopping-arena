@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, useForm } from '@inertiajs/vue3';
+import { computed } from 'vue';
 import { Coins, Crown, Gamepad2, Settings2, Skull, Sparkles, Swords } from 'lucide-vue-next';
 
 const props = defineProps<{ mini_games: { id: number; slug: string; name: string; cover_image: string | null }[] }>();
@@ -13,6 +14,7 @@ const form = useForm({
     phase_duration_seconds: 60,
     question_duration_seconds: 30,
     destiny_gift_enabled: true,
+    destiny_gift_interval: 3,
     last_place_revenge_enabled: true,
     mystery_box_price: 600,
     card_inventory_limit: 3,
@@ -22,6 +24,7 @@ const form = useForm({
     // Every game is selected by default; the organiser unticks the ones to exclude.
     mini_game_type_ids: props.mini_games.map((game) => game.id),
 });
+const destinyRounds = computed(() => [1, 2, 3].map((n) => n * Math.max(1, form.destiny_gift_interval || 1)).join(', '));
 const toggleAll = (selected: boolean) => (form.mini_game_type_ids = selected ? props.mini_games.map((game) => game.id) : []);
 
 const submit = () => form.post(route('games.store'));
@@ -94,7 +97,12 @@ const submit = () => form.post(route('games.store'));
                 <div class="grid gap-3 sm:col-span-2 sm:grid-cols-2">
                     <label class="royal-toggle"
                         ><input v-model="form.destiny_gift_enabled" type="checkbox" /><span
-                            ><strong>Cadeau du Destin</strong><small>Votes surprises à 5 et 3 équipes</small></span
+                            ><strong>Cadeau du Destin</strong
+                            ><small>{{
+                                form.liquidation_mode === 'bankruptcy'
+                                    ? `Vote surprise toutes les ${form.destiny_gift_interval} manches`
+                                    : 'Votes surprises à 5 et 3 équipes'
+                            }}</small></span
                         ></label
                     >
                     <label class="royal-toggle"
@@ -136,6 +144,14 @@ const submit = () => form.post(route('games.store'));
                             class="!text-rose-300"
                             >{{ form.errors.stores_to_win }}</small
                         ><small v-else>Sur {{ form.store_count }} boutiques dans le centre.</small></label
+                    >
+                    <label v-if="form.liquidation_mode === 'bankruptcy' && form.destiny_gift_enabled" class="royal-field mt-4"
+                        ><span>Cadeau du Destin toutes les … manches</span
+                        ><input v-model.number="form.destiny_gift_interval" type="number" min="1" max="20" required /><small
+                            v-if="form.errors.destiny_gift_interval"
+                            class="!text-rose-300"
+                            >{{ form.errors.destiny_gift_interval }}</small
+                        ><small v-else>Personne n’est éliminé : le cadeau revient aux manches {{ destinyRounds }}…</small></label
                     >
                 </fieldset>
                 <fieldset class="rounded-2xl border border-white/10 bg-black/20 p-4 sm:col-span-2">

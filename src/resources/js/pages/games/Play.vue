@@ -59,14 +59,17 @@ import RoyalMinefieldGame, { type RoyalMinefieldState } from '@/components/Royal
 import TeamAvatar from '@/components/TeamAvatar.vue';
 import TransferEffect, { type TransferKind } from '@/components/TransferEffect.vue';
 import AnimatedNumber from '@/components/AnimatedNumber.vue';
-import CardReveal from '@/components/CardReveal.vue';
 import LiquidationVictory, { type LiquidationOutcome } from '@/components/LiquidationVictory.vue';
-import StoreCapture, { type StoreCaptureEvent } from '@/components/StoreCapture.vue';
+import StoreCapture, { type StoreCaptureEvent, type StoreGain } from '@/components/StoreCapture.vue';
 import BidReveal from '@/components/BidReveal.vue';
 import CardSignature from '@/components/CardSignature.vue';
 import FinalCeremony, { type PodiumTeam } from '@/components/FinalCeremony.vue';
 import LiveScoreboard from '@/components/LiveScoreboard.vue';
 import PhaseCurtain from '@/components/PhaseCurtain.vue';
+import DuelIntro, { type DuelSide } from '@/components/DuelIntro.vue';
+import PowerCinematic from '@/components/PowerCinematic.vue';
+import GameSettingsPanel, { type EditableSettings } from '@/components/GameSettingsPanel.vue';
+import TeamRosterManager from '@/components/TeamRosterManager.vue';
 import PointsToast from '@/components/PointsToast.vue';
 import { SIGNATURES, signatureOf } from '@/lib/cardSignatures';
 import { confettiBurst, fireworks } from '@/lib/effects';
@@ -79,6 +82,7 @@ type Team = {
     avatar?: string | null;
     points: number | null;
     status?: string;
+    withdrawn?: boolean;
     is_immune?: boolean;
     stores_count?: number;
 };
@@ -382,6 +386,7 @@ const props = defineProps<{
         landscape: string;
         ambiance: Ambiance;
         rules?: { liquidation_mode: 'elimination' | 'bankruptcy'; stores_to_win: number | null };
+        settings?: EditableSettings | null;
         is_final?: boolean;
         finalists?: { id: number; name: string; color: string; avatar: string | null }[];
         current_phase: { value: string; label: string } | null;
@@ -489,6 +494,11 @@ const actionError = ref('');
 /** The player's photo panel, open from the header during the game. */
 const showPhoto = ref(false);
 const showAmbiance = ref(false);
+// The organiser's console: the rules and the teams can change while the game is played.
+const showSettings = ref(false);
+const rosterTeams = computed(() =>
+    props.game.teams.map((team) => ({ id: team.id, name: teamLabel(team), color: team.color, status: team.status, withdrawn: team.withdrawn })),
+);
 const selectedTeamId = ref<number | null>(null);
 const immuneStoreId = ref<number | null>(props.phase_data.distribution?.immune_store_id ?? null);
 const activeTeamIds = computed(() => props.game.teams.filter((team) => team.status === 'active').map((team) => team.id));
@@ -1105,7 +1115,8 @@ watch(
 const { play: playMood, moodOf, stop: stopMoods } = useCharacterMoods();
 const lastingMood = (team: Team): CharacterMood => {
     if (team.status === 'eliminated') return 'eliminated';
-    if (props.game.status === 'completed') return team.id === props.game.winner?.id ? 'happy' : 'cheer';
+    // The end: only the winner celebrates.
+    if (props.game.status === 'completed') return team.id === props.game.winner?.id ? 'happy' : 'sad';
     return 'idle';
 };
 const stageCharacters = computed<StageCharacter[]>(() =>
@@ -1316,17 +1327,46 @@ watch(
     },
     { immediate: true },
 );
+// The start of a liquidation, on the main screen: the two teams face off and the stakes appear.
+const duelIntro = ref<{ first: DuelSide; second: DuelSide; title: string; subtitle: string | null } | null>(null);
+watch(
+    () => (props.game.current_phase?.value === 'liquidation' ? props.phase_data.liquidation?.id : null),
+    (id, previous) => {
+        const liquidation = props.phase_data.liquidation;
+        if (!id || id === previous || !props.viewer.is_staff || !liquidation?.first_team || !liquidation.second_team) return;
+        const side = (team: Team): DuelSide => {
+            const current = props.game.teams.find((item) => item.id === team.id) ?? team;
+            return {
+                name: teamLabel(current),
+                color: current.color,
+                avatar: teamAvatar(current),
+                points: current.points ?? undefined,
+                stores: current.stores_count,
+            };
+        };
+        duelIntro.value = {
+            first: side(liquidation.first_team),
+            second: side(liquidation.second_team),
+            title: props.game.is_final ? 'Le duel final' : 'Le duel commence',
+            subtitle: liquidation.type?.name ? `Épreuve : ${liquidation.type.name}` : null,
+        };
+    },
+);
+const onDuelBeat = (beat: 'land' | 'slam') => void sfx(beat === 'slam' ? 'hit' : 'whoosh');
 const onLiquidationBeat = (beat: 'clash' | 'loot' | 'verdict') => {
     void sfx(({ clash: 'hit', loot: 'coins', verdict: 'reveal' } as const)[beat]);
     if (beat === 'verdict' && liquidationShow.value) confettiBurst('large', [liquidationShow.value.winner.color, '#fde68a', '#ffffff']);
 };
-// Stores that change hands: on the main screen, the team's banner receives them, one capture after the other.
+// Stores that change hands: on the main screen, a cinematic per change (a distribution is grouped in one).
+// Nothing once the game is over (the ceremony takes the screen), and not the loot of a liquidation (its duel shows it).
 const captures = ref<StoreCaptureEvent[]>([]);
 let nextCapture = 0;
 watch(
     () => props.mall.stores.map((store) => `${store.id}:${store.owner?.id ?? 0}`).join(','),
     (owners, previous) => {
-        if (!previous || !props.viewer.is_staff) return;
+        if (!previous || !props.viewer.is_staff || props.game.status === 'completed') return;
+        // Stores taken by a power card: its cinematic already shows them.
+        if (cardAnnouncement.value?.status === 'resolved' && cardAnnouncement.value.transfer?.kind === 'stores') return;
         const before = new globalThis.Map(previous.split(',').map((item) => item.split(':') as [string, string]));
         const gained = new globalThis.Map<number, { stores: string[]; from: Set<string> }>();
         props.mall.stores.forEach((store) => {
@@ -1337,23 +1377,43 @@ watch(
             entry.from.add(was);
             gained.set(store.owner.id, entry);
         });
+        const liquidationWinner = props.game.current_phase?.value === 'resolution' ? props.phase_data.liquidation?.winner?.id : null;
+        const side = (team: Team) => ({ name: teamLabel(team), color: team.color, avatar: teamAvatar(team) });
+        const gains: StoreGain[] = [];
         gained.forEach((entry, teamId) => {
             const team = props.game.teams.find((item) => item.id === teamId);
-            if (!team) return;
+            if (!team || teamId === liquidationWinner) return;
             const fromId = entry.from.size === 1 ? Number([...entry.from][0]) : 0;
             const from = fromId ? props.game.teams.find((item) => item.id === fromId) : null;
-            captures.value.push({
-                id: ++nextCapture,
-                team: { name: teamLabel(team), color: team.color, avatar: teamAvatar(team) },
-                from: from ? { name: teamLabel(from), color: from.color, avatar: teamAvatar(from) } : null,
+            gains.push({
+                team: side(team),
+                from: from ? side(from) : null,
                 stores: entry.stores,
+                total: props.mall.stores.filter((store) => store.owner?.id === teamId).length,
             });
         });
+        if (!gains.length) return;
+        const target = props.game.rules?.liquidation_mode === 'bankruptcy' ? props.game.rules.stores_to_win : null;
+        // Stores taken from another team get the duel layout, one by one; new stores play together.
+        const taken = gains.filter((gain) => gain.from);
+        const fresh = gains.filter((gain) => !gain.from);
+        taken.forEach((gain) => captures.value.push({ id: ++nextCapture, gains: [gain], target }));
+        if (fresh.length) captures.value.push({ id: ++nextCapture, gains: fresh, target });
+    },
+);
+watch(
+    () => props.game.status,
+    (status) => {
+        if (status === 'completed') captures.value = [];
     },
 );
 const onCaptureDone = () => captures.value.shift();
+// One cinematic at a time: a capture waits for the duel, the card and the ceremony to finish.
+const shownCapture = computed(() =>
+    liquidationShow.value || cardAnnouncement.value || duelIntro.value || showCeremony.value ? null : (captures.value[0] ?? null),
+);
 watch(
-    () => (liquidationShow.value ? null : captures.value[0]?.id),
+    () => shownCapture.value?.id,
     (id, previous) => {
         if (id && id !== previous) void sfx('flip');
     },
@@ -1459,7 +1519,9 @@ onBeforeUnmount(() => {
                 <div class="relative flex flex-wrap items-start justify-between gap-5">
                     <div>
                         <p class="text-xs font-black uppercase tracking-[0.24em] text-amber-300">{{ game.name }} · {{ game.code }}</p>
-                        <h1 class="royal-title mt-2 text-4xl font-black sm:text-6xl">{{ game.current_phase?.label ?? 'Partie terminée' }}</h1>
+                        <h1 class="royal-title mt-2 text-4xl font-black sm:text-6xl">
+                            {{ game.status === 'completed' ? 'Partie terminée' : (game.current_phase?.label ?? 'Partie terminée') }}
+                        </h1>
                     </div>
                     <div v-if="currentTeam" class="flex items-center gap-4 rounded-2xl border border-white/10 bg-black/15 px-4 py-3 text-right">
                         <GameCharacter
@@ -3604,6 +3666,35 @@ onBeforeUnmount(() => {
                 </button>
             </section>
 
+            <section v-if="viewer.is_staff && game.status !== 'completed' && game.settings" class="royal-glass mt-5 overflow-hidden">
+                <button
+                    type="button"
+                    class="flex w-full items-center justify-between gap-3 p-4 text-left"
+                    :aria-expanded="showSettings"
+                    @click="showSettings = !showSettings"
+                >
+                    <strong
+                        >Règles et équipes :
+                        {{
+                            game.rules?.liquidation_mode === 'bankruptcy'
+                                ? `mode faillite, ${game.rules.stores_to_win} boutiques pour gagner`
+                                : 'mode élimination'
+                        }}</strong
+                    >
+                    <span class="text-sm font-bold text-amber-200">{{ showSettings ? 'Masquer' : 'Modifier' }}</span>
+                </button>
+                <div v-if="showSettings" class="space-y-6 border-t border-white/10 p-4">
+                    <div>
+                        <h3 class="mb-3 text-lg font-black text-amber-200">Équipes</h3>
+                        <TeamRosterManager :game-code="game.code" :teams="rosterTeams" started />
+                    </div>
+                    <div>
+                        <h3 class="mb-3 text-lg font-black text-amber-200">Règles</h3>
+                        <GameSettingsPanel :game-code="game.code" :game-name="game.name" :settings="game.settings" started />
+                    </div>
+                </div>
+            </section>
+
             <section v-if="viewer.is_staff && game.status !== 'completed'" class="royal-glass mt-5 overflow-hidden">
                 <button
                     type="button"
@@ -3622,7 +3713,7 @@ onBeforeUnmount(() => {
         <Teleport to="body">
             <PhaseCurtain :title="curtain?.title ?? null" :subtitle="curtain?.subtitle" />
             <FinalCeremony
-                v-if="showCeremony && podium.length"
+                v-if="showCeremony && podium.length && !liquidationShow"
                 :podium="podium"
                 @count="sfx('tick')"
                 @podium="onPodium"
@@ -3640,118 +3731,46 @@ onBeforeUnmount(() => {
                 @beat="onLiquidationBeat"
                 @close="liquidationShow = null"
             />
-            <StoreCapture v-if="captures.length && !liquidationShow" :key="captures[0].id" :capture="captures[0]" @done="onCaptureDone" />
-            <!-- Main screen: the card turns over between the team that plays it and the teams it targets. -->
-            <Transition name="card-stage">
-                <div
-                    v-if="cardAnnouncement && viewer.is_staff"
-                    :key="`stage-${announcementKey(cardAnnouncement)}`"
-                    class="fixed inset-0 z-[60] grid place-items-center bg-[#09030f]/80 p-4 backdrop-blur-md"
-                    role="alertdialog"
-                    aria-live="assertive"
-                    :aria-label="`Carte pouvoir : ${cardAnnouncement.card}`"
-                    @click.self="dismissedAnnouncement = announcementKey(cardAnnouncement)"
-                >
-                    <div
-                        class="card-stage relative w-full max-w-4xl overflow-hidden rounded-[2.5rem] border-2 bg-gradient-to-br from-[#2b1146] via-[#1b0b2e] to-[#0f0620] p-6 text-center text-white sm:p-10"
-                        :class="cardAnnouncement.failed ? 'border-rose-300/70' : 'border-amber-300/80'"
-                        :style="{ '--source': cardAnnouncement.source_team?.color ?? '#a78bfa' }"
-                    >
-                        <span class="card-stage__rays" aria-hidden="true" />
-                        <button
-                            type="button"
-                            class="absolute right-4 top-4 z-10 rounded-full p-2 text-violet-100/60 hover:bg-white/10 hover:text-white"
-                            aria-label="Fermer l’annonce"
-                            @click="dismissedAnnouncement = announcementKey(cardAnnouncement)"
-                        >
-                            <X class="h-6 w-6" />
-                        </button>
-                        <ol
-                            class="relative mx-auto flex w-fit items-center gap-2 text-xs font-black uppercase tracking-[0.18em] sm:text-sm"
-                            aria-label="Étapes"
-                        >
-                            <li class="card-stage__step card-stage__step--done">Jouée</li>
-                            <li
-                                v-if="cardAnnouncement.hostile"
-                                class="card-stage__step"
-                                :class="cardAnnouncement.status === 'pending_reaction' ? 'card-stage__step--now' : 'card-stage__step--done'"
-                            >
-                                Réaction
-                            </li>
-                            <li class="card-stage__step" :class="{ 'card-stage__step--now': cardAnnouncement.status !== 'pending_reaction' }">
-                                Effet
-                            </li>
-                        </ol>
-                        <div class="relative mt-6 grid grid-cols-1 items-center gap-6 sm:grid-cols-[1fr_auto_1fr]">
-                            <div class="card-stage__team card-stage__team--source">
-                                <span class="card-stage__ring"
-                                    ><TeamAvatar
-                                        :avatar="cardAnnouncement.source_team?.avatar"
-                                        :color="cardAnnouncement.source_team?.color"
-                                        size="lg"
-                                /></span>
-                                <strong class="mt-3 block max-w-[12rem] truncate text-xl">{{ cardAnnouncement.source }}</strong>
-                                <small class="text-violet-100/55">joue la carte</small>
-                            </div>
-                            <CardReveal
-                                :key="cardAnnouncement.id"
-                                class="mx-auto"
-                                :card-key="cardAnnouncement.card_key"
-                                :name="cardAnnouncement.card"
-                                :color="cardAnnouncement.source_team?.color"
-                            />
-                            <div v-if="cardAnnouncement.target_teams?.length" class="flex flex-wrap justify-center gap-5">
-                                <div
-                                    v-for="target in cardAnnouncement.target_teams"
-                                    :key="target.name"
-                                    class="card-stage__team"
-                                    :class="{ 'card-stage__team--hit': cardAnnouncement.hostile && !cardAnnouncement.failed }"
-                                >
-                                    <span class="card-stage__ring card-stage__ring--target" :style="{ '--ring': target.color ?? '#fb7185' }"
-                                        ><TeamAvatar :avatar="target.avatar" :color="target.color" size="lg"
-                                    /></span>
-                                    <strong class="mt-3 block max-w-[10rem] truncate text-xl text-rose-100">{{ target.name }}</strong>
-                                    <small class="text-rose-200/70">{{ cardAnnouncement.hostile ? 'est visée' : 'est concernée' }}</small>
-                                </div>
-                            </div>
-                            <div v-else class="card-stage__team">
-                                <span class="grid h-24 w-24 place-items-center rounded-full border-2 border-dashed border-amber-200/40 text-4xl"
-                                    >✨</span
-                                >
-                                <small class="mt-3 text-violet-100/60">Effet pour son équipe</small>
-                            </div>
-                        </div>
-                        <p class="relative mx-auto mt-7 max-w-xl text-lg text-violet-100/80">{{ cardAnnouncement.description }}</p>
-                        <div v-if="cardAnnouncement.status === 'pending_reaction'" class="relative mx-auto mt-6 max-w-md">
-                            <p class="flex items-center justify-center text-xl font-black text-amber-100">
-                                <Timer class="mr-2 h-6 w-6" />
-                                {{ announcementSeconds > 0 ? `Réaction possible : ${announcementSeconds} s` : 'Application de l’effet…' }}
-                            </p>
-                            <div class="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
-                                <div
-                                    class="h-full rounded-full bg-gradient-to-r from-rose-400 to-amber-300 transition-[width] duration-1000 ease-linear"
-                                    :style="{ width: `${Math.min(100, (announcementSeconds / 10) * 100)}%` }"
-                                />
-                            </div>
-                        </div>
-                        <TransferEffect
-                            v-if="cardAnnouncement.transfer"
-                            class="relative mx-auto mt-8 max-w-2xl"
-                            :from="cardAnnouncement.transfer.from"
-                            :to="cardAnnouncement.transfer.to"
-                            :kind="cardAnnouncement.transfer.kind"
-                            :amount="cardAnnouncement.transfer.amount"
-                        />
-                        <p
-                            v-if="cardAnnouncement.status !== 'pending_reaction' && cardAnnouncement.result"
-                            class="card-stage__result relative mx-auto mt-6 inline-flex items-center gap-2 rounded-2xl px-6 py-3 text-2xl font-black"
-                            :class="cardAnnouncement.failed ? 'bg-rose-500/20 text-rose-100' : 'bg-emerald-400/20 text-emerald-100'"
-                        >
-                            <span aria-hidden="true">{{ cardAnnouncement.failed ? '✖' : '✔' }}</span> {{ cardAnnouncement.result }}
-                        </p>
-                    </div>
-                </div>
-            </Transition>
+            <StoreCapture
+                v-if="shownCapture"
+                :key="shownCapture.id"
+                :capture="shownCapture"
+                :character-style="game.ambiance.character_style"
+                @done="onCaptureDone"
+            />
+            <DuelIntro
+                v-if="duelIntro"
+                :first="duelIntro.first"
+                :second="duelIntro.second"
+                :title="duelIntro.title"
+                :subtitle="duelIntro.subtitle"
+                :bankruptcy="game.rules?.liquidation_mode === 'bankruptcy'"
+                :character-style="game.ambiance.character_style"
+                @beat="onDuelBeat"
+                @close="duelIntro = null"
+            />
+            <!-- Main screen: the card played, full screen, between the team that plays it and the teams it targets. -->
+            <PowerCinematic
+                v-if="cardAnnouncement && viewer.is_staff"
+                :key="`power-${cardAnnouncement.id}`"
+                :source="{
+                    name: cardAnnouncement.source,
+                    color: cardAnnouncement.source_team?.color,
+                    avatar: cardAnnouncement.source_team?.avatar,
+                }"
+                :targets="cardAnnouncement.target_teams ?? []"
+                :card-key="cardAnnouncement.card_key"
+                :card-name="cardAnnouncement.card"
+                :description="cardAnnouncement.description"
+                :hostile="cardAnnouncement.hostile"
+                :status="cardAnnouncement.status"
+                :failed="cardAnnouncement.failed"
+                :result="cardAnnouncement.result"
+                :transfer="cardAnnouncement.transfer"
+                :seconds="announcementSeconds"
+                :character-style="game.ambiance.character_style"
+                @close="dismissedAnnouncement = announcementKey(cardAnnouncement)"
+            />
 
             <!-- Players' phones: a notification at the top, louder when it targets the player's team. -->
             <Transition name="card-popup">
@@ -4007,115 +4026,6 @@ onBeforeUnmount(() => {
         animation: none;
     }
 }
-.card-stage-enter-active,
-.card-stage-leave-active {
-    transition: opacity 0.35s ease;
-}
-.card-stage-enter-from,
-.card-stage-leave-to {
-    opacity: 0;
-}
-.card-stage-enter-active .card-stage {
-    animation: card-stage-in 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.3);
-}
-.card-stage__rays {
-    position: absolute;
-    inset: -50%;
-    background: conic-gradient(from 0deg, transparent, rgba(252, 211, 77, 0.12), transparent 30%, rgba(167, 139, 250, 0.14), transparent 60%);
-    animation: card-stage-spin 9s linear infinite;
-    pointer-events: none;
-}
-.card-stage__card {
-    position: relative;
-    box-shadow: 0 0 0 0 rgba(252, 211, 77, 0.6);
-    animation: card-stage-glow 1.6s ease-in-out infinite;
-}
-.card-stage__team {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    animation: card-stage-pop 0.6s ease-out both;
-}
-.card-stage__team--hit {
-    animation:
-        card-stage-pop 0.6s ease-out both,
-        card-stage-shake 0.5s ease-in-out 0.7s 2;
-}
-.card-stage__arrow {
-    animation: card-stage-arrow 1.2s ease-in-out infinite;
-}
-.card-stage__result {
-    animation: card-stage-pop 0.5s ease-out both;
-}
-@keyframes card-stage-in {
-    from {
-        transform: scale(0.7) rotate(-2deg);
-        opacity: 0;
-    }
-    to {
-        transform: none;
-        opacity: 1;
-    }
-}
-@keyframes card-stage-spin {
-    to {
-        transform: rotate(360deg);
-    }
-}
-@keyframes card-stage-glow {
-    0%,
-    100% {
-        box-shadow: 0 0 0 0 rgba(252, 211, 77, 0.55);
-        transform: scale(1);
-    }
-    50% {
-        box-shadow: 0 0 0 18px rgba(252, 211, 77, 0);
-        transform: scale(1.06);
-    }
-}
-@keyframes card-stage-pop {
-    from {
-        transform: scale(0.4);
-        opacity: 0;
-    }
-    to {
-        transform: none;
-        opacity: 1;
-    }
-}
-@keyframes card-stage-shake {
-    0%,
-    100% {
-        transform: translateX(0);
-    }
-    25% {
-        transform: translateX(-8px) rotate(-3deg);
-    }
-    75% {
-        transform: translateX(8px) rotate(3deg);
-    }
-}
-@keyframes card-stage-arrow {
-    0%,
-    100% {
-        transform: translateX(0);
-    }
-    50% {
-        transform: translateX(8px);
-    }
-}
-@media (prefers-reduced-motion: reduce) {
-    .card-stage__rays,
-    .card-stage__card,
-    .card-stage__team,
-    .card-stage__team--hit,
-    .card-stage__arrow,
-    .card-stage__result,
-    .card-stage-enter-active .card-stage {
-        animation: none;
-    }
-}
 .card-popup-enter-active {
     transition:
         transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1),
@@ -4134,51 +4044,6 @@ onBeforeUnmount(() => {
     transform: translateY(-16px);
     opacity: 0;
 }
-/* The steps of a card on the main screen: played, reaction, effect. */
-.card-stage__step {
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 999px;
-    padding: 0.3rem 0.9rem;
-    color: rgba(237, 233, 254, 0.45);
-}
-.card-stage__step + .card-stage__step::before {
-    margin-right: 0.6rem;
-    content: '›';
-}
-.card-stage__step--done {
-    border-color: rgba(110, 231, 183, 0.35);
-    color: #a7f3d0;
-}
-.card-stage__step--now {
-    border-color: #fcd34d;
-    background: rgba(252, 211, 77, 0.15);
-    color: #fde68a;
-    animation: card-stage-now 1.4s ease-in-out infinite;
-}
-.card-stage__ring {
-    display: grid;
-    place-items: center;
-    border-radius: 1.8rem;
-    padding: 6px;
-    box-shadow:
-        0 0 0 3px color-mix(in srgb, var(--source) 80%, transparent),
-        0 0 30px color-mix(in srgb, var(--source) 50%, transparent);
-}
-/* A targeted team: a red sight turns around it. */
-.card-stage__ring--target {
-    position: relative;
-    box-shadow:
-        0 0 0 3px color-mix(in srgb, var(--ring) 70%, transparent),
-        0 0 30px rgba(244, 63, 94, 0.45);
-}
-.card-stage__ring--target::after {
-    position: absolute;
-    inset: -10px;
-    border: 2px dashed rgba(251, 113, 133, 0.8);
-    border-radius: 50%;
-    content: '';
-    animation: card-stage-spin 6s linear infinite;
-}
 /* The phone of a targeted team: the popup pulses red. */
 .card-toast--targeted {
     animation: card-toast-alert 1.2s ease-in-out 3;
@@ -4187,11 +4052,6 @@ onBeforeUnmount(() => {
     width: 100%;
     transform-origin: left;
     animation: toast-life 6s linear both;
-}
-@keyframes card-stage-now {
-    50% {
-        box-shadow: 0 0 18px rgba(252, 211, 77, 0.45);
-    }
 }
 @keyframes card-toast-alert {
     50% {
@@ -4206,8 +4066,6 @@ onBeforeUnmount(() => {
     }
 }
 @media (prefers-reduced-motion: reduce) {
-    .card-stage__step--now,
-    .card-stage__ring--target::after,
     .card-toast--targeted,
     .toast-life {
         animation: none;

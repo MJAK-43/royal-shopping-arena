@@ -22,6 +22,7 @@ class CreateGameRequest extends FormRequest
             'phase_duration_seconds' => ['required', 'integer', 'between:15,600'],
             'question_duration_seconds' => ['sometimes', 'integer', 'between:10,300'],
             'destiny_gift_enabled' => ['sometimes', 'boolean'],
+            'destiny_gift_interval' => ['sometimes', 'integer', 'between:1,20'],
             'last_place_revenge_enabled' => ['sometimes', 'boolean'],
             'mystery_box_price' => ['required', 'integer', 'between:0,100000'],
             'card_inventory_limit' => ['sometimes', 'integer', 'between:1,10'],

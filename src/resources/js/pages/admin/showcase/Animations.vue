@@ -6,6 +6,8 @@ import BidReveal from '@/components/BidReveal.vue';
 import CardReveal from '@/components/CardReveal.vue';
 import LiquidationVictory, { type LiquidationOutcome } from '@/components/LiquidationVictory.vue';
 import StoreCapture, { type StoreCaptureEvent } from '@/components/StoreCapture.vue';
+import DuelIntro from '@/components/DuelIntro.vue';
+import PowerCinematic, { type PowerTransfer } from '@/components/PowerCinematic.vue';
 import TransferEffect, { type TransferKind } from '@/components/TransferEffect.vue';
 import CardSignature from '@/components/CardSignature.vue';
 import FinalCeremony from '@/components/FinalCeremony.vue';
@@ -100,15 +102,55 @@ const onDuelBeat = (beat: 'clash' | 'loot' | 'verdict') => {
 };
 const side = (index: number) => ({ name: teams.value[index].name, color: teams.value[index].color, avatar: teams.value[index].avatar });
 const capture = ref<StoreCaptureEvent | null>(null);
-const playCapture = (stolen: boolean) => {
-    capture.value = {
-        id: Date.now(),
-        team: side(1),
-        from: stolen ? side(3) : null,
-        stores: stolen ? ['Bijouterie', 'Parfumerie', 'Fleuriste'] : ['Chocolaterie', 'Librairie'],
-    };
+const playCapture = (mode: 'stolen' | 'distribution', target: number | null = null) => {
+    capture.value =
+        mode === 'stolen'
+            ? { id: Date.now(), target, gains: [{ team: side(1), from: side(3), stores: ['Bijouterie', 'Parfumerie', 'Fleuriste'], total: 4 }] }
+            : {
+                  id: Date.now(),
+                  target,
+                  gains: [
+                      { team: side(0), from: null, stores: ['Chocolaterie', 'Librairie'], total: 3 },
+                      { team: side(2), from: null, stores: ['Fleuriste'], total: 1 },
+                  ],
+              };
     void sfx('flip');
 };
+// The start of a duel.
+const duelIntro = ref<{ bankruptcy: boolean; key: number } | null>(null);
+const playDuelIntro = (bankruptcy: boolean) => (duelIntro.value = { bankruptcy, key: Date.now() });
+const stake = (index: number, points: number, stores: number) => ({ ...side(index), points, stores });
+// A power card played, then its effect after the reaction window.
+const power = ref<{
+    key: number;
+    card: { key: string; name: string };
+    status: 'pending_reaction' | 'resolved';
+    seconds: number;
+    blocked: boolean;
+} | null>(null);
+let powerTimer = 0;
+const playPower = (blocked: boolean) => {
+    clearInterval(powerTimer);
+    const card = pick(props.cards);
+    power.value = { key: Date.now(), card: { key: card.key, name: card.name }, status: 'pending_reaction', seconds: 4, blocked };
+    window.setTimeout(() => void sfx(SIGNATURES[signatureOf(card.key)].sfx), 1000);
+    powerTimer = window.setInterval(() => {
+        if (!power.value) return clearInterval(powerTimer);
+        power.value.seconds--;
+        if (power.value.seconds > 0) return void sfx('tick');
+        clearInterval(powerTimer);
+        power.value.status = 'resolved';
+        void sfx(blocked ? 'flip' : 'hit');
+    }, 1000);
+};
+onBeforeUnmount(() => clearInterval(powerTimer));
+const powerTransfer = computed<PowerTransfer | null>(() =>
+    power.value
+        ? power.value.blocked
+            ? { kind: 'shield', from: side(0), to: side(3), amount: 'Bloquée !' }
+            : { kind: 'points', from: side(3), to: side(0), amount: '+350 pts' }
+        : null,
+);
 const revealCard = ref<{ key: string; name: string; id: number } | null>(null);
 const playReveal = () => {
     const card = pick(props.cards);
@@ -356,13 +398,36 @@ const sortedCards = computed(() => props.cards);
                     </div>
                 </article>
                 <article class="royal-glass p-5">
-                    <h3 class="font-black">Boutiques récupérées</h3>
+                    <h3 class="font-black">Début d’un duel</h3>
                     <p class="mt-1 text-sm text-violet-100/55">
-                        Les enseignes tombent sur la bannière de l’équipe, ou quittent l’équipe qui les perd.
+                        Les deux équipes face à face, ce qu’elles possèdent, et ce que le perdant va perdre.
                     </p>
                     <div class="mt-4 flex flex-wrap gap-2">
-                        <button type="button" class="royal-button royal-button--gold" @click="playCapture(false)">Nouvelles boutiques</button>
-                        <button type="button" class="royal-button royal-button--ghost" @click="playCapture(true)">Boutiques conquises</button>
+                        <button type="button" class="royal-button royal-button--gold" @click="playDuelIntro(false)">Mode élimination</button>
+                        <button type="button" class="royal-button royal-button--ghost" @click="playDuelIntro(true)">Mode faillite</button>
+                    </div>
+                </article>
+                <article class="royal-glass p-5">
+                    <h3 class="font-black">Boutiques récupérées</h3>
+                    <p class="mt-1 text-sm text-violet-100/55">
+                        En plein écran : les enseignes tombent sur les équipes servies, ou passent de l’équipe qui les perd à celle qui les prend.
+                    </p>
+                    <div class="mt-4 flex flex-wrap gap-2">
+                        <button type="button" class="royal-button royal-button--gold" @click="playCapture('distribution')">Distribution</button>
+                        <button type="button" class="royal-button royal-button--ghost" @click="playCapture('stolen')">Boutiques conquises</button>
+                        <button type="button" class="royal-button royal-button--ghost" @click="playCapture('distribution', 5)">
+                            Avec objectif (faillite)
+                        </button>
+                    </div>
+                </article>
+                <article class="royal-glass p-5">
+                    <h3 class="font-black">Carte pouvoir en plein écran</h3>
+                    <p class="mt-1 text-sm text-violet-100/55">
+                        La carte jouée, le temps de réaction de l’équipe visée, puis l’effet et ce qui change de camp.
+                    </p>
+                    <div class="mt-4 flex flex-wrap gap-2">
+                        <button type="button" class="royal-button royal-button--gold" @click="playPower(false)">Carte qui touche</button>
+                        <button type="button" class="royal-button royal-button--ghost" @click="playPower(true)">Carte bloquée</button>
                     </div>
                 </article>
                 <article class="royal-glass p-5">
@@ -436,6 +501,33 @@ const sortedCards = computed(() => props.cards);
             @close="duel = null"
         />
         <StoreCapture v-if="capture" :key="capture.id" :capture="capture" @done="capture = null" />
+        <DuelIntro
+            v-if="duelIntro"
+            :key="duelIntro.key"
+            :first="stake(0, 1850, 3)"
+            :second="stake(3, 920, 2)"
+            subtitle="Épreuve : Quiz royal"
+            :bankruptcy="duelIntro.bankruptcy"
+            @beat="(beat) => sfx(beat === 'slam' ? 'hit' : 'whoosh')"
+            @close="duelIntro = null"
+        />
+        <PowerCinematic
+            v-if="power"
+            :key="power.key"
+            :source="side(0)"
+            :targets="[side(3)]"
+            :card-key="power.card.key"
+            :card-name="power.card.name"
+            description="Vole 350 points à l’équipe visée."
+            hostile
+            :status="power.status"
+            :failed="power.blocked && power.status === 'resolved'"
+            :result="power.status === 'resolved' ? (power.blocked ? 'Bloquée par un bouclier' : '350 points volés') : null"
+            :transfer="power.status === 'resolved' ? powerTransfer : null"
+            :seconds="power.seconds"
+            :reaction-seconds="4"
+            @close="power = null"
+        />
     </main>
 </template>
 
