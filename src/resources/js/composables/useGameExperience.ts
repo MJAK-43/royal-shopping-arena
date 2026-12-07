@@ -3,6 +3,7 @@ import { playAmbience, stopAmbience } from '@/lib/ambience';
 import type { LandscapeKey } from '@/lib/landscapes';
 import { type MusicTheme, playFanfare, playMusic, stopMusic } from '@/lib/music';
 import { playSfx, type Sfx } from '@/lib/sfx';
+import { playSample, preloadSamples, type Sample, SAMPLES, stopSamples } from '@/lib/sounds';
 
 type Cue = 'phase' | 'success' | 'warning' | 'mystery' | 'victory';
 type AudioWindow = Window & typeof globalThis & { webkitAudioContext?: typeof AudioContext };
@@ -35,6 +36,21 @@ const frequencies: Record<Cue, number[]> = {
     mystery: [330, 392, 494, 659],
     victory: [392, 523, 659, 784],
 };
+
+/** The effects that have a recorded version in public/sounds. */
+const SAMPLE_OF: Partial<Record<Sfx, Sample>> = {
+    whoosh: 'swoosh',
+    drumroll: 'drumroll',
+    coins: 'coins',
+    gong: 'gong',
+    boom: 'boom',
+    crowd: 'crowd',
+    cash: 'cash',
+    shatter: 'shatter',
+    firework: 'firework',
+};
+/** The phones load only the few recorded sounds they play. */
+const PHONE_SAMPLES: Sample[] = ['coins', 'boom', 'cash', 'shatter', 'fanfare'];
 
 const getAudioContext = () => {
     if (typeof window === 'undefined') return null;
@@ -129,6 +145,7 @@ export function useGameExperience() {
         } else {
             stopMusic();
             stopAmbience();
+            stopSamples();
             if (audioContext?.state === 'running') await audioContext.suspend();
         }
     };
@@ -145,7 +162,7 @@ export function useGameExperience() {
 
     const fanfare = async () => {
         if (!soundEnabled.value || !(await unlock())) return;
-        playFanfare(getAudioContext());
+        if (!playSample('fanfare', effectsLevel)) playFanfare(getAudioContext());
     };
 
     /** The ambient sound of the landscape (null for none), under the music. */
@@ -162,11 +179,15 @@ export function useGameExperience() {
     /** A sound effect of an animation; `level` sets the effects' volume for this device (lower on phones). */
     const sfx = async (name: Sfx) => {
         if (!soundEnabled.value || !(await unlock())) return;
+        const sample = SAMPLE_OF[name];
+        if (sample && playSample(sample, effectsLevel)) return;
         const context = getAudioContext();
         if (context) playSfx(context, name, effectsLevel);
     };
+    /** The effects' volume for this device (lower on phones); it also loads the recorded sounds this device plays. */
     const setEffectsLevel = (level: number) => {
         effectsLevel = level;
+        preloadSamples(level < 1 ? PHONE_SAMPLES : SAMPLES);
     };
 
     /** A short vibration on phones that support it (not iPhones). */

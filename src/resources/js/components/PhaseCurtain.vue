@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * The curtain between two phases on the main screen: two panels close over the screen for a moment with the
- * name of what comes next ("Manche 2 · Enchères"), then open again. Two seconds, and it never blocks a click.
+ * name of what comes next ("Manche 2 · Enchères"), a beam of light sweeps across it, then they open again. Two
+ * seconds, and it never blocks a click.
  */
 defineProps<{ title: string | null; subtitle?: string | null }>();
 </script>
@@ -12,6 +13,7 @@ defineProps<{ title: string | null; subtitle?: string | null }>();
             <div v-if="title" class="curtain" role="status" aria-live="polite">
                 <span class="curtain__panel curtain__panel--left" aria-hidden="true" />
                 <span class="curtain__panel curtain__panel--right" aria-hidden="true" />
+                <span class="curtain__sweep" aria-hidden="true" />
                 <div class="curtain__text">
                     <p class="text-sm font-black uppercase tracking-[0.4em] text-amber-200 sm:text-lg">{{ title }}</p>
                     <h2 v-if="subtitle" class="royal-title royal-gold-text mt-2 text-5xl font-black sm:text-8xl">{{ subtitle }}</h2>
@@ -50,6 +52,37 @@ defineProps<{ title: string | null; subtitle?: string | null }>();
     right: 0;
     border-left: 4px solid #fbbf24;
     --from: 100%;
+}
+.curtain__sweep {
+    position: absolute;
+    top: -20%;
+    bottom: -20%;
+    left: 0;
+    z-index: 2;
+    width: 22%;
+    background: linear-gradient(90deg, transparent, rgba(255, 244, 200, 0.55), transparent);
+    filter: blur(6px);
+    transform: translateX(-120%) skewX(-18deg);
+    animation: curtain-sweep 2s cubic-bezier(0.45, 0, 0.55, 1) forwards;
+    mix-blend-mode: screen;
+}
+@keyframes curtain-sweep {
+    0%,
+    30% {
+        transform: translateX(-120%) skewX(-18deg);
+        opacity: 0;
+    }
+    35% {
+        opacity: 1;
+    }
+    70% {
+        transform: translateX(560%) skewX(-18deg);
+        opacity: 1;
+    }
+    100% {
+        transform: translateX(560%) skewX(-18deg);
+        opacity: 0;
+    }
 }
 .curtain__text {
     position: relative;
@@ -91,6 +124,9 @@ defineProps<{ title: string | null; subtitle?: string | null }>();
     }
     .curtain {
         background: rgba(9, 3, 15, 0.85);
+    }
+    .curtain__sweep {
+        display: none;
     }
     .curtain__text {
         animation: none;

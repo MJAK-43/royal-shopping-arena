@@ -2,7 +2,24 @@
  * Short sound effects for the animations, generated in the browser: a clock tick, a whoosh between phases, a
  * drum roll before a reveal, coins, a hit, a shield, a pop. No audio file.
  */
-export type Sfx = 'tick' | 'whoosh' | 'drumroll' | 'reveal' | 'coins' | 'hit' | 'shield' | 'pop' | 'flip' | 'fall';
+export type Sfx =
+    | 'tick'
+    | 'whoosh'
+    | 'drumroll'
+    | 'reveal'
+    | 'coins'
+    | 'hit'
+    | 'shield'
+    | 'pop'
+    | 'flip'
+    | 'fall'
+    // Recorded sounds (public/sounds), with a synthesised fallback below.
+    | 'gong'
+    | 'boom'
+    | 'crowd'
+    | 'cash'
+    | 'shatter'
+    | 'firework';
 
 let noise: AudioBuffer | null = null;
 const noiseBuffer = (audio: AudioContext) => {
@@ -92,6 +109,30 @@ export const playSfx = (audio: AudioContext, name: Sfx, level = 1) => {
             break;
         case 'fall':
             tone(audio, out, 700, now, 0.7, 0.15, 'triangle', 120);
+            break;
+        // Fallbacks of the recorded sounds, while their file loads.
+        case 'gong':
+            [98, 149, 196, 244].forEach((frequency, index) => tone(audio, out, frequency, now, 2.2 - index * 0.4, 0.18 - index * 0.03));
+            break;
+        case 'boom':
+            tone(audio, out, 150, now, 0.9, 0.5, 'sine', 40);
+            hiss(audio, out, now, 0.5, 0.35, 'lowpass', 600, 120);
+            break;
+        case 'crowd':
+            for (let index = 0; index < 30; index++) hiss(audio, out, now + Math.random() * 1.6, 0.05, 0.1, 'bandpass', 1200 + Math.random() * 900);
+            break;
+        case 'cash':
+            hiss(audio, out, now, 0.05, 0.2, 'bandpass', 2500);
+            tone(audio, out, 2093, now + 0.1, 0.8, 0.12, 'sine');
+            tone(audio, out, 2637, now + 0.12, 0.8, 0.1, 'sine');
+            break;
+        case 'shatter':
+            hiss(audio, out, now, 0.3, 0.3, 'highpass', 3000);
+            for (let index = 0; index < 8; index++) tone(audio, out, 2500 + Math.random() * 4000, now + Math.random() * 0.4, 0.2, 0.05, 'sine');
+            break;
+        case 'firework':
+            tone(audio, out, 900, now, 0.5, 0.06, 'sine', 2600);
+            hiss(audio, out, now + 0.5, 0.6, 0.35, 'lowpass', 900, 200);
             break;
     }
     setTimeout(() => out.disconnect(), 3000);

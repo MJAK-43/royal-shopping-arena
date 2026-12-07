@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import GameCharacter from '@/components/GameCharacter.vue';
+import LottieFx from '@/components/LottieFx.vue';
 import { prefersReducedMotion } from '@/lib/effects';
+import { gsap, punch, sparks } from '@/lib/motion';
 
 type Side = { name: string; color: string; avatar?: string | null };
 export type StoreGain = { team: Side; from: Side | null; stores: string[]; total?: number | null };
@@ -13,14 +15,44 @@ export type StoreCaptureEvent = { id: number; gains: StoreGain[]; target?: numbe
  *   winner (right), who cheers with "+2 boutiques".
  * - A distribution: every team that receives stores stands in its colour, and the signs drop onto it one by one.
  * In bankruptcy mode, each team's progress towards the store target fills ("4 / 5 boutiques").
- * About four seconds; a click closes it; `done` fires at the end so that the next capture can play.
+ * When the signs arrive, sparks and twinkles burst on the teams that receive them (`arrive` fires, for the cash
+ * register). About four seconds; a click closes it; `done` fires at the end so that the next capture can play.
  */
 const props = withDefaults(defineProps<{ capture: StoreCaptureEvent; characterStyle?: string }>(), { characterStyle: 'expressive' });
-const emit = defineEmits<{ done: [] }>();
+const emit = defineEmits<{ arrive: []; done: [] }>();
 
-let timer = 0;
-onMounted(() => (timer = window.setTimeout(() => emit('done'), prefersReducedMotion() ? 3000 : 4300)));
-onBeforeUnmount(() => clearTimeout(timer));
+const root = ref<HTMLElement | null>(null);
+const arrived = ref(false);
+const timers: number[] = [];
+onMounted(() => {
+    timers.push(window.setTimeout(() => emit('done'), prefersReducedMotion() ? 3000 : 4300));
+    if (prefersReducedMotion()) return;
+    // The progress bars fill from what the teams had before.
+    root.value?.querySelectorAll<HTMLElement>('[data-from]').forEach((bar) => {
+        gsap.from(bar, { width: `${bar.dataset.from}%`, duration: 1.1, delay: 1.5, ease: 'power2.out' });
+    });
+    timers.push(
+        window.setTimeout(
+            () => {
+                arrived.value = true;
+                emit('arrive');
+                const columns = stolen.value ? [78] : gains.value.map((_, index) => ((index + 0.5) / gains.value.length) * 100);
+                columns.forEach((x, index) =>
+                    sparks(root.value, {
+                        x,
+                        y: 48,
+                        colors: [gains.value[stolen.value ? 0 : index].team.color, '#fde68a', '#ffffff'],
+                        count: 28,
+                        distance: 220,
+                    }),
+                );
+                punch(root.value, 1.03);
+            },
+            stolen.value ? 1500 : 1300,
+        ),
+    );
+});
+onBeforeUnmount(() => timers.forEach((timer) => clearTimeout(timer)));
 
 const gains = computed(() => props.capture.gains.slice(0, 4));
 /** A single team taking stores from another: the duel layout. */
@@ -28,12 +60,16 @@ const stolen = computed(() => (gains.value.length === 1 && gains.value[0].from ?
 const count = (gain: StoreGain) => `+${gain.stores.length} boutique${gain.stores.length > 1 ? 's' : ''}`;
 const progress = (gain: StoreGain) =>
     props.capture.target && gain.total !== undefined && gain.total !== null ? Math.min(100, (gain.total / props.capture.target) * 100) : null;
+/** Where the progress bar starts: what the team had before these stores. */
+const progressBefore = (gain: StoreGain) =>
+    props.capture.target && gain.total ? Math.max(0, Math.min(100, ((gain.total - gain.stores.length) / props.capture.target) * 100)) : 0;
 const title = computed(() => (stolen.value ? 'Boutiques conquises' : gains.value.length > 1 ? 'Distribution des boutiques' : 'Nouvelles boutiques'));
 </script>
 
 <template>
     <Teleport to="body">
         <div
+            ref="root"
             class="capture"
             :class="{ 'capture--stolen': stolen }"
             :style="{ '--win': stolen?.team.color ?? gains[0]?.team.color ?? '#f59e0b', '--lose': stolen?.from?.color ?? '#64748b' }"
@@ -47,6 +83,7 @@ const title = computed(() => (stolen.value ? 'Boutiques conquises' : gains.value
             </template>
             <span v-else class="capture__spot" aria-hidden="true" />
 
+            <LottieFx v-if="arrived" name="sparkles" class="capture__twinkle" :class="{ 'capture__twinkle--win': stolen }" />
             <p class="capture__kicker">{{ title }}</p>
 
             <!-- One team takes stores from another. -->
@@ -81,7 +118,7 @@ const title = computed(() => (stolen.value ? 'Boutiques conquises' : gains.value
                     />
                     <strong class="capture__name" :style="{ color: stolen.team.color }">{{ stolen.team.name }}</strong>
                     <div v-if="progress(stolen) !== null" class="capture__progress">
-                        <span :style="{ width: `${progress(stolen)}%`, background: stolen.team.color }" />
+                        <span :data-from="progressBefore(stolen)" :style="{ width: `${progress(stolen)}%`, background: stolen.team.color }" />
                         <small>{{ stolen.total }} / {{ capture.target }} boutiques</small>
                     </div>
                 </div>
@@ -108,7 +145,7 @@ const title = computed(() => (stolen.value ? 'Boutiques conquises' : gains.value
                     <strong class="capture__name" :style="{ color: gain.team.color }">{{ gain.team.name }}</strong>
                     <span class="capture__gain" :style="{ animationDelay: `${1.2 + column * 0.25}s` }">{{ count(gain) }}</span>
                     <div v-if="progress(gain) !== null" class="capture__progress">
-                        <span :style="{ width: `${progress(gain)}%`, background: gain.team.color }" />
+                        <span :data-from="progressBefore(gain)" :style="{ width: `${progress(gain)}%`, background: gain.team.color }" />
                         <small>{{ gain.total }} / {{ capture.target }} boutiques</small>
                     </div>
                 </div>
@@ -118,6 +155,20 @@ const title = computed(() => (stolen.value ? 'Boutiques conquises' : gains.value
 </template>
 
 <style scoped>
+.capture__twinkle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 1;
+    width: min(80vmin, 760px);
+    height: min(80vmin, 760px);
+    transform: translate(-50%, -50%);
+}
+.capture__twinkle--win {
+    left: 78%;
+    width: min(60vmin, 560px);
+    height: min(60vmin, 560px);
+}
 .capture {
     position: fixed;
     inset: 0;

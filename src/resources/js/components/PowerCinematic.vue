@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import CardReveal from '@/components/CardReveal.vue';
 import GameCharacter, { type CharacterMood } from '@/components/GameCharacter.vue';
+import LottieFx from '@/components/LottieFx.vue';
 import TransferEffect, { type TransferKind } from '@/components/TransferEffect.vue';
+import { prefersReducedMotion } from '@/lib/effects';
+import { flash, gsap, punch, shake, shockwave, sparks } from '@/lib/motion';
 
 type Side = { name: string; color?: string | null; avatar?: string | null };
 export type PowerTransfer = { kind: TransferKind; from: Side; to: Side; amount?: string | null };
@@ -10,9 +13,10 @@ export type PowerTransfer = { kind: TransferKind; from: Side; to: Side; amount?:
 /**
  * A power card played, on the whole main screen so that the room sees it, in the style of the liquidation duel:
  * the screen splits between the team that plays (left) and the teams it targets (right), the card flies to the
- * centre and turns over, the targets wait for their reaction window, then the effect lands (the target is hit or its
- * shield flashes) and what moves between the teams travels along the arc with its amount. Clicking closes it.
- * The component stays mounted from the card played to its effect: only `status` changes.
+ * centre and turns over in 3D, the targets wait for their reaction window, then the effect lands (the target is hit,
+ * with an impact and a camera shake, or the attack shatters on its shield) and what moves between the teams travels
+ * along the arc with its amount. Clicking closes it. The component stays mounted from the card played to its effect:
+ * only `status` changes. `beat` fires for the sounds: 'hit', 'blocked' or 'effect'.
  */
 const props = withDefaults(
     defineProps<{
@@ -43,7 +47,7 @@ const props = withDefaults(
         characterStyle: 'expressive',
     },
 );
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ beat: [name: 'hit' | 'blocked' | 'effect']; close: [] }>();
 
 const pending = computed(() => props.status === 'pending_reaction');
 const blocked = computed(() => props.transfer?.kind === 'shield');
@@ -55,12 +59,58 @@ const targetMood = computed<CharacterMood>(() => {
     return props.hostile && !props.failed ? 'hit' : 'idle';
 });
 const rightColor = computed(() => props.targets[0]?.color ?? '#f59e0b');
+
+const root = ref<HTMLElement | null>(null);
+const card = ref<HTMLElement | null>(null);
+/** The illustrated effect over the targets once the card resolves. */
+const burst = ref<'impact' | 'shatter' | 'sparkles' | null>(null);
+onMounted(() => {
+    // The card flies in and turns over.
+    if (card.value && !prefersReducedMotion())
+        gsap.from(card.value, { rotationY: 180, scale: 0.2, y: -200, opacity: 0, duration: 0.9, ease: 'back.out(1.6)', transformPerspective: 900 });
+});
+let lateResolve = 0;
+onBeforeUnmount(() => {
+    gsap.killTweensOf(card.value);
+    clearTimeout(lateResolve);
+});
+const resolve = () => {
+    const x = props.targets.length ? 78 : 50;
+    if (blocked.value) {
+        burst.value = 'shatter';
+        flash(root.value, '#bae6fd', 0.5);
+        shake(root.value, 10, 0.4);
+        emit('beat', 'blocked');
+    } else if (hit.value) {
+        burst.value = 'impact';
+        shake(root.value, 22, 0.6);
+        punch(root.value, 1.05);
+        shockwave(root.value, { x, y: 45, color: rightColor.value });
+        sparks(root.value, { x, y: 45, colors: [rightColor.value, '#ffffff', '#fb7185'], count: 40, distance: 320 });
+        emit('beat', 'hit');
+    } else {
+        burst.value = 'sparkles';
+        sparks(root.value, { x: props.targets.length ? x : 22, y: 45, colors: ['#fde68a', '#ffffff', props.source.color ?? '#a78bfa'], count: 30 });
+        emit('beat', 'effect');
+    }
+};
+watch(
+    () => props.status,
+    (status, previous) => {
+        if (status === 'resolved' && previous === 'pending_reaction') resolve();
+    },
+);
+onMounted(() => {
+    // A card that resolves at once (no reaction window) shows its effect after the card has landed.
+    if (props.status === 'resolved') lateResolve = window.setTimeout(resolve, 900);
+});
 const shownTargets = computed(() => props.targets.slice(0, 3));
 </script>
 
 <template>
     <Teleport to="body">
         <div
+            ref="root"
             class="power"
             :class="{ 'power--resolved': !pending, 'power--hit': hit, 'power--failed': failed }"
             :style="{ '--left': source.color ?? '#a78bfa', '--right': rightColor }"
@@ -96,9 +146,12 @@ const shownTargets = computed(() => props.targets.slice(0, 3));
                 <small class="power__role">joue la carte</small>
             </div>
 
-            <div class="power__card">
-                <CardReveal :card-key="cardKey" :name="cardName" :color="source.color" />
+            <div ref="card" class="power__card-flight">
+                <div class="power__card">
+                    <CardReveal :card-key="cardKey" :name="cardName" :color="source.color" />
+                </div>
             </div>
+            <LottieFx v-if="burst" :name="burst" class="power__burst" :class="{ 'power__burst--self': !shownTargets.length }" />
 
             <div class="power__fighter power__fighter--right">
                 <template v-if="shownTargets.length">
@@ -230,9 +283,6 @@ const shownTargets = computed(() => props.targets.slice(0, 3));
 .power--resolved .power__flash {
     animation: power-flash 0.5s ease-out;
 }
-.power--hit {
-    animation: power-shake 0.45s 0.1s;
-}
 .power__top {
     position: relative;
     z-index: 2;
@@ -352,6 +402,23 @@ const shownTargets = computed(() => props.targets.slice(0, 3));
     font-size: 4rem;
     animation: power-pulse 1.6s ease-in-out infinite;
 }
+.power__card-flight {
+    position: relative;
+    z-index: 2;
+}
+/* The illustrated effect over the targets (or over the team, for a card for itself). */
+.power__burst {
+    position: absolute;
+    top: 45%;
+    left: 78%;
+    z-index: 4;
+    width: min(70vmin, 700px);
+    height: min(70vmin, 700px);
+    transform: translate(-50%, -50%);
+}
+.power__burst--self {
+    left: 22%;
+}
 .power__card {
     position: relative;
     z-index: 2;
@@ -442,21 +509,6 @@ const shownTargets = computed(() => props.targets.slice(0, 3));
     }
     to {
         opacity: 0;
-    }
-}
-@keyframes power-shake {
-    0%,
-    100% {
-        transform: none;
-    }
-    25% {
-        transform: translate(-10px, 4px);
-    }
-    50% {
-        transform: translate(8px, -6px);
-    }
-    75% {
-        transform: translate(-5px, 3px);
     }
 }
 @keyframes power-recoil {

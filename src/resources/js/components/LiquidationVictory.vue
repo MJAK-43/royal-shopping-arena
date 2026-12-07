@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import GameCharacter, { type CharacterMood } from '@/components/GameCharacter.vue';
+import LottieFx from '@/components/LottieFx.vue';
 import { prefersReducedMotion } from '@/lib/effects';
+import { countUp, landIn, punch, shake, shockwave, sparks } from '@/lib/motion';
 
 type Side = { name: string; color: string; avatar?: string | null };
 export type LiquidationOutcome = 'eliminated' | 'bankrupt' | 'saved';
 
 /**
  * The end of a liquidation duel on the main screen, in four beats (about five seconds, a click closes it):
- * the two teams face off, they clash, the loser falls (eliminated, bankrupt or saved by an angel) while the winner
- * rises, then the loser's coins and stores stream to the winner with their amounts, and the verdict appears.
+ * the two teams face off, they clash (impact, sparks, camera shake), the loser falls (eliminated, bankrupt or saved by
+ * an angel) while the winner rises, then the loser's coins and stores stream to the winner while its amounts roll up,
+ * and the verdict appears under fireworks.
  * `beat` fires at each beat for the sounds: 'clash', 'loot', 'verdict'.
  */
 const props = withDefaults(
@@ -26,6 +29,9 @@ const props = withDefaults(
 const emit = defineEmits<{ beat: [name: 'clash' | 'loot' | 'verdict']; close: [] }>();
 
 const step = ref(0);
+const root = ref<HTMLElement | null>(null);
+const pointsGain = ref<HTMLElement | null>(null);
+const verdictBox = ref<HTMLElement | null>(null);
 const timers: number[] = [];
 const at = (ms: number, action: () => void) => timers.push(window.setTimeout(action, ms));
 onMounted(() => {
@@ -38,15 +44,27 @@ onMounted(() => {
     at(700, () => {
         step.value = 1;
         emit('beat', 'clash');
+        shake(root.value, 24, 0.7);
+        punch(root.value, 1.06);
+        shockwave(root.value, { color: '#ffffff', size: 1200 });
+        sparks(root.value, { colors: [props.winner.color, props.loser.color, '#ffffff', '#fde68a'], count: 50, distance: 460 });
     });
-    at(1500, () => (step.value = 2));
-    at(2300, () => {
+    at(1500, () => {
+        step.value = 2;
+        if (props.outcome === 'eliminated') shake(root.value, 10, 0.5);
+    });
+    at(2300, async () => {
         step.value = 3;
         emit('beat', 'loot');
+        await nextTick();
+        countUp(pointsGain.value, 0, props.points, 1.4, (value) => `+${value.toLocaleString('fr-FR')} pts`);
     });
-    at(4100, () => {
+    at(4100, async () => {
         step.value = 4;
         emit('beat', 'verdict');
+        await nextTick();
+        if (verdictBox.value) landIn(verdictBox.value.children, { stagger: 0.15 });
+        sparks(root.value, { x: 25, y: 40, colors: [props.winner.color, '#fde68a', '#ffffff'], count: 40, distance: 300 });
     });
     at(8000, () => emit('close'));
 });
@@ -73,6 +91,7 @@ const loot = computed(() => [
 <template>
     <Teleport to="body">
         <div
+            ref="root"
             class="duel"
             :class="`duel--step-${step}`"
             :style="{ '--win': winner.color, '--lose': loser.color }"
@@ -84,6 +103,8 @@ const loot = computed(() => [
             <div class="duel__half duel__half--win" aria-hidden="true" />
             <div class="duel__half duel__half--lose" aria-hidden="true" />
             <span class="duel__flash" aria-hidden="true" />
+            <LottieFx v-if="step >= 1 && step < 3" name="impact" class="duel__impact" />
+            <LottieFx v-if="step >= 4" name="fireworks" loop class="duel__fireworks" />
 
             <div class="duel__fighter duel__fighter--win">
                 <GameCharacter
@@ -95,7 +116,7 @@ const loot = computed(() => [
                     size="lg"
                 />
                 <strong class="duel__name" :style="{ color: winner.color }">{{ winner.name }}</strong>
-                <span v-if="step >= 3 && points > 0" class="duel__gain">+{{ points }} pts</span>
+                <span v-if="step >= 3 && points > 0" ref="pointsGain" class="duel__gain">+{{ points }} pts</span>
                 <span v-if="step >= 3 && stores > 0" class="duel__gain duel__gain--stores" :style="{ animationDelay: '0.3s' }"
                     >+{{ stores }} boutique{{ stores > 1 ? 's' : '' }}</span
                 >
@@ -120,7 +141,7 @@ const loot = computed(() => [
                 </span>
             </div>
 
-            <div v-if="step >= 4" class="duel__verdict">
+            <div v-if="step >= 4" ref="verdictBox" class="duel__verdict">
                 <p class="text-sm font-black uppercase tracking-[0.4em] text-amber-200 sm:text-base">Liquidation</p>
                 <h2 class="royal-title royal-gold-text mt-1 text-4xl font-black sm:text-7xl">{{ winner.name }} l’emporte</h2>
                 <p
@@ -144,6 +165,21 @@ const loot = computed(() => [
 </template>
 
 <style scoped>
+.duel__impact {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 2;
+    width: min(85vmin, 850px);
+    height: min(85vmin, 850px);
+    transform: translate(-50%, -50%);
+}
+.duel__fireworks {
+    position: absolute;
+    inset: 0 0 25%;
+    z-index: 0;
+    opacity: 0.85;
+}
 .duel {
     position: fixed;
     inset: 0;

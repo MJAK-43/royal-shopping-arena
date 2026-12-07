@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import GameCharacter from '@/components/GameCharacter.vue';
+import LottieFx from '@/components/LottieFx.vue';
 import { prefersReducedMotion } from '@/lib/effects';
+import { gsap, landIn, punch, shake, shockwave, sparks } from '@/lib/motion';
 
 export type DuelSide = { name: string; color: string; avatar?: string | null; points?: number; stores?: number };
 
@@ -26,6 +28,11 @@ const props = withDefaults(
 const emit = defineEmits<{ beat: [name: 'land' | 'slam']; close: [] }>();
 
 const step = ref(0);
+const root = ref<HTMLElement | null>(null);
+const firstBody = ref<HTMLElement | null>(null);
+const secondBody = ref<HTMLElement | null>(null);
+const bodies = () => [firstBody.value, secondBody.value].filter((body): body is HTMLElement => body !== null);
+const banner = ref<HTMLElement | null>(null);
 const timers: number[] = [];
 const at = (ms: number, action: () => void) => timers.push(window.setTimeout(action, ms));
 onMounted(() => {
@@ -37,15 +44,29 @@ onMounted(() => {
     at(450, () => {
         step.value = 1;
         emit('beat', 'land');
+        // The characters land heavily: squashed, then back on their feet.
+        gsap.fromTo(bodies(), { scaleY: 0.72, scaleX: 1.2 }, { scaleY: 1, scaleX: 1, duration: 0.6, ease: 'elastic.out(1, 0.4)', delay: 0.25 });
     });
     at(1100, () => {
         step.value = 2;
         emit('beat', 'slam');
+        shake(root.value, 26, 0.7);
+        punch(root.value, 1.08);
+        shockwave(root.value, { color: '#fde68a', size: 1400 });
+        sparks(root.value, { colors: [props.first.color, '#ffffff', '#fde68a'], count: 30, distance: 420, x: 49 });
+        sparks(root.value, { colors: [props.second.color, '#ffffff', '#fde68a'], count: 30, distance: 420, x: 51 });
     });
-    at(1700, () => (step.value = 3));
+    at(1700, async () => {
+        step.value = 3;
+        await nextTick();
+        if (banner.value) landIn(banner.value.children, { stagger: 0.14 });
+    });
     at(props.duration, () => emit('close'));
 });
-onBeforeUnmount(() => timers.forEach((timer) => clearTimeout(timer)));
+onBeforeUnmount(() => {
+    timers.forEach((timer) => clearTimeout(timer));
+    gsap.killTweensOf(bodies());
+});
 
 const stake = (side: DuelSide) =>
     [
@@ -59,6 +80,7 @@ const stake = (side: DuelSide) =>
 <template>
     <Teleport to="body">
         <div
+            ref="root"
             class="intro"
             :class="`intro--step-${step}`"
             :style="{ '--first': first.color, '--second': second.color }"
@@ -71,37 +93,42 @@ const stake = (side: DuelSide) =>
             <div class="intro__half intro__half--second" aria-hidden="true" />
             <span class="intro__flash" aria-hidden="true" />
             <span class="intro__bolt" aria-hidden="true" />
+            <LottieFx v-if="step >= 2" name="impact" class="intro__impact" />
 
             <p class="intro__kicker">Liquidation</p>
 
             <div class="intro__fighter intro__fighter--first">
-                <GameCharacter
-                    :avatar="first.avatar"
-                    :color="first.color"
-                    mood="attack"
-                    :mood-key="step"
-                    :character-style="characterStyle"
-                    size="lg"
-                />
+                <div ref="firstBody" class="intro__body">
+                    <GameCharacter
+                        :avatar="first.avatar"
+                        :color="first.color"
+                        mood="attack"
+                        :mood-key="step"
+                        :character-style="characterStyle"
+                        size="lg"
+                    />
+                </div>
                 <strong class="intro__name" :style="{ color: first.color }">{{ first.name }}</strong>
                 <small v-if="stake(first)" class="intro__stake">{{ stake(first) }}</small>
             </div>
             <span class="intro__versus" aria-hidden="true">VS</span>
             <div class="intro__fighter intro__fighter--second">
-                <GameCharacter
-                    :avatar="second.avatar"
-                    :color="second.color"
-                    mood="attack"
-                    :mood-key="step"
-                    :character-style="characterStyle"
-                    size="lg"
-                    flip
-                />
+                <div ref="secondBody" class="intro__body">
+                    <GameCharacter
+                        :avatar="second.avatar"
+                        :color="second.color"
+                        mood="attack"
+                        :mood-key="step"
+                        :character-style="characterStyle"
+                        size="lg"
+                        flip
+                    />
+                </div>
                 <strong class="intro__name" :style="{ color: second.color }">{{ second.name }}</strong>
                 <small v-if="stake(second)" class="intro__stake">{{ stake(second) }}</small>
             </div>
 
-            <div v-if="step >= 3" class="intro__banner">
+            <div v-if="step >= 3" ref="banner" class="intro__banner">
                 <h2 class="royal-title royal-gold-text text-4xl font-black sm:text-6xl">{{ title ?? 'Le duel commence' }}</h2>
                 <p v-if="subtitle" class="mt-2 text-lg font-bold text-violet-100/80 sm:text-xl">{{ subtitle }}</p>
                 <p
@@ -276,8 +303,18 @@ const stake = (side: DuelSide) =>
         transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1),
         opacity 0.15s;
 }
-.intro--step-2 {
-    animation: intro-shake 0.4s;
+/* The impact behind "VS", drawn with Lottie. */
+.intro__impact {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 1;
+    width: min(90vmin, 900px);
+    height: min(90vmin, 900px);
+    transform: translate(-50%, -50%);
+}
+.intro__body {
+    transform-origin: bottom center;
 }
 .intro__banner {
     position: absolute;
@@ -311,21 +348,6 @@ const stake = (side: DuelSide) =>
         opacity: 0;
     }
 }
-@keyframes intro-shake {
-    0%,
-    100% {
-        transform: none;
-    }
-    25% {
-        transform: translate(-8px, 4px);
-    }
-    50% {
-        transform: translate(6px, -6px);
-    }
-    75% {
-        transform: translate(-4px, 2px);
-    }
-}
 @keyframes intro-down {
     from {
         opacity: 0;
@@ -343,7 +365,6 @@ const stake = (side: DuelSide) =>
     .intro__half,
     .intro__kicker,
     .intro__banner,
-    .intro--step-2,
     .intro--step-2 .intro__flash {
         animation: none !important;
     }

@@ -70,9 +70,11 @@ import DuelIntro, { type DuelSide } from '@/components/DuelIntro.vue';
 import PowerCinematic from '@/components/PowerCinematic.vue';
 import GameSettingsPanel, { type EditableSettings } from '@/components/GameSettingsPanel.vue';
 import TeamRosterManager from '@/components/TeamRosterManager.vue';
+import PhoneJolt, { type Jolt, type JoltKind } from '@/components/PhoneJolt.vue';
 import PointsToast from '@/components/PointsToast.vue';
 import { SIGNATURES, signatureOf } from '@/lib/cardSignatures';
 import { confettiBurst, fireworks } from '@/lib/effects';
+import { preloadLottie } from '@/lib/lottie';
 
 type Team = {
     id: number;
@@ -433,6 +435,8 @@ const busy = ref(false);
 const showMall = ref(false);
 const { soundEnabled, toggleSound, cue, unlock, music, fanfare, ambience, sfx, setEffectsLevel, vibrate } = useGameExperience();
 setEffectsLevel(props.viewer.is_staff ? 1 : 0.5);
+// The illustrated animations, ready before the first cinematic.
+if (props.viewer.is_staff) preloadLottie();
 // Each round has its landscape, and each landscape its ambient sound (quieter on the phones).
 watch(
     () => props.game.landscape,
@@ -1196,6 +1200,12 @@ watch(remainingSeconds, (seconds, previous) => {
     if (props.viewer.is_staff || mustAct) void sfx('tick');
     if (mustAct && seconds <= 3) vibrate(90);
 });
+// On the phone: what happens to the player's team shakes, glows or flashes the screen (see PhoneJolt).
+const jolt = ref<Jolt | null>(null);
+let nextJolt = 0;
+const joltPhone = (kind: JoltKind) => {
+    if (!props.viewer.is_staff) jolt.value = { id: ++nextJolt, kind };
+};
 // On the phone: "Votre équipe gagne +300", with a vibration.
 const pointsDelta = ref<number | null>(null);
 let pointsTimer = 0;
@@ -1205,8 +1215,9 @@ watch(
         if (props.viewer.is_staff || points === null || points === undefined || previous === null || previous === undefined || points === previous)
             return;
         pointsDelta.value = points - previous;
-        vibrate(points > previous ? [60, 40, 60] : 220);
+        vibrate(points > previous ? [60, 40, 60] : [220, 60, 120]);
         void sfx(points > previous ? 'coins' : 'hit');
+        joltPhone(points > previous ? 'gain' : 'hurt');
         clearTimeout(pointsTimer);
         pointsTimer = window.setTimeout(() => (pointsDelta.value = null), 2600);
     },
@@ -1286,6 +1297,8 @@ const podium = computed<PodiumTeam[]>(() =>
 );
 const onPodium = () => {
     void fanfare();
+    // The fireworks crackle for a few seconds.
+    [1800, 3400, 5200].forEach((delay) => window.setTimeout(() => void sfx('firework'), delay));
     const colors = [podium.value[0]?.color ?? '#fbbf24', '#fde68a', '#ffffff'];
     confettiBurst('large', colors);
     fireworks(6, colors);
@@ -1300,7 +1313,20 @@ const announcementLife = computed(() =>
 watch(
     () => (announcementTargetsMe.value && cardAnnouncement.value?.status === 'pending_reaction' ? cardAnnouncement.value.id : null),
     (id, previous) => {
-        if (id && id !== previous && !props.viewer.is_staff) vibrate([120, 60, 120]);
+        if (id && id !== previous && !props.viewer.is_staff) {
+            vibrate([120, 60, 120, 60, 120]);
+            joltPhone('target');
+        }
+    },
+);
+// On the targeted team's phones: the shield that blocks the attack.
+watch(
+    () => (announcementTargetsMe.value && cardAnnouncement.value?.status === 'resolved' ? cardAnnouncement.value : null),
+    (announcement, previous) => {
+        if (!announcement || announcement.id === previous?.id || props.viewer.is_staff || announcement.transfer?.kind !== 'shield') return;
+        vibrate([40, 30, 40]);
+        void sfx('shatter');
+        joltPhone('shield');
     },
 );
 // A liquidation won, on the main screen: the duel's end, the loot, and what becomes of the loser.
@@ -1352,9 +1378,17 @@ watch(
         };
     },
 );
-const onDuelBeat = (beat: 'land' | 'slam') => void sfx(beat === 'slam' ? 'hit' : 'whoosh');
+const onDuelBeat = (beat: 'land' | 'slam') => {
+    if (beat === 'land') {
+        void sfx('whoosh');
+        return;
+    }
+    void sfx('gong');
+    void sfx('boom');
+};
 const onLiquidationBeat = (beat: 'clash' | 'loot' | 'verdict') => {
-    void sfx(({ clash: 'hit', loot: 'coins', verdict: 'reveal' } as const)[beat]);
+    void sfx(({ clash: 'boom', loot: 'cash', verdict: 'crowd' } as const)[beat]);
+    if (beat === 'loot') void sfx('coins');
     if (beat === 'verdict' && liquidationShow.value) confettiBurst('large', [liquidationShow.value.winner.color, '#fde68a', '#ffffff']);
 };
 // Stores that change hands: on the main screen, a cinematic per change (a distribution is grouped in one).
@@ -1408,6 +1442,11 @@ watch(
     },
 );
 const onCaptureDone = () => captures.value.shift();
+const onPowerBeat = (beat: 'hit' | 'blocked' | 'effect') => void sfx(({ hit: 'boom', blocked: 'shatter', effect: 'reveal' } as const)[beat]);
+const onCrown = () => {
+    void sfx('gong');
+    void sfx('crowd');
+};
 // One cinematic at a time: a capture waits for the duel, the card and the ceremony to finish.
 const shownCapture = computed(() =>
     liquidationShow.value || cardAnnouncement.value || duelIntro.value || showCeremony.value ? null : (captures.value[0] ?? null),
@@ -1426,7 +1465,9 @@ watch(
     (count, previous) => {
         if (props.viewer.is_staff || count === undefined || previous === undefined || count === previous) return;
         storesDelta.value = count - previous;
-        vibrate(count > previous ? [60, 40, 60] : 220);
+        vibrate(count > previous ? [80, 50, 80, 50, 160] : [300, 80, 300]);
+        void sfx(count > previous ? 'cash' : 'boom');
+        joltPhone(count > previous ? 'gain' : 'hurt');
         clearTimeout(storesTimer);
         storesTimer = window.setTimeout(() => (storesDelta.value = null), 2800);
     },
@@ -3717,9 +3758,11 @@ onBeforeUnmount(() => {
                 :podium="podium"
                 @count="sfx('tick')"
                 @podium="onPodium"
+                @crown="onCrown"
                 @close="showCeremony = false"
             />
             <PointsToast :delta="pointsDelta" :stores="storesDelta" />
+            <PhoneJolt v-if="!viewer.is_staff" :jolt="jolt" />
             <LiquidationVictory
                 v-if="liquidationShow"
                 :winner="liquidationShow.winner"
@@ -3736,6 +3779,7 @@ onBeforeUnmount(() => {
                 :key="shownCapture.id"
                 :capture="shownCapture"
                 :character-style="game.ambiance.character_style"
+                @arrive="sfx('cash')"
                 @done="onCaptureDone"
             />
             <DuelIntro
@@ -3769,6 +3813,7 @@ onBeforeUnmount(() => {
                 :transfer="cardAnnouncement.transfer"
                 :seconds="announcementSeconds"
                 :character-style="game.ambiance.character_style"
+                @beat="onPowerBeat"
                 @close="dismissedAnnouncement = announcementKey(cardAnnouncement)"
             />
 

@@ -12,6 +12,8 @@ import TransferEffect, { type TransferKind } from '@/components/TransferEffect.v
 import CardSignature from '@/components/CardSignature.vue';
 import FinalCeremony from '@/components/FinalCeremony.vue';
 import LandscapeBackdrop from '@/components/LandscapeBackdrop.vue';
+import LottieFx from '@/components/LottieFx.vue';
+import PhoneJolt, { type Jolt, type JoltKind } from '@/components/PhoneJolt.vue';
 import LiveScoreboard from '@/components/LiveScoreboard.vue';
 import PhaseCurtain from '@/components/PhaseCurtain.vue';
 import PointsToast from '@/components/PointsToast.vue';
@@ -20,6 +22,7 @@ import { useGameExperience } from '@/composables/useGameExperience';
 import { SIGNATURES, signatureOf } from '@/lib/cardSignatures';
 import { confettiBurst, fireworks } from '@/lib/effects';
 import type { LandscapeKey } from '@/lib/landscapes';
+import { type LottieName, preloadLottie } from '@/lib/lottie';
 import type { Sfx } from '@/lib/sfx';
 
 /**
@@ -28,7 +31,10 @@ import type { Sfx } from '@/lib/sfx';
  */
 const props = defineProps<{ cards: { key: string; name: string; description: string }[]; landscapes: { key: string; name: string }[] }>();
 
-const { soundEnabled, toggleSound, sfx, fanfare, ambience, vibrate } = useGameExperience();
+const { soundEnabled, toggleSound, sfx, fanfare, ambience, vibrate, setEffectsLevel } = useGameExperience();
+// The main screen's level: it also loads the recorded sounds.
+setEffectsLevel(1);
+preloadLottie();
 onBeforeUnmount(() => ambience(null));
 
 const teams = ref([
@@ -81,6 +87,7 @@ const showCeremony = ref(false);
 const podium = computed(() => [...teams.value].sort((left, right) => right.points - left.points).slice(0, 3));
 const onPodium = () => {
     void fanfare();
+    [1800, 3400, 5200].forEach((delay) => window.setTimeout(() => void sfx('firework'), delay));
     const colors = [podium.value[0].color, '#fde68a', '#ffffff'];
     confettiBurst('large', colors);
     fireworks(6, colors);
@@ -97,7 +104,8 @@ const playToast = (delta: number) => {
 const duel = ref<{ outcome: LiquidationOutcome; key: number } | null>(null);
 const playDuel = (outcome: LiquidationOutcome) => (duel.value = { outcome, key: Date.now() });
 const onDuelBeat = (beat: 'clash' | 'loot' | 'verdict') => {
-    void sfx(({ clash: 'hit', loot: 'coins', verdict: 'reveal' } as const)[beat]);
+    void sfx(({ clash: 'boom', loot: 'cash', verdict: 'crowd' } as const)[beat]);
+    if (beat === 'loot') void sfx('coins');
     if (beat === 'verdict') confettiBurst('large', [teams.value[0].color, '#fde68a', '#ffffff']);
 };
 const side = (index: number) => ({ name: teams.value[index].name, color: teams.value[index].color, avatar: teams.value[index].avatar });
@@ -119,6 +127,16 @@ const playCapture = (mode: 'stolen' | 'distribution', target: number | null = nu
 // The start of a duel.
 const duelIntro = ref<{ bankruptcy: boolean; key: number } | null>(null);
 const playDuelIntro = (bankruptcy: boolean) => (duelIntro.value = { bankruptcy, key: Date.now() });
+const onIntroBeat = (beat: 'land' | 'slam') => {
+    if (beat === 'land') return void sfx('whoosh');
+    void sfx('gong');
+    void sfx('boom');
+};
+const onPowerBeat = (beat: 'hit' | 'blocked' | 'effect') => void sfx(({ hit: 'boom', blocked: 'shatter', effect: 'reveal' } as const)[beat]);
+const onCrown = () => {
+    void sfx('gong');
+    void sfx('crowd');
+};
 const stake = (index: number, points: number, stores: number) => ({ ...side(index), points, stores });
 // A power card played, then its effect after the reaction window.
 const power = ref<{
@@ -140,7 +158,6 @@ const playPower = (blocked: boolean) => {
         if (power.value.seconds > 0) return void sfx('tick');
         clearInterval(powerTimer);
         power.value.status = 'resolved';
-        void sfx(blocked ? 'flip' : 'hit');
     }, 1000);
 };
 onBeforeUnmount(() => clearInterval(powerTimer));
@@ -212,7 +229,35 @@ const SOUNDS: { key: Sfx; name: string }[] = [
     { key: 'pop', name: 'Pop' },
     { key: 'flip', name: 'Retournement' },
     { key: 'fall', name: 'Chute' },
+    { key: 'gong', name: 'Gong du duel' },
+    { key: 'boom', name: 'Impact' },
+    { key: 'crowd', name: 'Foule qui applaudit' },
+    { key: 'cash', name: 'Caisse enregistreuse' },
+    { key: 'shatter', name: 'Bouclier brisé' },
+    { key: 'firework', name: 'Feu d’artifice' },
 ];
+// The illustrated animations (Lottie).
+const LOTTIES: { key: LottieName; name: string }[] = [
+    { key: 'impact', name: 'Impact' },
+    { key: 'fireworks', name: 'Feux d’artifice' },
+    { key: 'sparkles', name: 'Étincelles' },
+    { key: 'shatter', name: 'Bouclier brisé' },
+];
+const lottie = ref<{ name: LottieName; key: number } | null>(null);
+const playLottie = (name: LottieName) => (lottie.value = { name, key: Date.now() });
+// What a player feels on the phone.
+const jolt = ref<Jolt | null>(null);
+const JOLTS: { kind: JoltKind; name: string; vibration: number[]; sound: Sfx }[] = [
+    { kind: 'hurt', name: 'Équipe attaquée', vibration: [300, 80, 300], sound: 'boom' },
+    { kind: 'gain', name: 'Équipe gagnante', vibration: [80, 50, 80, 50, 160], sound: 'cash' },
+    { kind: 'target', name: 'Équipe visée', vibration: [120, 60, 120, 60, 120], sound: 'tick' },
+    { kind: 'shield', name: 'Bouclier qui bloque', vibration: [40, 30, 40], sound: 'shatter' },
+];
+const playJolt = (item: (typeof JOLTS)[number]) => {
+    jolt.value = { id: Date.now(), kind: item.kind };
+    vibrate(item.vibration);
+    void sfx(item.sound);
+};
 const sortedCards = computed(() => props.cards);
 </script>
 
@@ -458,6 +503,37 @@ const sortedCards = computed(() => props.cards);
                     <button type="button" class="royal-button royal-button--ghost" @click="playStoresToast(-3)">Boutiques perdues</button>
                 </div>
             </article>
+            <div class="mt-5 grid gap-5 lg:grid-cols-2">
+                <article class="royal-glass p-5">
+                    <h3 class="font-black">Effets sur le téléphone des joueurs</h3>
+                    <p class="mt-1 text-sm text-violet-100/55">
+                        L’écran tremble, s’illumine ou clignote selon ce qui arrive à l’équipe, avec une vibration (sauf sur iPhone).
+                    </p>
+                    <div class="mt-4 flex flex-wrap gap-2">
+                        <button v-for="item in JOLTS" :key="item.kind" type="button" class="royal-button royal-button--ghost" @click="playJolt(item)">
+                            {{ item.name }}
+                        </button>
+                    </div>
+                </article>
+                <article class="royal-glass p-5">
+                    <h3 class="font-black">Animations illustrées</h3>
+                    <p class="mt-1 text-sm text-violet-100/55">Les effets dessinés utilisés dans les cinématiques.</p>
+                    <div class="mt-4 flex flex-wrap gap-2">
+                        <button
+                            v-for="item in LOTTIES"
+                            :key="item.key"
+                            type="button"
+                            class="royal-button royal-button--ghost"
+                            @click="playLottie(item.key)"
+                        >
+                            {{ item.name }}
+                        </button>
+                    </div>
+                    <div class="relative mt-4 h-64 overflow-hidden rounded-2xl bg-black/40">
+                        <LottieFx v-if="lottie" :key="lottie.key" :name="lottie.name" class="absolute inset-0" />
+                    </div>
+                </article>
+            </div>
 
             <!-- Landscapes and sounds -->
             <h2 class="mt-12 text-2xl font-black text-amber-200">Paysages et sons</h2>
@@ -487,7 +563,8 @@ const sortedCards = computed(() => props.cards);
         </div>
 
         <PhaseCurtain :title="curtain?.title ?? null" :subtitle="curtain?.subtitle" />
-        <FinalCeremony v-if="showCeremony" :podium="podium" @count="sfx('tick')" @podium="onPodium" @close="showCeremony = false" />
+        <FinalCeremony v-if="showCeremony" :podium="podium" @count="sfx('tick')" @podium="onPodium" @crown="onCrown" @close="showCeremony = false" />
+        <PhoneJolt :jolt="jolt" />
         <PointsToast :delta="toast" :stores="storesToast" />
         <LiquidationVictory
             v-if="duel"
@@ -500,7 +577,7 @@ const sortedCards = computed(() => props.cards);
             @beat="onDuelBeat"
             @close="duel = null"
         />
-        <StoreCapture v-if="capture" :key="capture.id" :capture="capture" @done="capture = null" />
+        <StoreCapture v-if="capture" :key="capture.id" :capture="capture" @arrive="sfx('cash')" @done="capture = null" />
         <DuelIntro
             v-if="duelIntro"
             :key="duelIntro.key"
@@ -508,7 +585,7 @@ const sortedCards = computed(() => props.cards);
             :second="stake(3, 920, 2)"
             subtitle="Épreuve : Quiz royal"
             :bankruptcy="duelIntro.bankruptcy"
-            @beat="(beat) => sfx(beat === 'slam' ? 'hit' : 'whoosh')"
+            @beat="onIntroBeat"
             @close="duelIntro = null"
         />
         <PowerCinematic
@@ -526,6 +603,7 @@ const sortedCards = computed(() => props.cards);
             :transfer="power.status === 'resolved' ? powerTransfer : null"
             :seconds="power.seconds"
             :reaction-seconds="4"
+            @beat="onPowerBeat"
             @close="power = null"
         />
     </main>
