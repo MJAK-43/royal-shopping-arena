@@ -89,10 +89,10 @@ class GamePhaseFiveTest extends TestCase
         return $card->fresh('stock.definition');
     }
 
-    public function test_catalog_has_twenty_three_types_and_twenty_five_unique_instances(): void
+    public function test_catalog_has_twenty_seven_types_and_twenty_five_unique_instances(): void
     {
         ['game' => $game] = $this->createGame();
-        $this->assertDatabaseCount('card_definitions', 23);
+        $this->assertDatabaseCount('card_definitions', 27);
         $this->assertSame(25, CardDefinition::query()->sum('default_stock'));
         $this->assertSame(25, $game->cardStocks()->withCount('instances')->get()->sum('instances_count'));
         $this->assertSame(2, CardDefinition::query()->whereIn('key', ['royal_shield', 'royal_intervention'])->count());

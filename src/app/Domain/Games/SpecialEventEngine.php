@@ -9,6 +9,7 @@ use App\Events\GameStateChanged;
 use App\Models\CardInstance;
 use App\Models\GameSession;
 use App\Models\MiniGameSession;
+use App\Models\PlayerRoundScore;
 use App\Models\Participant;
 use App\Models\SurpriseEvent;
 use App\Models\SurpriseVote;
@@ -33,7 +34,7 @@ final class SpecialEventEngine
         }
 
         $activeCount = $game->teams()->where('status', TeamStatus::Active->value)->count();
-        if ($game->settings->isBankruptcyMode()) {
+        if ($game->settings->keepsEveryTeam()) {
             // Nobody is eliminated: the gift comes back every N rounds (3, 6, 9… by default).
             $interval = max(1, (int) ($game->settings->destiny_gift_interval ?: 3));
             if ($activeCount < 2 || $game->current_round < $interval || $game->current_round % $interval !== 0) {
@@ -198,6 +199,11 @@ final class SpecialEventEngine
         $session = MiniGameSession::query()->where('game_round_id', $round->id)->firstOrFail();
         $scores = $session->scores()->whereHas('team', fn ($query) => $query->where('status', TeamStatus::Active->value))
             ->orderBy('score')->orderBy('team_id')->get();
+        // Players mode: the last team is the one whose players brought the fewest points in the round.
+        if ($game->settings->isPlayersMode()) {
+            $totals = PlayerRoundScore::query()->where('game_round_id', $round->id)->get()->groupBy('team_id')->map->sum('points');
+            $scores->each(fn ($score) => $score->score = (int) ($totals[$score->team_id] ?? 0));
+        }
         $last = $scores->where('score', $scores->min('score'))->values();
         [$selected, $tieBreak] = $this->securePick($last);
         $team = Team::query()->findOrFail($selected->team_id);

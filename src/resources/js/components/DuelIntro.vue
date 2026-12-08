@@ -20,10 +20,12 @@ const props = withDefaults(
         title?: string | null;
         subtitle?: string | null;
         bankruptcy?: boolean;
+        // Players mode: the stakes are the loser's points of the round, and both players stay in their team.
+        playersMode?: boolean;
         characterStyle?: string;
         duration?: number;
     }>(),
-    { title: null, subtitle: null, bankruptcy: false, characterStyle: 'expressive', duration: 5200 },
+    { title: null, subtitle: null, bankruptcy: false, playersMode: false, characterStyle: 'expressive', duration: 5200 },
 );
 const emit = defineEmits<{ beat: [name: 'land' | 'slam']; close: [] }>();
 
@@ -70,7 +72,7 @@ onBeforeUnmount(() => {
 
 const stake = (side: DuelSide) =>
     [
-        side.points !== undefined ? `${side.points.toLocaleString('fr-FR')} pts` : null,
+        side.points !== undefined ? `${side.points.toLocaleString('fr-FR')} pts${props.playersMode ? ' dans la manche' : ''}` : null,
         side.stores !== undefined ? `${side.stores} boutique${side.stores > 1 ? 's' : ''}` : null,
     ]
         .filter(Boolean)
@@ -136,9 +138,11 @@ const stake = (side: DuelSide) =>
                     :class="bankruptcy ? 'bg-amber-400/20 text-amber-100' : 'bg-rose-500/25 text-rose-100'"
                 >
                     {{
-                        bankruptcy
-                            ? 'Le perdant donne tout au vainqueur, mais reste en jeu'
-                            : 'Le perdant donne tout au vainqueur et quitte la partie'
+                        playersMode
+                            ? 'Le gagnant prend les points que le perdant a marqués dans la manche'
+                            : bankruptcy
+                              ? 'Le perdant donne tout au vainqueur, mais reste en jeu'
+                              : 'Le perdant donne tout au vainqueur et quitte la partie'
                     }}
                 </p>
             </div>

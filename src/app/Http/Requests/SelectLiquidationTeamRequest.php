@@ -14,7 +14,9 @@ class SelectLiquidationTeamRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'team_id' => ['required', 'integer'],
+            'team_id' => ['required_without:participant_id', 'nullable', 'integer'],
+            // Players mode: a player is designated, not a team.
+            'participant_id' => ['nullable', 'integer'],
             'idempotency_key' => ['required', 'string', 'max:100'],
         ];
     }

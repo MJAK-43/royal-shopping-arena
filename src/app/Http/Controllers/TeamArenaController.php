@@ -43,6 +43,11 @@ class TeamArenaController extends Controller
             if (! $color) {
                 throw ValidationException::withMessages(['color_war' => 'Votre équipe ne participe pas à ce duel.']);
             }
+            // Players mode: in a liquidation, only the two designated players click.
+            if ($owner instanceof LiquidationMatch && $owner->first_participant_id
+                && ! in_array($participant->id, [$owner->first_participant_id, $owner->second_participant_id], true)) {
+                throw ValidationException::withMessages(['color_war' => 'Seuls les deux joueurs désignés jouent ce duel.']);
+            }
             if (now()->lt($presentedAt->copy()->addSeconds(3))) {
                 throw ValidationException::withMessages(['color_war' => 'Le compte à rebours est encore en cours.']);
             }

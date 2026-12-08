@@ -33,6 +33,7 @@ class GameSettingsController extends Controller
             'card_inventory_limit' => ['sometimes', 'integer', 'between:1,10'],
             'liquidation_mode' => ['sometimes', 'in:elimination,bankruptcy'],
             'stores_to_win' => ['nullable', 'integer', 'between:2,100'],
+            'round_limit' => ['nullable', 'integer', 'between:1,30'],
         ], [
             'liquidation_mode.in' => 'Choisissez le mode élimination ou le mode faillite.',
         ]);

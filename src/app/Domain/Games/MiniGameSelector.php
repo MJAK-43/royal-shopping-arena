@@ -27,6 +27,8 @@ final class MiniGameSelector
         $representedTeamCount = $game->teams()->where('status', 'active')->whereHas('participants')->count();
 
         $selectedTypeIds = $game->settings?->mini_game_type_ids;
+        // Players mode: only the games where each player plays on their own, so that every player can be ranked.
+        $playersMode = (bool) $game->settings?->isPlayersMode();
         // 2: avoid every recent game, 1: avoid only the previous inauguration, 0: allow anything.
         $eligible = fn (int $avoidRepeats) => MiniGameType::query()
             ->where('active', true)
@@ -36,6 +38,7 @@ final class MiniGameSelector
             ->when($avoidRepeats >= 1 && $lastTypeId, fn ($query) => $query->whereKeyNot($lastTypeId))
             ->when($avoidRepeats >= 2 && $lastDuelTypeId, fn ($query) => $query->whereKeyNot($lastDuelTypeId))
             ->when($avoidRepeats >= 2 && $globalLastTypeId && $globalLastTypeId !== $lastTypeId, fn ($query) => $query->whereKeyNot($globalLastTypeId))
+            ->when($playersMode, fn ($query) => $query->whereNotIn('slug', PlayersMode::TEAM_GAMES))
             ->when($representedTeamCount !== 2, fn ($query) => $query->whereNotIn('slug', MiniGameEngine::CAPTAIN_DUELS))
             ->when(! in_array($representedTeamCount, [2, 4], true), fn ($query) => $query->where('slug', '!=', 'color_war'))
             // Champ Miné Royal is only drawn for 2 to 7 represented teams.

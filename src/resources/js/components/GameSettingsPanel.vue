@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useForm } from '@inertiajs/vue3';
-import { Check, Coins, Gift, Settings2, Skull, Store, Timer } from 'lucide-vue-next';
+import { Check, Coins, Gift, Settings2, Skull, Store, Timer, Users } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
 export type EditableSettings = {
@@ -17,6 +17,8 @@ export type EditableSettings = {
     card_inventory_limit: number;
     liquidation_mode: 'elimination' | 'bankruptcy';
     stores_to_win: number | null;
+    game_mode?: 'stores' | 'players';
+    round_limit?: number | null;
     owned_store_count?: number;
 };
 
@@ -41,6 +43,7 @@ const values = () => ({
     card_inventory_limit: props.settings.card_inventory_limit,
     liquidation_mode: props.settings.liquidation_mode,
     stores_to_win: props.settings.stores_to_win ?? Math.min(props.settings.store_count, Math.max(2, Math.ceil(props.settings.store_count / 2))),
+    round_limit: props.settings.round_limit ?? 5,
 });
 const form = useForm(values());
 const saved = ref(false);
@@ -63,26 +66,52 @@ watch(
 // Errors that belong to no field (the game is over, for example).
 const otherErrors = computed(() => form.errors as Record<string, string | undefined>);
 const bankruptcy = computed(() => form.liquidation_mode === 'bankruptcy');
+// Players mode: no mall and no liquidation mode, but a number of rounds; the Destiny gift comes back every few rounds.
+const playersMode = computed(() => props.settings.game_mode === 'players');
+const everyRound = computed(() => playersMode.value || bankruptcy.value);
 const minStores = computed(() => Math.max(4, props.settings.owned_store_count ?? 0));
 const destinyRounds = computed(() => [1, 2, 3].map((n) => n * Math.max(1, form.destiny_gift_interval || 1)).join(', '));
 const submit = () =>
-    form.post(route('games.settings.update', { game: props.gameCode }), {
-        preserveScroll: true,
-        onSuccess: () => {
-            form.defaults(values());
-            saved.value = true;
-        },
-    });
+    form
+        .transform((data) => {
+            // Only the settings of the game's mode are sent: the stores in a conquest, the number of rounds in Players mode.
+            const omitted: string[] = playersMode.value
+                ? ['liquidation_mode', 'stores_to_win', 'store_count', 'stores_per_inauguration']
+                : ['round_limit'];
+            return Object.fromEntries(Object.entries(data).filter(([field]) => !omitted.includes(field)));
+        })
+        .post(route('games.settings.update', { game: props.gameCode }), {
+            preserveScroll: true,
+            onSuccess: () => {
+                form.defaults(values());
+                saved.value = true;
+            },
+        });
 </script>
 
 <template>
     <form class="space-y-5" @submit.prevent="submit">
         <p v-if="started" class="rounded-2xl border border-amber-300/25 bg-amber-300/10 p-3 text-sm text-amber-100">
-            La partie est en cours : les changements s’appliquent dès la phase suivante. Les nouvelles boutiques ouvrent neutres ; l’objectif est
-            vérifié au prochain contrôle de victoire.
+            La partie est en cours : les changements s’appliquent dès la phase suivante.
+            <template v-if="!playersMode"
+                >Les nouvelles boutiques ouvrent neutres ; l’objectif est vérifié au prochain contrôle de victoire.</template
+            >
         </p>
 
-        <fieldset class="rounded-2xl border border-white/10 bg-black/20 p-4">
+        <fieldset v-if="playersMode" class="rounded-2xl border border-white/10 bg-black/20 p-4">
+            <legend class="flex items-center gap-2 px-2 font-black text-amber-200"><Users class="h-5 w-5" /> Mode Joueurs</legend>
+            <p class="text-sm text-violet-100/60">
+                Chaque joueur marque des points pour son équipe. Après la dernière manche, l’équipe qui a le plus de points gagne.
+            </p>
+            <label class="royal-field mt-4"
+                ><span>Nombre de manches d’inauguration</span
+                ><input v-model.number="form.round_limit" type="number" min="1" max="30" required /><small v-if="form.errors.round_limit">{{
+                    form.errors.round_limit
+                }}</small></label
+            >
+        </fieldset>
+
+        <fieldset v-else class="rounded-2xl border border-white/10 bg-black/20 p-4">
             <legend class="flex items-center gap-2 px-2 font-black text-amber-200"><Skull class="h-5 w-5" /> Mode de liquidation</legend>
             <div class="grid gap-3 sm:grid-cols-2">
                 <label
@@ -117,13 +146,15 @@ const submit = () =>
         </fieldset>
 
         <fieldset class="grid gap-4 rounded-2xl border border-white/10 bg-black/20 p-4 sm:grid-cols-2">
-            <legend class="flex items-center gap-2 px-2 font-black text-amber-200"><Store class="h-5 w-5" /> Centre commercial</legend>
+            <legend class="flex items-center gap-2 px-2 font-black text-amber-200">
+                <Store class="h-5 w-5" /> {{ playersMode ? 'Partie' : 'Centre commercial' }}
+            </legend>
             <label class="royal-field sm:col-span-2"
                 ><span>Nom de la partie</span><input v-model="form.name" type="text" maxlength="100" required /><small v-if="form.errors.name">{{
                     form.errors.name
                 }}</small></label
             >
-            <label class="royal-field"
+            <label v-if="!playersMode" class="royal-field"
                 ><span>Magasins du centre</span><input v-model.number="form.store_count" type="number" :min="minStores" max="100" required /><small
                     v-if="form.errors.store_count"
                     >{{ form.errors.store_count }}</small
@@ -131,7 +162,7 @@ const submit = () =>
                     >{{ settings.owned_store_count ?? 0 }} déjà attribué(s) : minimum {{ minStores }}.</small
                 ></label
             >
-            <label class="royal-field"
+            <label v-if="!playersMode" class="royal-field"
                 ><span>Magasins par inauguration</span
                 ><input v-model.number="form.stores_per_inauguration" type="number" min="1" max="20" required /><small
                     v-if="form.errors.stores_per_inauguration"
@@ -184,7 +215,7 @@ const submit = () =>
             <label class="royal-toggle"
                 ><input v-model="form.destiny_gift_enabled" type="checkbox" /><span
                     ><strong>Cadeau du Destin</strong
-                    ><small>{{ bankruptcy ? `Toutes les ${form.destiny_gift_interval} manches` : 'Quand il reste 5 puis 3 équipes' }}</small></span
+                    ><small>{{ everyRound ? `Toutes les ${form.destiny_gift_interval} manches` : 'Quand il reste 5 puis 3 équipes' }}</small></span
                 ></label
             >
             <label class="royal-toggle"
@@ -192,7 +223,7 @@ const submit = () =>
                     ><strong>Revanche du Dernier</strong><small>Carte gratuite une fois par partie</small></span
                 ></label
             >
-            <label v-if="bankruptcy && form.destiny_gift_enabled" class="royal-field sm:col-span-2"
+            <label v-if="everyRound && form.destiny_gift_enabled" class="royal-field sm:col-span-2"
                 ><span>Cadeau du Destin toutes les … manches</span
                 ><input v-model.number="form.destiny_gift_interval" type="number" min="1" max="20" required /><small
                     v-if="form.errors.destiny_gift_interval"

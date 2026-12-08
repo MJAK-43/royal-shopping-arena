@@ -49,6 +49,8 @@ class LobbyController extends Controller
                 'rules' => [
                     'liquidation_mode' => $game->settings?->liquidation_mode ?? 'elimination',
                     'stores_to_win' => $game->settings?->isBankruptcyMode() ? $game->settings->stores_to_win : null,
+                    'game_mode' => $game->settings?->game_mode ?? 'stores',
+                    'round_limit' => $game->settings?->isPlayersMode() ? (int) $game->settings->round_limit : null,
                 ],
                 // Every rule the organiser can still change, with the stores already owned (the mall cannot shrink below).
                 'settings' => $game->settings ? $game->settings->editable() + ['owned_store_count' => $game->stores()->whereNotNull('owner_team_id')->count()] : null,

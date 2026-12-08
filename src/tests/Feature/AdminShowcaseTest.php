@@ -20,7 +20,7 @@ class AdminShowcaseTest extends TestCase
 
         $this->actingAs($admin)->get(route('admin.showcase.animations'))->assertOk()
             ->assertInertia(fn ($page) => $page->component('admin/showcase/Animations')
-                ->has('cards', 23)->has('landscapes', 7));
+                ->has('cards', 27)->has('landscapes', 7));
         $this->actingAs($admin)->get(route('admin.showcase.characters'))->assertOk()
             ->assertInertia(fn ($page) => $page->component('admin/showcase/Characters')
                 ->has('character_styles', 3)->has('emotes', 8));

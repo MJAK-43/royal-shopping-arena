@@ -22,7 +22,7 @@ final class UpdateGameSettings
     public const FIELDS = [
         'max_participants', 'store_count', 'stores_per_inauguration', 'phase_duration_seconds', 'question_duration_seconds',
         'destiny_gift_enabled', 'destiny_gift_interval', 'last_place_revenge_enabled', 'mystery_box_price',
-        'card_inventory_limit', 'liquidation_mode', 'stores_to_win',
+        'card_inventory_limit', 'liquidation_mode', 'stores_to_win', 'round_limit',
     ];
 
     public function __construct(private readonly GameEventRecorder $events) {}
@@ -66,10 +66,26 @@ final class UpdateGameSettings
                     $errors['max_participants'] = 'Des joueurs ont déjà rejoint la partie : le maximum ne peut pas descendre en dessous.';
                 }
             }
+            // Players mode: the number of rounds can change, but not below the round being played.
+            if ($settings->isPlayersMode()) {
+                unset($values['liquidation_mode'], $values['stores_to_win'], $values['store_count'], $values['stores_per_inauguration']);
+                $limit = (int) ($values['round_limit'] ?? $settings->round_limit);
+                if (array_key_exists('round_limit', $values) && ($limit < 1 || $limit < (int) $game->current_round)) {
+                    $errors['round_limit'] = $limit < 1
+                        ? 'Indiquez au moins une manche d’inauguration.'
+                        : 'La partie en est déjà à la manche '.$game->current_round.' : le nombre de manches ne peut pas descendre en dessous.';
+                }
+            } else {
+                unset($values['round_limit']);
+            }
             if ($errors) {
                 throw ValidationException::withMessages($errors);
             }
-            $values['stores_to_win'] = $target;
+            if (! $settings->isPlayersMode()) {
+                $values['stores_to_win'] = $target;
+            } else {
+                $storeCount = (int) $settings->store_count;
+            }
 
             // Once the game has started, the mall itself grows or shrinks.
             if ($game->status !== GameStatus::Lobby && $storeCount !== $settings->store_count) {

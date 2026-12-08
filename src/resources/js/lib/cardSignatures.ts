@@ -33,7 +33,7 @@ export const SIGNATURES: Record<Signature, { name: string; sfx: Sfx }> = {
     scan: { name: 'Un faisceau scanne', sfx: 'reveal' },
     tag: { name: 'L’étiquette est barrée', sfx: 'pop' },
     cloak: { name: 'La carte disparaît dans l’ombre', sfx: 'whoosh' },
-    multiply: { name: 'Le ×5 explose', sfx: 'coins' },
+    multiply: { name: 'Le multiplicateur explose', sfx: 'coins' },
     crown: { name: 'La couronne se pose', sfx: 'reveal' },
     veto: { name: 'Le tampon VETO', sfx: 'hit' },
     reversal: { name: 'Tout se retourne', sfx: 'flip' },
@@ -66,6 +66,11 @@ const CARDS: Record<string, Signature> = {
     coup_detat: 'crown',
     royal_shield: 'dome',
     royal_intervention: 'dome',
+    // The cards of the Players mode.
+    royal_treasure: 'crown',
+    royal_curse: 'pact',
+    multiplier_x2: 'multiply',
+    red_card: 'veto',
 };
 
 export const signatureOf = (cardKey: string | null | undefined): Signature => (cardKey && CARDS[cardKey]) || 'magic';

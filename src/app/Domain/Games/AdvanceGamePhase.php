@@ -28,6 +28,7 @@ final class AdvanceGamePhase
         private readonly PowerShopEngine $shop,
         private readonly SpecialEventEngine $specialEvents,
         private readonly FinalRound $finals,
+        private readonly PlayersVictory $playersVictory,
     ) {}
 
     public function handle(GameSession $game, int $expectedVersion, string $idempotencyKey, ?User $actor = null): GameSession
@@ -47,6 +48,7 @@ final class AdvanceGamePhase
 
             $now = now();
             $current = $game->current_phase;
+            $playersMode = $game->settings->isPlayersMode();
 
             if ($game->cardActivations()->where('status', 'pending_reaction')->exists()) {
                 throw ValidationException::withMessages(['card' => 'Un pouvoir doit être résolu avant de changer de phase.']);
@@ -79,7 +81,9 @@ final class AdvanceGamePhase
                     } else {
                         $game->phases()->whereNull('completed_at')->latest('id')->first()?->update(['completed_at' => $now]);
                         $game->rounds()->where('number', $game->current_round)->update(['completed_at' => $now]);
-                        $this->finals->crown($game, $game->teams()->findOrFail($session->winner_team_id));
+                        $playersMode
+                            ? $this->playersVictory->crown($game, $game->teams()->findOrFail($session->winner_team_id))
+                            : $this->finals->crown($game, $game->teams()->findOrFail($session->winner_team_id));
                         $game->increment('state_version');
                         $this->events->record($game, 'final.won', ['winner_team_id' => $session->winner_team_id], $idempotencyKey, $actor);
 
@@ -119,6 +123,11 @@ final class AdvanceGamePhase
                         'visit_ids' => $closedVisitIds,
                     ], actor: $actor);
                 }
+            }
+            // Players mode: when the time is up, a player nobody designated is drawn at random.
+            if ($playersMode && in_array($current, [GamePhaseType::FirstLiquidationSelection, GamePhaseType::OpponentSelection], true)) {
+                $match = LiquidationMatch::query()->where('game_round_id', $round->id)->lockForUpdate()->firstOrFail();
+                $this->selections->drawIfMissing($game, $match, $current === GamePhaseType::FirstLiquidationSelection);
             }
             if ($current === GamePhaseType::FirstLiquidationSelection) {
                 $match = LiquidationMatch::query()->where('game_round_id', $round->id)->firstOrFail();
@@ -170,7 +179,26 @@ final class AdvanceGamePhase
                 : null;
             $game->phases()->whereNull('completed_at')->latest('id')->firstOrFail()->update(['completed_at' => $now]);
             $next = $replayFinal ? null : GamePhasePlan::next($current);
+            // Players mode: there is no mall, so no store distribution.
+            if ($playersMode && $next === GamePhaseType::StoreDistribution) {
+                $next = GamePhasePlan::next($next);
+            }
             $roundNumber = $game->current_round;
+
+            // Players mode: after the last round, the leader wins; teams tied at the top play a decisive round.
+            $contenders = null;
+            if ($playersMode && ! $next && $this->playersVictory->isOver($game)) {
+                $leaders = $this->playersVictory->leaders($game);
+                if ($leaders->count() === 1) {
+                    $game->rounds()->where('number', $roundNumber)->update(['completed_at' => $now]);
+                    $this->playersVictory->crown($game, $leaders->first());
+                    $game->increment('state_version');
+                    $this->events->record($game, 'phase.completed_by_victory', ['phase' => $current->value], $idempotencyKey, $actor);
+
+                    return $game->fresh();
+                }
+                $contenders = $leaders->pluck('id')->all();
+            }
 
             if (! $next) {
                 $game->rounds()->where('number', $roundNumber)->firstOrFail()->update(['completed_at' => $now]);
@@ -179,8 +207,13 @@ final class AdvanceGamePhase
                 $next = GamePhasePlan::first();
                 $game->teams()->update(['is_immune' => false]);
                 $game->stores()->whereNotNull('immune_until_round')->where('immune_until_round', '<', $roundNumber)->update(['immune_until_round' => null]);
+                if ($contenders) {
+                    $this->finals->prepare($game, $round);
+                    $round->update(['contender_team_ids' => $contenders]);
+                    $next = GamePhaseType::Inauguration;
+                }
                 // Two teams left: the round is the final, straight to its decisive game.
-                if ($this->finals->shouldStart($game)) {
+                if (! $playersMode && $this->finals->shouldStart($game)) {
                     $this->finals->prepare($game, $round);
                     $next = GamePhaseType::Inauguration;
                 }
@@ -210,6 +243,10 @@ final class AdvanceGamePhase
             ]);
             if ($next === GamePhaseType::Inauguration) {
                 $this->miniGames->start($game);
+            }
+            // Players mode: the players are ranked as soon as the ranking opens, so that everyone sees their points.
+            if ($playersMode && $next === GamePhaseType::Ranking) {
+                $this->ranking->resolve($game);
             }
             if ($next === GamePhaseType::StoreDistribution) {
                 $batch = $this->distribution->start($game);

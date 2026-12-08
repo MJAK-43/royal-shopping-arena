@@ -31,7 +31,7 @@ export type Recap = {
 };
 
 /** The souvenir of a finished game: best player, top card, biggest comeback and the teams' photos. */
-const props = defineProps<{ recap: Recap; gameName: string }>();
+const props = defineProps<{ recap: Recap; gameName: string; noStores?: boolean }>();
 
 const shared = ref('');
 const winner = computed(() => props.recap.teams.find((team) => team.is_winner) ?? null);
@@ -132,7 +132,9 @@ const share = async () => {
                 <div class="flex items-center gap-2">
                     <Crown v-if="team.is_winner" class="h-5 w-5 text-amber-300" />
                     <strong class="min-w-0 flex-1 truncate" :style="{ color: team.color }">{{ team.display_name }}</strong>
-                    <small class="shrink-0 text-violet-100/50">{{ team.stores_count }} boutiques · {{ team.points }} pts</small>
+                    <small class="shrink-0 text-violet-100/50"
+                        ><template v-if="!noStores">{{ team.stores_count }} boutiques · </template>{{ team.points }} pts</small
+                    >
                 </div>
                 <div class="mt-3 flex flex-wrap gap-3">
                     <div v-for="player in team.players" :key="player.id" class="flex w-16 flex-col items-center gap-1 text-center">

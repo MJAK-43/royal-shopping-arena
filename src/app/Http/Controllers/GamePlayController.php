@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Domain\Games\ExtremeWheel;
 use App\Domain\Games\GameRecap;
 use App\Domain\Games\Landscapes;
+use App\Domain\Games\LiquidationSelectionEngine;
 use App\Domain\Games\MemoryGameDeck;
 use App\Domain\Games\MiniGameEngine;
 use App\Domain\Games\ParticipantSession;
@@ -17,6 +18,7 @@ use App\Models\Answer;
 use App\Models\AuctionResult;
 use App\Models\CardActivation;
 use App\Models\CardInstance;
+use App\Models\GameRound;
 use App\Models\GameSession;
 use App\Models\LiquidationAnswer;
 use App\Models\LiquidationMatch;
@@ -24,6 +26,7 @@ use App\Models\MemoryGameAttempt;
 use App\Models\MiniGameSession;
 use App\Models\MysteryImageAttempt;
 use App\Models\Participant;
+use App\Models\PlayerRoundScore;
 use App\Models\ReflexPress;
 use App\Models\RoyalSequenceAnswer;
 use App\Models\SecretCodeAttempt;
@@ -477,6 +480,8 @@ class GamePlayController extends Controller
                     ->when(! in_array($miniGame->type->slug, ['visual_memory', 'mystery_images', 'word_scramble', 'count_words', 'mystery_timer', 'royal_puzzle', 'click_royal', 'royal_sequence', 'royal_minefield'], true), fn ($query) => $query
                         ->orderByDesc('score')->orderBy('response_time_ms'))
                     ->orderBy('id')->get(),
+                // Players mode: every player's rank and points, and what each team earned with them.
+                'players' => $game->settings?->isPlayersMode() ? $this->playerRanking($round) : null,
                 'mini_game_name' => $miniGame->type->name,
                 'mini_game_slug' => $miniGame->type->slug,
                 'auction_advantage' => ($auction = AuctionResult::query()->where('game_round_id', $round->id)->with(['advantage:id,key,name,description', 'winner:id,name,color'])->first())?->winner_team_id && $auction->advantage ? [
@@ -573,8 +578,26 @@ class GamePlayController extends Controller
                     ? ($participant->team_id === $match->first_team_id ? 'red'
                         : ($participant->team_id === $match->second_team_id ? 'blue' : null))
                     : null;
+                $playersMode = (bool) $game->settings?->isPlayersMode();
+                $isFirstSelection = $game->current_phase === GamePhaseType::FirstLiquidationSelection;
+                $selectionEngine = app(LiquidationSelectionEngine::class);
+                $roundPoints = $playersMode ? PlayerRoundScore::query()->where('game_round_id', $round->id)->pluck('points', 'participant_id') : collect();
+                $playerCard = fn (?Participant $player) => $player ? [
+                    'id' => $player->id,
+                    'nickname' => $player->nickname,
+                    'avatar' => $player->avatar,
+                    'team_id' => $player->team_id,
+                    'round_points' => (int) ($roundPoints[$player->id] ?? 0),
+                ] : null;
+                $duelistIds = array_filter([$match->first_participant_id, $match->second_participant_id]);
                 $phaseData = ['liquidation' => [
                     'id' => $match->id,
+                    'players_mode' => $playersMode,
+                    'first_player' => $playersMode ? $playerCard($match->firstParticipant) : null,
+                    'second_player' => $playersMode ? $playerCard($match->secondParticipant) : null,
+                    'eligible_players' => $playersMode && in_array($game->current_phase, [GamePhaseType::FirstLiquidationSelection, GamePhaseType::OpponentSelection], true)
+                        ? $selectionEngine->eligiblePlayers($game, $match, $isFirstSelection)->map($playerCard)->values()
+                        : [],
                     'status' => $match->status->value,
                     'type' => $match->type,
                     'duel_mode' => $match->duel_mode,
@@ -595,14 +618,18 @@ class GamePlayController extends Controller
                         'options' => $question->override_options ?? $question->content->options,
                     ] : null,
                     'answer_count' => $liquidationAnswerCount,
-                    'participant_count' => $match->first_team_id && $match->second_team_id
+                    'participant_count' => $playersMode ? count($duelistIds) : ($match->first_team_id && $match->second_team_id
                         ? $game->participants()->whereIn('team_id', [$match->first_team_id, $match->second_team_id])
                             ->when($isRpsDuel, fn ($query) => $query->where('is_captain', true))->count()
-                        : 0,
+                        : 0),
                     'has_answered' => (bool) ($participant && $question && $question->answers()->where('participant_id', $participant->id)->exists()),
-                    'is_duelist' => (bool) ($participant && in_array($participant->team_id, [$match->first_team_id, $match->second_team_id], true)),
-                    'can_play' => (bool) ($participant && in_array($participant->team_id, [$match->first_team_id, $match->second_team_id], true)
-                        && (! $isRpsDuel || $participant->is_captain)),
+                    'is_duelist' => $playersMode
+                        ? (bool) ($participant && in_array($participant->id, $duelistIds, true))
+                        : (bool) ($participant && in_array($participant->team_id, [$match->first_team_id, $match->second_team_id], true)),
+                    'can_play' => $playersMode
+                        ? (bool) ($participant && in_array($participant->id, $duelistIds, true))
+                        : (bool) ($participant && in_array($participant->team_id, [$match->first_team_id, $match->second_team_id], true)
+                            && (! $isRpsDuel || $participant->is_captain)),
                     'rps_players' => $rpsPlayers,
                     'rps_reveal' => $rpsReveal,
                     'color_war' => $isColorWar ? [
@@ -614,7 +641,9 @@ class GamePlayController extends Controller
                         'viewer_color' => $liquidationViewerColor,
                         'presented_at' => $question?->opened_at?->toIso8601String(),
                     ] : null,
-                    'can_choose' => (bool) ($participant?->is_captain && $participant->team_id === $chooserId),
+                    'can_choose' => $playersMode
+                        ? $selectionEngine->canChoose($match, $participant, $isFirstSelection)
+                        : (bool) ($participant?->is_captain && $participant->team_id === $chooserId),
                     'eligible_teams' => $eligible,
                 ]];
             }
@@ -623,7 +652,7 @@ class GamePlayController extends Controller
         // At the end of each liquidation round, everyone sees the standings: stores first, then points.
         if ($game->current_phase === GamePhaseType::Resolution && isset($phaseData['liquidation'])) {
             // What the loser hands over when the phase ends (its points and stores), and what becomes of it.
-            $phaseData['liquidation']['transfer'] = $this->liquidationTransfer($game, $phaseData['liquidation']['loser']?->id);
+            $phaseData['liquidation']['transfer'] = $this->liquidationTransfer($game, $phaseData['liquidation']['loser']?->id, $match ?? null);
             $phaseData['liquidation']['standings'] = $game->teams()->withCount('stores')->get(['id', 'name', 'color', 'points', 'status', 'is_immune'])
                 ->sort(fn ($left, $right) => [$left->status->value === 'eliminated', -$left->stores_count, -$left->points]
                     <=> [$right->status->value === 'eliminated', -$right->stores_count, -$right->points])
@@ -794,6 +823,8 @@ class GamePlayController extends Controller
                 'rules' => [
                     'liquidation_mode' => $game->settings?->liquidation_mode ?? 'elimination',
                     'stores_to_win' => $game->settings?->isBankruptcyMode() ? $game->settings->stores_to_win : null,
+                    'game_mode' => $game->settings?->game_mode ?? 'stores',
+                    'round_limit' => $game->settings?->isPlayersMode() ? (int) $game->settings->round_limit : null,
                 ],
                 // Every rule the organiser can still change, with the stores already owned (the mall cannot shrink below).
                 'settings' => $game->settings ? $game->settings->editable() + ['owned_store_count' => $game->stores()->whereNotNull('owner_team_id')->count()] : null,
@@ -968,6 +999,37 @@ class GamePlayController extends Controller
                 'action_required' => $isStaff,
             ],
         };
+
+        // Players mode: players are designated and ranked one by one, and there is no mall.
+        if ($game->settings?->isPlayersMode()) {
+            $liquidation = $phaseData['liquidation'] ?? [];
+            $firstName = $liquidation['first_player']['nickname'] ?? 'Le joueur désigné';
+            $guide = match ($game->current_phase) {
+                GamePhaseType::Inauguration => ['description' => ($phaseData['mini_game']['type']['instructions'] ?? 'Répondez avant la fin du chrono.')
+                    .' Chaque joueur est classé seul : ses points vont à son équipe.'] + $guide,
+                GamePhaseType::Ranking => ['description' => 'Chaque joueur marque 300, 200 ou 100 points selon son rang, 50 s’il a joué. L’équipe qui a marqué le plus de points désigne un joueur adverse pour la liquidation.'] + $guide,
+                GamePhaseType::FirstLiquidationSelection => [
+                    'title' => ($liquidation['can_choose'] ?? false)
+                        ? 'À votre capitaine de désigner un joueur adverse'
+                        : ($this->teamDisplayName($liquidation['selector'] ?? null, $teamPlayerNames, "L'équipe en tête").' désigne un joueur adverse'),
+                    'description' => 'L’équipe qui a marqué le plus de points envoie un joueur d’une autre équipe en liquidation. Ce joueur choisira ensuite son adversaire.',
+                    'action_required' => (bool) ($liquidation['can_choose'] ?? false),
+                ],
+                GamePhaseType::OpponentSelection => [
+                    'title' => ($liquidation['can_choose'] ?? false) ? 'À vous de choisir votre adversaire' : "{$firstName} choisit son adversaire",
+                    'description' => 'Le joueur désigné choisit un joueur d’une autre équipe. Le gagnant du duel prend à l’équipe adverse les points que le perdant a marqués pendant cette manche.',
+                    'action_required' => (bool) ($liquidation['can_choose'] ?? false),
+                ],
+                GamePhaseType::Liquidation => [
+                    'title' => ($liquidation['is_duelist'] ?? false) ? 'À vous de jouer le duel' : 'Les deux joueurs désignés s’affrontent',
+                    'description' => 'Seuls les deux joueurs désignés jouent, chacun sur son téléphone. Les autres suivent le duel.',
+                    'action_required' => (bool) (($liquidation['is_duelist'] ?? false) && ! ($liquidation['has_answered'] ?? true)),
+                ],
+                GamePhaseType::Resolution => ['description' => 'Les deux joueurs restent dans leur équipe. L’équipe du gagnant prend les points que le perdant a marqués pendant cette manche.'] + $guide,
+                GamePhaseType::VictoryCheck => ['description' => 'Après la dernière manche, l’équipe qui a le plus de points gagne. En cas d’égalité, une épreuve décisive départage les équipes.'] + $guide,
+                default => $guide,
+            };
+        }
 
         return $guide;
     }
@@ -1220,6 +1282,10 @@ class GamePlayController extends Controller
             array_key_exists('stolen_card_id', $payload) => $payload['stolen_card_id'] ? 'Une carte a été volée.' : 'Bloquée : aucune carte volée.',
             array_key_exists('points_transferred', $payload) => "{$payload['points_transferred']} points transférés.",
             array_key_exists('exchanged', $payload) => 'Les points ont été échangés.',
+            array_key_exists('points_gained', $payload) => "+{$payload['points_gained']} points pour l’équipe.",
+            array_key_exists('points_lost', $payload) => "{$payload['points_lost']} points perdus.",
+            $key === 'red_card' => 'Les points du meilleur joueur visé ne compteront pas pour cette inauguration.',
+            $key === 'multiplier_x2' => 'Les points des joueurs de l’équipe seront doublés pour cette inauguration.',
             array_key_exists('stores_transferred', $payload) => "{$payload['stores_transferred']} boutique(s) transférée(s).",
             array_key_exists('distribution_controller_team_id', $payload) => 'La distribution a changé de main.',
             array_key_exists('vetoed_team_id', $payload) => 'Le premier choix de liquidation est refusé.',
@@ -1249,7 +1315,7 @@ class GamePlayController extends Controller
             || ! empty($payload['cancelled_for_team_ids']);
         $kind = match (true) {
             $blocked => 'shield',
-            in_array($key, ['total_robbery', 'half_and_half', 'royal_tax', 'royal_exchange', 'diverted_points'], true) => 'points',
+            in_array($key, ['total_robbery', 'half_and_half', 'royal_tax', 'royal_exchange', 'diverted_points', 'royal_curse'], true) => 'points',
             in_array($key, ['double_heist', 'devils_pact', 'poisoned_gift'], true) => 'stores',
             $key === 'black_market' => 'card',
             $key === 'royal_spy' => 'spy',
@@ -1261,7 +1327,7 @@ class GamePlayController extends Controller
             'color' => $game->teams()->whereKey($teamId)->value('color'),
         ];
         // What is taken goes from the target to the player; a poisoned gift, a spy's look or a blocked card go the other way.
-        $towardsTarget = $blocked || in_array($key, ['poisoned_gift', 'royal_spy'], true) || $kind === 'power';
+        $towardsTarget = $blocked || in_array($key, ['poisoned_gift', 'royal_spy', 'royal_curse'], true) || $kind === 'power';
 
         $points = (int) ($payload['points_transferred'] ?? 0);
         $stores = (int) ($payload['stores_transferred'] ?? 0);
@@ -1274,6 +1340,7 @@ class GamePlayController extends Controller
             'amount' => match (true) {
                 $blocked => 'Bloquée !',
                 $points > 0 => "+{$points} pts",
+                isset($payload['points_lost']) => '-'.((int) $payload['points_lost']).' pts',
                 $stores > 0 => '+'.$stores.' boutique'.($stores > 1 ? 's' : ''),
                 $kind === 'card' => '+1 carte',
                 default => null,
@@ -1288,11 +1355,50 @@ class GamePlayController extends Controller
      *
      * @return array{points: int, stores: int, outcome: string}|null
      */
-    private function liquidationTransfer(GameSession $game, ?int $loserId): ?array
+    /** Players mode: every player of the round, from the best, with the points they brought to their team. */
+    private function playerRanking(GameRound $round): array
+    {
+        $scores = PlayerRoundScore::query()->where('game_round_id', $round->id)
+            ->with(['participant:id,nickname,avatar,team_id', 'team:id,name,color'])->get()
+            ->sortBy(fn (PlayerRoundScore $score) => [$score->position ?? PHP_INT_MAX, -$score->points, $score->participant_id])->values();
+
+        return [
+            'entries' => $scores->map(fn (PlayerRoundScore $score) => [
+                'participant_id' => $score->participant_id,
+                'nickname' => $score->participant?->nickname,
+                'avatar' => $score->participant?->avatar,
+                'team' => $score->team,
+                'position' => $score->position,
+                'points' => $score->points,
+                'cancelled' => $score->cancelled,
+            ])->all(),
+            'teams' => $scores->groupBy('team_id')->map(fn ($own, $teamId) => [
+                'team' => $own->first()->team,
+                'points' => (int) $own->sum('points'),
+            ])->sortByDesc('points')->values()->all(),
+        ];
+    }
+
+    private function liquidationTransfer(GameSession $game, ?int $loserId, ?LiquidationMatch $match = null): ?array
     {
         $loser = $loserId ? $game->teams()->withCount('stores')->find($loserId) : null;
         if (! $loser) {
             return null;
+        }
+        // Players mode: the winner's team takes the points the losing player brought in the round.
+        if ($match?->first_participant_id) {
+            $loserPlayerId = $match->loser_team_id === $match->first_team_id ? $match->first_participant_id : $match->second_participant_id;
+            $score = PlayerRoundScore::query()->where('game_round_id', $match->game_round_id)->where('participant_id', $loserPlayerId)->first();
+            $points = $match->assets_transferred_at
+                ? (int) ($score?->transferred ?? 0)
+                : min(max(0, (int) ($score?->points ?? 0) - (int) ($score?->transferred ?? 0)), (int) $loser->points);
+
+            return [
+                'points' => $points,
+                'stores' => 0,
+                'outcome' => 'player',
+                'player' => Participant::query()->whereKey($loserPlayerId)->first(['id', 'nickname', 'avatar', 'team_id']),
+            ];
         }
         $guardian = TeamCardEffect::query()->where('game_session_id', $game->id)->where('team_id', $loser->id)
             ->where('effect_key', 'guardian_angel')->whereNull('consumed_at')->exists();

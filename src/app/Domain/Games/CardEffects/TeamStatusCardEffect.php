@@ -14,7 +14,7 @@ final class TeamStatusCardEffect implements CardEffect
     {
         $activation->loadMissing('instance.stock.definition');
         $key = $activation->instance->stock->definition->key;
-        if ($key === 'diverted_points' && array_intersect($activation->target_team_ids ?? [], $blockedTeamIds)) {
+        if (in_array($key, ['diverted_points', 'red_card'], true) && array_intersect($activation->target_team_ids ?? [], $blockedTeamIds)) {
             return ['cancelled_for_team_ids' => array_values($blockedTeamIds)];
         }
         $teamId = $activation->source_team_id;

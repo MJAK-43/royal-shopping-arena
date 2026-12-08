@@ -43,6 +43,18 @@ class LiquidationMatch extends Model
         return $this->belongsTo(Team::class, 'selector_team_id');
     }
 
+    /** Players mode: the player designated first. */
+    public function firstParticipant(): BelongsTo
+    {
+        return $this->belongsTo(Participant::class, 'first_participant_id');
+    }
+
+    /** Players mode: the opponent that player chose. */
+    public function secondParticipant(): BelongsTo
+    {
+        return $this->belongsTo(Participant::class, 'second_participant_id');
+    }
+
     public function firstTeam(): BelongsTo
     {
         return $this->belongsTo(Team::class, 'first_team_id');

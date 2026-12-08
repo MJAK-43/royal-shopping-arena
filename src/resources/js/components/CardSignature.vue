@@ -62,7 +62,7 @@ const signature = computed(() => signatureOf(props.cardKey));
             <span class="sig__hat">🎩</span>
         </template>
         <template v-else-if="signature === 'multiply'">
-            <span class="sig__times">×5</span>
+            <span class="sig__times">{{ cardKey === 'multiplier_x2' ? '×2' : '×5' }}</span>
             <span v-for="index in 6" :key="index" class="sig__spark" :style="{ '--angle': `${index * 60}deg` }">🪙</span>
         </template>
         <template v-else-if="signature === 'crown'">
@@ -70,7 +70,7 @@ const signature = computed(() => signatureOf(props.cardKey));
             <span class="sig__glow" />
         </template>
         <template v-else-if="signature === 'veto'">
-            <span class="sig__stamp">VETO</span>
+            <span class="sig__stamp">{{ cardKey === 'red_card' ? 'CARTON' : 'VETO' }}</span>
         </template>
         <template v-else-if="signature === 'reversal'">
             <span class="sig__turn">🔄</span>

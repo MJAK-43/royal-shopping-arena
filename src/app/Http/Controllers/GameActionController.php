@@ -111,16 +111,16 @@ class GameActionController extends Controller
     {
         $participant = $sessions->resolve($request, $game);
         abort_unless($participant, 403);
-        $selections->selectFirst($game, $participant, $request->integer('team_id'), $request->validated('idempotency_key'));
+        $selections->selectFirst($game, $participant, $request->integer('team_id'), $request->validated('idempotency_key'), $request->validated('participant_id'));
 
-        return back(303)->with('success', 'La première équipe est désignée.');
+        return back(303)->with('success', $request->filled('participant_id') ? 'Le joueur est désigné.' : 'La première équipe est désignée.');
     }
 
     public function selectOpponent(SelectLiquidationTeamRequest $request, GameSession $game, ParticipantSession $sessions, LiquidationSelectionEngine $selections): RedirectResponse
     {
         $participant = $sessions->resolve($request, $game);
         abort_unless($participant, 403);
-        $selections->selectOpponent($game, $participant, $request->integer('team_id'), $request->validated('idempotency_key'));
+        $selections->selectOpponent($game, $participant, $request->integer('team_id'), $request->validated('idempotency_key'), $request->validated('participant_id'));
 
         return back(303)->with('success', "L'adversaire est désigné.");
     }

@@ -2,6 +2,7 @@
 
 namespace App\Domain\Games;
 
+use App\Models\GameSetting;
 use App\Models\PointTransaction;
 use App\Models\Team;
 use Illuminate\Support\Facades\DB;
@@ -11,6 +12,12 @@ final class AdjustTeamPoints
 {
     public function handle(Team $team, int $amount, string $reason, string $idempotencyKey, ?string $referenceType = null, ?int $referenceId = null): PointTransaction
     {
+        // Players mode: a team earns nothing directly from an inauguration game, its players' ranks give its points.
+        if (in_array($reason, PlayersMode::GAME_POINT_REASONS, true)
+            && GameSetting::query()->where('game_session_id', $team->game_session_id)->value('game_mode') === 'players') {
+            return new PointTransaction(['game_session_id' => $team->game_session_id, 'team_id' => $team->id, 'amount' => 0, 'reason' => $reason]);
+        }
+
         return DB::transaction(function () use ($team, $amount, $reason, $idempotencyKey, $referenceType, $referenceId) {
             $existing = PointTransaction::query()
                 ->where('game_session_id', $team->game_session_id)

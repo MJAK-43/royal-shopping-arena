@@ -29,6 +29,9 @@ class CreateGameRequest extends FormRequest
             // Bankruptcy: the loser of a liquidation stays with nothing, and the first team to own this many stores wins.
             'liquidation_mode' => ['sometimes', 'in:elimination,bankruptcy'],
             'stores_to_win' => ['exclude_unless:liquidation_mode,bankruptcy', 'required', 'integer', 'min:2', 'lte:store_count'],
+            // Players mode: no stores, a fixed number of inauguration rounds, and every player ranked on their own.
+            'game_mode' => ['sometimes', 'in:stores,players'],
+            'round_limit' => ['exclude_unless:game_mode,players', 'required', 'integer', 'between:1,30'],
             'mini_game_type_ids' => ['sometimes', 'nullable', 'array', 'min:1'],
             'mini_game_type_ids.*' => ['integer', 'exists:mini_game_types,id'],
         ];
@@ -40,6 +43,8 @@ class CreateGameRequest extends FormRequest
             'stores_to_win.required' => 'Indiquez le nombre de magasins à atteindre pour gagner.',
             'stores_to_win.lte' => 'L’objectif ne peut pas dépasser le nombre de magasins du centre.',
             'stores_to_win.min' => 'L’objectif doit être d’au moins 2 magasins.',
+            'round_limit.required' => 'Indiquez le nombre de manches d’inauguration à jouer.',
+            'round_limit.between' => 'Une partie compte de 1 à 30 manches d’inauguration.',
         ];
     }
 }

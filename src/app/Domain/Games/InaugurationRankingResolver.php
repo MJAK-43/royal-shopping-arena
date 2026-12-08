@@ -25,6 +25,7 @@ final class InaugurationRankingResolver
     public function __construct(
         private readonly GameEventRecorder $events,
         private readonly AdjustTeamPoints $points,
+        private readonly PlayerRanking $players,
     ) {}
 
     /**
@@ -91,6 +92,13 @@ final class InaugurationRankingResolver
             ->firstOrFail();
         if ($session->winner_team_id) {
             return $session;
+        }
+        // Players mode: every player is ranked on their own, and their points make their team's.
+        if ($game->settings?->isPlayersMode()) {
+            $result = $this->players->resolve($game, $session, $this->auction($session));
+            $session->update(['winner_team_id' => $result['winner_team_id'], 'winner_tie_break' => $result['tie_break']]);
+
+            return $session->fresh();
         }
 
         $slug = $session->type()->value('slug');

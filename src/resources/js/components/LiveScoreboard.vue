@@ -17,7 +17,12 @@ export type ScoreboardTeam = {
  * The main screen's live ranking: the rows slide to their new place when a team overtakes another, the team
  * that climbs flashes, and the points count up or down with a floating "+300" / "−200".
  */
-const props = withDefaults(defineProps<{ teams: ScoreboardTeam[]; storesToWin?: number | null }>(), { storesToWin: null });
+// Players mode: no stores, only points (and the round out of the number of rounds).
+const props = withDefaults(defineProps<{ teams: ScoreboardTeam[]; storesToWin?: number | null; noStores?: boolean; roundLabel?: string | null }>(), {
+    storesToWin: null,
+    noStores: false,
+    roundLabel: null,
+});
 const emit = defineEmits<{ overtake: [teamId: number] }>();
 
 const ranked = computed(() =>
@@ -50,6 +55,7 @@ watch(
         <div class="flex flex-wrap items-baseline justify-between gap-2">
             <p class="text-xs font-black uppercase tracking-[0.2em] text-amber-200">Classement en direct</p>
             <p v-if="storesToWin" class="text-xs font-bold text-violet-100/60">Objectif : {{ storesToWin }} boutiques</p>
+            <p v-else-if="roundLabel" class="text-xs font-bold text-violet-100/60">{{ roundLabel }}</p>
         </div>
         <TransitionGroup tag="ol" name="scoreboard" class="mt-3 space-y-2">
             <li
@@ -75,7 +81,7 @@ watch(
                     </span>
                     <small class="text-xs font-bold text-violet-100/70">{{ team.stores_count }}/{{ storesToWin }}</small>
                 </span>
-                <span v-else-if="team.stores_count !== undefined" class="hidden text-sm text-violet-100/50 sm:inline"
+                <span v-else-if="!noStores && team.stores_count !== undefined" class="hidden text-sm text-violet-100/50 sm:inline"
                     >{{ team.stores_count }} 🏬</span
                 >
                 <span class="min-w-[5rem] text-right text-xl font-black text-amber-100"

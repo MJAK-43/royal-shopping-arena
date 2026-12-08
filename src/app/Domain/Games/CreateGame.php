@@ -37,6 +37,8 @@ final class CreateGame
                 'card_inventory_limit' => $data['card_inventory_limit'] ?? 3,
                 'liquidation_mode' => $data['liquidation_mode'] ?? 'elimination',
                 'stores_to_win' => ($data['liquidation_mode'] ?? 'elimination') === 'bankruptcy' ? (int) $data['stores_to_win'] : null,
+                'game_mode' => $data['game_mode'] ?? 'stores',
+                'round_limit' => ($data['game_mode'] ?? 'stores') === 'players' ? (int) $data['round_limit'] : null,
                 'mini_game_type_ids' => isset($data['mini_game_type_ids']) ? array_values(array_map('intval', $data['mini_game_type_ids'])) : null,
             ]);
 

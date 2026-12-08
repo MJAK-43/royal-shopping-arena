@@ -68,7 +68,8 @@ final class StartGame
                 'deadline_at' => $deadline,
             ]);
 
-            foreach (range(1, $game->settings->store_count) as $number) {
+            // The Players mode has no mall.
+            foreach ($game->settings->isPlayersMode() ? [] : range(1, $game->settings->store_count) as $number) {
                 $game->stores()->create([
                     'name' => sprintf('Boutique %02d', $number),
                     'category' => self::STORE_CATEGORIES[($number - 1) % count(self::STORE_CATEGORIES)],
@@ -78,7 +79,9 @@ final class StartGame
 
             $revengeRound = null;
             if ($game->settings->last_place_revenge_enabled) {
-                $expectedRounds = max(2, (int) ceil($game->settings->store_count / $game->settings->stores_per_inauguration));
+                $expectedRounds = $game->settings->isPlayersMode()
+                    ? max(2, (int) $game->settings->round_limit)
+                    : max(2, (int) ceil($game->settings->store_count / $game->settings->stores_per_inauguration));
                 $revengeRound = random_int(2, $expectedRounds);
             }
             $game->settings->update(['last_place_revenge_round' => $revengeRound]);

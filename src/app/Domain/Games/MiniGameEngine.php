@@ -216,6 +216,8 @@ final class MiniGameEngine
         $typeSlug = $session->type()->value('slug');
         $correct = $isMemory ? null : $this->canonical($usage->content->correct_answer);
         $auction = AuctionResult::query()->where('game_round_id', $session->game_round_id)->with('advantage')->firstOrFail();
+        // Players mode: the cards on the round's points apply to the players' ranking, once the game is over.
+        $playersMode = $game->settings()->value('game_mode') === 'players';
 
         if ($typeSlug === 'rock_paper_scissors') {
             return $this->resolveRockPaperScissors($game, $session, $usage);
@@ -450,7 +452,7 @@ final class MiniGameEngine
                 }
                 $royalAdvantage = TeamCardEffect::query()->where('game_session_id', $game->id)->where('team_id', $score->team_id)
                     ->where('effect_key', 'royal_advantage')->whereNull('consumed_at')->where('expires_after_round', '>=', $game->current_round)->first();
-                if ($royalAdvantage) {
+                if ($royalAdvantage && ! $playersMode) {
                     $award += self::CORRECT_POINTS;
                     $royalAdvantage->update(['consumed_at' => now()]);
                 }
@@ -518,8 +520,10 @@ final class MiniGameEngine
                 }
             }
             $session->update(['status' => MiniGameStatus::Completed, 'completed_at' => now()]);
-            TeamCardEffect::query()->where('game_session_id', $game->id)->whereIn('effect_key', ['multiplier_x5', 'diverted_points'])
-                ->whereNull('consumed_at')->where('expires_after_round', '<=', $game->current_round)->update(['consumed_at' => now()]);
+            if (! $playersMode) {
+                TeamCardEffect::query()->where('game_session_id', $game->id)->whereIn('effect_key', ['multiplier_x5', 'diverted_points'])
+                    ->whereNull('consumed_at')->where('expires_after_round', '<=', $game->current_round)->update(['consumed_at' => now()]);
+            }
         } else {
             $this->presentNext($game, $session);
         }
@@ -692,7 +696,7 @@ final class MiniGameEngine
             : (int) round(($times->get($middle - 1) + $times->get($middle)) / 2);
     }
 
-    private function canonical(array $answer): string
+    public function canonical(array $answer): string
     {
         $value = trim((string) ($answer['value'] ?? ''));
 
@@ -700,7 +704,7 @@ final class MiniGameEngine
         return 'value:'.mb_strtolower($value, 'UTF-8');
     }
 
-    private function baccalaureateScore(Answer $answer, MiniGameContent $content): int
+    public function baccalaureateScore(Answer $answer, MiniGameContent $content): int
     {
         $words = explode('|', (string) ($answer->answer['value'] ?? ''));
         $letter = $this->plainWord((string) data_get($content->metadata, 'letter', ''));
@@ -1511,7 +1515,7 @@ final class MiniGameEngine
 
 
     /** @return array{found: int, placed: int, errors: int, elapsed: int} */
-    private function parseWordPerformance(string $value): array
+    public function parseWordPerformance(string $value): array
     {
         $parts = [];
         foreach (explode(';', $value) as $part) {
@@ -1528,7 +1532,7 @@ final class MiniGameEngine
     }
 
     /** @return array<string, int> */
-    private function parseMetricPayload(string $value): array
+    public function parseMetricPayload(string $value): array
     {
         $metrics = [];
         foreach (explode(';', $value) as $part) {

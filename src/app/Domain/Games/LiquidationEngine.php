@@ -15,6 +15,8 @@ use App\Models\LiquidationQuestion;
 use App\Models\MiniGameContent;
 use App\Models\MiniGameType;
 use App\Models\Participant;
+use App\Models\PlayerRoundScore;
+use App\Models\Team;
 use App\Models\TeamCardEffect;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +30,7 @@ final class LiquidationEngine
         private readonly AdjustTeamPoints $points,
         private readonly VictoryEvaluator $victory,
         private readonly GameEventRecorder $events,
+        private readonly PlayersVictory $playersVictory,
     ) {}
 
     public function start(GameSession $game): LiquidationQuestion
@@ -105,10 +108,13 @@ final class LiquidationEngine
                 throw ValidationException::withMessages(['answer' => "Aucun duel n'est ouvert."]);
             }
             $match = $this->currentMatch($game, true);
+            if ($match->first_participant_id && ! in_array($participant->id, [$match->first_participant_id, $match->second_participant_id], true)) {
+                throw ValidationException::withMessages(['answer' => 'Seuls les deux joueurs désignés jouent ce duel.']);
+            }
             if (! in_array($participant->team_id, [$match->first_team_id, $match->second_team_id], true)) {
                 throw ValidationException::withMessages(['answer' => 'Votre équipe ne participe pas à ce duel.']);
             }
-            if ($match->duel_mode === 'rps' && ! $participant->is_captain) {
+            if ($match->duel_mode === 'rps' && ! $participant->is_captain && ! $match->first_participant_id) {
                 throw ValidationException::withMessages(['answer' => 'Seuls les deux capitaines participent à ce duel.']);
             }
             $question = $match->questions()->whereNull('resolved_at')->with('content')->latest('position')->firstOrFail();
@@ -235,6 +241,9 @@ final class LiquidationEngine
         }
         $winner = $game->teams()->findOrFail($match->winner_team_id);
         $loser = $game->teams()->lockForUpdate()->findOrFail($match->loser_team_id);
+        if ($match->first_participant_id) {
+            return $this->transferPlayerPoints($game, $match, $winner, $loser);
+        }
         $bankruptcy = (bool) $game->settings?->isBankruptcyMode();
         $guardian = TeamCardEffect::query()->where('game_session_id', $game->id)->where('team_id', $loser->id)
             ->where('effect_key', 'guardian_angel')->whereNull('consumed_at')->lockForUpdate()->first();
@@ -263,6 +272,37 @@ final class LiquidationEngine
         if ($bankruptcy || ! $guardian) {
             $this->victory->evaluate($game);
         }
+
+        return $match->fresh();
+    }
+
+    /**
+     * Players mode: nobody leaves; the winner's team takes the points the losing player brought to their team in the
+     * round's inauguration. After the last round, the team with the most points wins.
+     */
+    private function transferPlayerPoints(GameSession $game, LiquidationMatch $match, Team $winner, Team $loser): LiquidationMatch
+    {
+        $loserParticipantId = $match->loser_team_id === $match->first_team_id ? $match->first_participant_id : $match->second_participant_id;
+        $winnerParticipantId = $loserParticipantId === $match->first_participant_id ? $match->second_participant_id : $match->first_participant_id;
+        $score = PlayerRoundScore::query()->where('game_round_id', $match->game_round_id)->where('participant_id', $loserParticipantId)->lockForUpdate()->first();
+        $amount = min(max(0, (int) ($score?->points ?? 0) - (int) ($score?->transferred ?? 0)), (int) $loser->points);
+        if ($amount > 0) {
+            $this->points->handle($loser, -$amount, 'liquidation_loss', "liquidation:{$match->id}:points:loss", 'liquidation_match', $match->id);
+            $this->points->handle($winner, $amount, 'liquidation_gain', "liquidation:{$match->id}:points:gain", 'liquidation_match', $match->id);
+            $score->increment('transferred', $amount);
+        }
+        $match->update(['assets_transferred_at' => now()]);
+        $this->events->record($game, 'liquidation.assets_transferred', [
+            'match_id' => $match->id,
+            'winner_team_id' => $winner->id,
+            'loser_team_id' => $loser->id,
+            'winner_participant_id' => $winnerParticipantId,
+            'loser_participant_id' => $loserParticipantId,
+            'points' => $amount,
+            'stores' => 0,
+            'outcome' => 'player',
+        ]);
+        $this->playersVictory->evaluate($game);
 
         return $match->fresh();
     }
@@ -371,6 +411,11 @@ final class LiquidationEngine
 
     private function allAnswered(GameSession $game, LiquidationMatch $match, LiquidationQuestion $question): bool
     {
+        // Players mode: only the two designated players play.
+        if ($match->first_participant_id) {
+            return $question->answers()->whereIn('participant_id', [$match->first_participant_id, $match->second_participant_id])
+                ->distinct()->count('participant_id') >= 2;
+        }
         $expected = $match->duel_mode === 'rps'
             ? $game->participants()->whereIn('team_id', [$match->first_team_id, $match->second_team_id])->where('is_captain', true)->count()
             : $game->participants()->whereIn('team_id', [$match->first_team_id, $match->second_team_id])->count();

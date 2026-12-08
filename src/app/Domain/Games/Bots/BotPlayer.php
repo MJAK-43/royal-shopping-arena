@@ -2,6 +2,7 @@
 
 namespace App\Domain\Games\Bots;
 
+use App\Domain\Games\LiquidationSelectionEngine;
 use App\Domain\Games\MiniGameEngine;
 use App\Domain\Games\RoyalMinefield;
 use App\Domain\Games\RoyalSequence;
@@ -25,6 +26,7 @@ use App\Models\MiniGameReadiness;
 use App\Models\MiniGameSession;
 use App\Models\MysteryImageAttempt;
 use App\Models\Participant;
+use App\Models\PlayerRoundScore;
 use App\Models\ReflexPress;
 use App\Models\RoyalSequenceAnswer;
 use App\Models\SecretCodeAttempt;
@@ -192,6 +194,11 @@ final class BotPlayer
     {
         $round = $this->round($game);
         $match = LiquidationMatch::query()->where('game_round_id', $round->id)->first();
+        if ($match && $game->settings()->value('game_mode') === 'players') {
+            $this->selectLiquidationPlayer($game, $bot, $match, $round);
+
+            return;
+        }
         if (! $bot->is_captain || ! $match) {
             return;
         }
@@ -215,10 +222,38 @@ final class BotPlayer
         $this->send($bot, $game, $first ? 'games.liquidation.first' : 'games.liquidation.opponent', ['team_id' => $target->id], $key);
     }
 
+    /** Players mode: the bot designates the player who brought the most points, then an opponent at random. */
+    private function selectLiquidationPlayer(GameSession $game, Participant $bot, LiquidationMatch $match, GameRound $round): void
+    {
+        $first = $game->current_phase === GamePhaseType::FirstLiquidationSelection;
+        $selections = app(LiquidationSelectionEngine::class);
+        $status = $first ? LiquidationStatus::SelectingFirst : LiquidationStatus::SelectingOpponent;
+        if ($match->status !== $status || ! $selections->canChoose($match, $bot, $first)) {
+            return;
+        }
+        $key = ($first ? 'first-player' : 'opponent-player').":{$match->id}";
+        if (! $this->due($bot, $key, $this->phaseStartedAt($game), $this->phaseStartedAt($game)->copy()->addSeconds(8))) {
+            return;
+        }
+        $candidates = $selections->eligiblePlayers($game, $match, $first);
+        if ($candidates->isEmpty()) {
+            return;
+        }
+        $points = PlayerRoundScore::query()->where('game_round_id', $round->id)->pluck('points', 'participant_id');
+        $target = $first
+            ? $candidates->sortByDesc(fn (Participant $player) => [(int) ($points[$player->id] ?? 0), -$player->id])->first()
+            : $candidates->get((int) floor($this->roll($bot, "{$key}:pick") * $candidates->count()) % $candidates->count());
+        $this->send($bot, $game, $first ? 'games.liquidation.first' : 'games.liquidation.opponent', ['participant_id' => $target->id], $key);
+    }
+
     private function liquidation(GameSession $game, Participant $bot): void
     {
         $match = LiquidationMatch::query()->with('type')->where('game_session_id', $game->id)->latest('id')->first();
         if (! $match || $match->status !== LiquidationStatus::InProgress || ! in_array($bot->team_id, [$match->first_team_id, $match->second_team_id], true)) {
+            return;
+        }
+        // Players mode: only the two designated players play the duel.
+        if ($match->first_participant_id && ! in_array($bot->id, [$match->first_participant_id, $match->second_participant_id], true)) {
             return;
         }
         $question = LiquidationQuestion::query()->with('content')->where('liquidation_match_id', $match->id)
@@ -232,7 +267,7 @@ final class BotPlayer
 
             return;
         }
-        if ($question->answers()->where('participant_id', $bot->id)->exists() || ($match->duel_mode === 'rps' && ! $bot->is_captain)) {
+        if ($question->answers()->where('participant_id', $bot->id)->exists() || ($match->duel_mode === 'rps' && ! $bot->is_captain && ! $match->first_participant_id)) {
             return;
         }
         $key = "liquidation:{$question->id}";

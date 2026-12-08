@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { computed } from 'vue';
-import { Coins, Crown, Gamepad2, Settings2, Skull, Sparkles, Swords } from 'lucide-vue-next';
+import { Coins, Crown, Gamepad2, Settings2, Skull, Sparkles, Store, Swords, Users } from 'lucide-vue-next';
 
 const props = defineProps<{ mini_games: { id: number; slug: string; name: string; cover_image: string | null }[] }>();
 
@@ -21,13 +21,31 @@ const form = useForm({
     // What a liquidation does to the losing team, and the number of stores that wins in bankruptcy mode.
     liquidation_mode: 'elimination' as 'elimination' | 'bankruptcy',
     stores_to_win: 10,
+    // The conquest of the mall, or the Players mode: no stores, every player ranked on their own, a fixed number of rounds.
+    game_mode: 'stores' as 'stores' | 'players',
+    round_limit: 5,
     // Every game is selected by default; the organiser unticks the ones to exclude.
     mini_game_type_ids: props.mini_games.map((game) => game.id),
 });
 const destinyRounds = computed(() => [1, 2, 3].map((n) => n * Math.max(1, form.destiny_gift_interval || 1)).join(', '));
 const toggleAll = (selected: boolean) => (form.mini_game_type_ids = selected ? props.mini_games.map((game) => game.id) : []);
 
-const submit = () => form.post(route('games.store'));
+// Games played by captains, by whole teams or on a shared board cannot rank players one by one.
+const TEAM_GAMES = ['rock_paper_scissors', 'royal_duel', 'royal_coin_flip', 'color_war', 'royal_minefield', 'royal_sequence', 'royal_secret_code'];
+const playersMode = computed(() => form.game_mode === 'players');
+const playable = (game: { slug: string }) => !playersMode.value || !TEAM_GAMES.includes(game.slug);
+const selectedCount = computed(() => props.mini_games.filter((game) => playable(game) && form.mini_game_type_ids.includes(game.id)).length);
+const playableCount = computed(() => props.mini_games.filter(playable).length);
+// Nobody is eliminated in bankruptcy and Players modes: the Destiny gift comes back every few rounds.
+const everyRound = computed(() => playersMode.value || form.liquidation_mode === 'bankruptcy');
+
+const submit = () =>
+    form
+        .transform((data) => ({
+            ...data,
+            mini_game_type_ids: data.mini_game_type_ids.filter((id) => props.mini_games.some((game) => game.id === id && playable(game))),
+        }))
+        .post(route('games.store'));
 </script>
 
 <template>
@@ -47,6 +65,41 @@ const submit = () => form.post(route('games.store'));
             </div>
 
             <form class="royal-glass grid gap-6 p-6 sm:grid-cols-2 sm:p-8" @submit.prevent="submit">
+                <fieldset class="rounded-2xl border border-white/10 bg-black/20 p-4 sm:col-span-2">
+                    <legend class="flex items-center gap-2 px-2 font-black text-amber-200"><Crown class="h-5 w-5" /> Mode de jeu</legend>
+                    <div class="grid gap-3 sm:grid-cols-2">
+                        <label
+                            class="cursor-pointer rounded-2xl border p-4 transition"
+                            :class="form.game_mode === 'stores' ? 'border-amber-300 bg-amber-300/10' : 'border-white/10 bg-white/5'"
+                        >
+                            <input v-model="form.game_mode" type="radio" value="stores" class="sr-only" />
+                            <strong class="flex items-center gap-2"><Store class="h-5 w-5 text-amber-300" /> Conquête des boutiques</strong>
+                            <small class="mt-1 block text-violet-100/60"
+                                >Les équipes se disputent les boutiques du centre commercial, jusqu’à l’élimination ou la faillite.</small
+                            >
+                        </label>
+                        <label
+                            class="cursor-pointer rounded-2xl border p-4 transition"
+                            :class="form.game_mode === 'players' ? 'border-amber-300 bg-amber-300/10' : 'border-white/10 bg-white/5'"
+                        >
+                            <input v-model="form.game_mode" type="radio" value="players" class="sr-only" />
+                            <strong class="flex items-center gap-2"><Users class="h-5 w-5 text-sky-300" /> Mode Joueurs</strong>
+                            <small class="mt-1 block text-violet-100/60"
+                                >Chacun joue sur son téléphone et marque des points pour son équipe. L’équipe en tête envoie un joueur adverse en duel
+                                : le gagnant prend les points que le perdant a marqués dans la manche. Après la dernière manche, l’équipe qui a le
+                                plus de points gagne.</small
+                            >
+                        </label>
+                    </div>
+                    <label v-if="playersMode" class="royal-field mt-4"
+                        ><span>Nombre de manches d’inauguration</span
+                        ><input v-model.number="form.round_limit" type="number" min="1" max="30" required /><small
+                            v-if="form.errors.round_limit"
+                            class="!text-rose-300"
+                            >{{ form.errors.round_limit }}</small
+                        ><small v-else>En cas d’égalité à la fin, une épreuve décisive départage les équipes à égalité.</small></label
+                    >
+                </fieldset>
                 <label class="royal-field sm:col-span-2"
                     ><span>Nom de la partie</span><input v-model="form.name" type="text" required maxlength="100" /><small v-if="form.errors.name">{{
                         form.errors.name
@@ -64,13 +117,13 @@ const submit = () => form.post(route('games.store'));
                         >{{ form.errors.max_participants }}</small
                     ></label
                 >
-                <label class="royal-field"
+                <label v-if="!playersMode" class="royal-field"
                     ><span>Magasins du centre</span><input v-model.number="form.store_count" type="number" min="4" max="100" required /><small
                         v-if="form.errors.store_count"
                         >{{ form.errors.store_count }}</small
                     ></label
                 >
-                <label class="royal-field"
+                <label v-if="!playersMode" class="royal-field"
                     ><span>Magasins par inauguration</span
                     ><input v-model.number="form.stores_per_inauguration" type="number" min="1" max="20" required /><small
                         v-if="form.errors.stores_per_inauguration"
@@ -99,9 +152,7 @@ const submit = () => form.post(route('games.store'));
                         ><input v-model="form.destiny_gift_enabled" type="checkbox" /><span
                             ><strong>Cadeau du Destin</strong
                             ><small>{{
-                                form.liquidation_mode === 'bankruptcy'
-                                    ? `Vote surprise toutes les ${form.destiny_gift_interval} manches`
-                                    : 'Votes surprises à 5 et 3 équipes'
+                                everyRound ? `Vote surprise toutes les ${form.destiny_gift_interval} manches` : 'Votes surprises à 5 et 3 équipes'
                             }}</small></span
                         ></label
                     >
@@ -111,7 +162,13 @@ const submit = () => form.post(route('games.store'));
                         ></label
                     >
                 </div>
-                <fieldset class="rounded-2xl border border-white/10 bg-black/20 p-4 sm:col-span-2">
+                <label v-if="playersMode && form.destiny_gift_enabled" class="royal-field sm:col-span-2"
+                    ><span>Cadeau du Destin toutes les … manches</span
+                    ><input v-model.number="form.destiny_gift_interval" type="number" min="1" max="20" required /><small
+                        >Le cadeau revient aux manches {{ destinyRounds }}…</small
+                    ></label
+                >
+                <fieldset v-if="!playersMode" class="rounded-2xl border border-white/10 bg-black/20 p-4 sm:col-span-2">
                     <legend class="flex items-center gap-2 px-2 font-black text-amber-200"><Swords class="h-5 w-5" /> Liquidation</legend>
                     <p class="text-sm text-violet-100/60">Ce qui arrive à l’équipe qui perd un duel de liquidation.</p>
                     <div class="mt-3 grid gap-3 sm:grid-cols-2">
@@ -158,7 +215,8 @@ const submit = () => form.post(route('games.store'));
                     <legend class="flex items-center gap-2 px-2 font-black text-amber-200"><Gamepad2 class="h-5 w-5" /> Jeux de la partie</legend>
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <p class="text-sm text-violet-100/60">
-                            {{ form.mini_game_type_ids.length }} / {{ mini_games.length }} jeux sélectionnés · seuls ces jeux seront tirés au sort.
+                            {{ selectedCount }} / {{ playableCount }} jeux sélectionnés · seuls ces jeux seront tirés au sort.
+                            <template v-if="playersMode"> Les jeux d’équipe ou de capitaines ne sont pas proposés en mode Joueurs.</template>
                         </p>
                         <div class="flex gap-2">
                             <button type="button" class="royal-button royal-button--ghost !px-3 !py-1.5 text-sm" @click="toggleAll(true)">
@@ -173,9 +231,16 @@ const submit = () => form.post(route('games.store'));
                         <label
                             v-for="game in mini_games"
                             :key="game.id"
-                            class="flex cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-2.5"
+                            class="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-2.5"
+                            :class="playable(game) ? 'cursor-pointer' : 'cursor-not-allowed opacity-40'"
                         >
-                            <input v-model="form.mini_game_type_ids" type="checkbox" :value="game.id" class="h-5 w-5 accent-amber-400" />
+                            <input
+                                v-model="form.mini_game_type_ids"
+                                type="checkbox"
+                                :value="game.id"
+                                :disabled="!playable(game)"
+                                class="h-5 w-5 accent-amber-400"
+                            />
                             <img v-if="game.cover_image" :src="game.cover_image" alt="" class="h-9 w-12 rounded-lg object-cover" />
                             <span class="text-sm font-bold">{{ game.name }}</span>
                         </label>
@@ -188,7 +253,7 @@ const submit = () => form.post(route('games.store'));
                     <button
                         type="submit"
                         class="royal-button royal-button--gold w-full gap-2 sm:w-auto"
-                        :disabled="form.processing || form.mini_game_type_ids.length === 0"
+                        :disabled="form.processing || selectedCount === 0"
                     >
                         <Sparkles class="h-5 w-5" /> {{ form.processing ? 'Ouverture…' : 'Ouvrir le lobby' }}
                     </button>

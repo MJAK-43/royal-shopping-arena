@@ -33,6 +33,11 @@ class PowerCardCatalogSeeder extends Seeder
             ['coup_detat', "Coup d'État", "Prend le contrôle de la distribution d'une autre équipe.", 2500, 1, 'selection', ['store_distribution'], 'none', true, false],
             ['royal_shield', 'Bouclier Royal', 'Annule une carte hostile visant directement sa propre équipe.', 1100, 2, 'counter', ['reaction'], 'team', false, true],
             ['royal_intervention', 'Intervention Royale', 'Annule une carte hostile visant une autre équipe.', 1400, 2, 'counter', ['reaction'], 'team', false, true],
+            // The cards of the Players mode only (no copy in the conquest of the mall: its deck is unchanged).
+            ['royal_treasure', 'Trésor Royal', 'Votre équipe reçoit 300 points.', 700, 0, 'point_transfer', ['any'], 'none', false, false],
+            ['royal_curse', 'Malédiction Royale', "Fait perdre 300 points à une équipe adverse.", 900, 0, 'point_transfer', ['any'], 'team', true, false],
+            ['multiplier_x2', 'Multiplicateur ×2', "Double les points que vos joueurs gagnent pendant l'inauguration.", 900, 0, 'team_effect', ['inauguration'], 'none', false, false],
+            ['red_card', 'Carton Rouge', "Les points du meilleur joueur d'une équipe adverse ne comptent pas pour cette inauguration.", 1000, 0, 'team_effect', ['inauguration'], 'team', true, false],
         ];
 
         foreach ($cards as [$key, $name, $description, $price, $stock, $handler, $windows, $targetMode, $hostile, $counter]) {

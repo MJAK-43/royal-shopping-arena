@@ -3,6 +3,7 @@
 namespace App\Domain\Games\CardEffects;
 
 use App\Domain\Games\AdjustTeamPoints;
+use App\Domain\Games\PlayersMode;
 use App\Models\CardActivation;
 use App\Models\Team;
 
@@ -15,6 +16,11 @@ final class PointCardEffect implements CardEffect
         $activation->loadMissing('instance.stock.definition', 'sourceTeam');
         $key = $activation->instance->stock->definition->key;
         $source = $activation->sourceTeam;
+        if ($key === 'royal_treasure') {
+            $this->points->handle($source, PlayersMode::TREASURE_POINTS, 'card_royal_treasure', "card:{$activation->id}:treasure");
+
+            return ['points_gained' => PlayersMode::TREASURE_POINTS];
+        }
         $targets = Team::query()->where('game_session_id', $activation->game_session_id)
             ->whereIn('id', $activation->target_team_ids ?? [])->lockForUpdate()->get();
         if ($key === 'royal_tax') {
@@ -38,6 +44,16 @@ final class PointCardEffect implements CardEffect
                 'royal_tax' => min(100, (int) $target->points),
                 default => 0,
             };
+            if ($key === 'royal_curse') {
+                // The points are lost, nobody receives them (the cursed team is the attacker when the curse is returned).
+                $cursed = in_array($target->id, $reflectedTeamIds, true) ? $source : $target;
+                $lost = min(PlayersMode::CURSE_POINTS, (int) $cursed->fresh()->points);
+                if ($lost > 0) {
+                    $this->points->handle($cursed, -$lost, 'card_royal_curse', "card:{$activation->id}:curse:{$cursed->id}");
+                }
+
+                return ['points_lost' => $lost, 'cursed_team_id' => $cursed->id];
+            }
             if ($key === 'royal_exchange') {
                 $sourcePoints = (int) $source->fresh()->points;
                 $targetPoints = (int) $target->fresh()->points;

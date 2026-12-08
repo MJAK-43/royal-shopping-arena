@@ -6,7 +6,7 @@ import { prefersReducedMotion } from '@/lib/effects';
 import { countUp, landIn, punch, shake, shockwave, sparks } from '@/lib/motion';
 
 type Side = { name: string; color: string; avatar?: string | null };
-export type LiquidationOutcome = 'eliminated' | 'bankrupt' | 'saved';
+export type LiquidationOutcome = 'eliminated' | 'bankrupt' | 'saved' | 'player';
 
 /**
  * The end of a liquidation duel on the main screen, in four beats (about five seconds, a click closes it):
@@ -72,7 +72,7 @@ onBeforeUnmount(() => timers.forEach((timer) => clearTimeout(timer)));
 
 const loserMood = computed<CharacterMood>(() => {
     if (step.value < 2) return 'attack';
-    return { eliminated: 'eliminated', bankrupt: 'sad', saved: 'shield' }[props.outcome] as CharacterMood;
+    return { eliminated: 'eliminated', bankrupt: 'sad', saved: 'shield', player: 'sad' }[props.outcome] as CharacterMood;
 });
 const verdict = computed(
     () =>
@@ -80,6 +80,8 @@ const verdict = computed(
             eliminated: `${props.loser.name} est éliminée`,
             bankrupt: `${props.loser.name} fait faillite et reste en jeu`,
             saved: `${props.loser.name} est sauvée par l’Ange Gardien`,
+            // Players mode: both players stay in their team; the loser's points of the round change sides.
+            player: `${props.loser.name} perd ses points de la manche`,
         })[props.outcome],
 );
 const loot = computed(() => [
@@ -157,7 +159,8 @@ const loot = computed(() => [
                     {{ verdict }}
                 </p>
                 <p class="mt-3 text-sm text-violet-100/60">
-                    {{ points }} points et {{ stores }} boutique{{ stores > 1 ? 's' : '' }} passent à {{ winner.name }}
+                    <template v-if="outcome === 'player'">{{ points }} points passent à l’équipe de {{ winner.name }}</template>
+                    <template v-else>{{ points }} points et {{ stores }} boutique{{ stores > 1 ? 's' : '' }} passent à {{ winner.name }}</template>
                 </p>
             </div>
         </div>
