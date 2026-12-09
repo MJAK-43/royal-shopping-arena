@@ -3,13 +3,20 @@
 namespace Tests\Feature;
 
 use App\Domain\Games\AdjustTeamPoints;
+use App\Domain\Games\GameRecap;
 use App\Domain\Games\LiquidationEngine;
+use App\Domain\Games\PlayerPerformance;
 use App\Enums\GamePhaseType;
 use App\Enums\GameStatus;
 use App\Enums\LiquidationStatus;
+use App\Enums\MiniGameStatus;
 use App\Events\GameStateChanged;
+use App\Models\Answer;
 use App\Models\GameSession;
 use App\Models\LiquidationMatch;
+use App\Models\MiniGameContent;
+use App\Models\MiniGameSession;
+use App\Models\MiniGameType;
 use App\Models\Participant;
 use App\Models\PlayerRoundScore;
 use App\Models\Team;
@@ -241,6 +248,61 @@ class PlayersModeTest extends TestCase
         $this->actingAs($organizer)->post(route('games.settings.update', $game), ['round_limit' => 6])->assertSessionHasNoErrors();
 
         $this->assertSame(6, $game->settings->fresh()->round_limit);
+    }
+
+    public function test_the_royal_pyramid_ranks_players_by_the_objects_they_placed_right(): void
+    {
+        ['game' => $game, 'players' => $players] = $this->startedGame();
+        $type = MiniGameType::query()->where('slug', 'royal_pyramid')->firstOrFail();
+        $content = MiniGameContent::query()->where('mini_game_type_id', $type->id)->firstOrFail();
+        $correct = collect(explode('|', (string) data_get($content->correct_answer, 'value')))->filter()->values();
+        $this->assertGreaterThan(3, $correct->count());
+        $round = $game->rounds()->where('number', $game->current_round)->firstOrFail();
+        $session = MiniGameSession::query()->create([
+            'game_session_id' => $game->id, 'game_round_id' => $round->id, 'mini_game_type_id' => $type->id,
+            'status' => MiniGameStatus::Completed, 'question_count' => 1, 'current_position' => 1, 'started_at' => now(), 'completed_at' => now(),
+        ]);
+        $session->usages()->create([
+            'game_session_id' => $game->id, 'game_round_id' => $round->id, 'mini_game_type_id' => $type->id,
+            'mini_game_content_id' => $content->id, 'position' => 1, 'presented_at' => now(),
+        ]);
+        // Nobody finds the whole pyramid: one player puts every object but one on its floor, another only two.
+        $wrong = fn (string $placement) => preg_replace_callback('/:(\d)$/', fn ($floor) => ':'.((int) $floor[1] === 4 ? 3 : (int) $floor[1] + 1), $placement);
+        $answers = [
+            0 => $correct->map(fn (string $placement, int $index) => $index === 0 ? $wrong($placement) : $placement),
+            2 => $correct->map(fn (string $placement, int $index) => $index < 2 ? $placement : $wrong($placement)),
+        ];
+        foreach ($answers as $index => $placements) {
+            Answer::query()->create([
+                'game_session_id' => $game->id, 'mini_game_session_id' => $session->id, 'mini_game_content_id' => $content->id,
+                'team_id' => $players[$index]['model']->team_id, 'participant_id' => $players[$index]['model']->id,
+                'answer' => ['value' => $placements->implode('|')], 'submitted_at' => now(),
+            ]);
+        }
+
+        $performance = app(PlayerPerformance::class)->measure($session, [$players[0]['model']->id, $players[2]['model']->id]);
+
+        $this->assertSame([0, $correct->count() - 1], array_slice($performance[$players[0]['model']->id], 0, 2));
+        $this->assertSame([0, 2], array_slice($performance[$players[2]['model']->id], 0, 2));
+    }
+
+    public function test_the_best_player_is_the_one_who_kept_the_most_points_for_their_team(): void
+    {
+        ['game' => $game, 'teams' => $teams, 'players' => $players] = $this->startedGame();
+        $round = $game->rounds()->where('number', $game->current_round)->firstOrFail();
+        // The first player scored the most, but a lost duel took all of it away.
+        foreach ([[0, 1, 300, 300], [2, 2, 200, 0], [4, 3, 100, 0]] as [$index, $position, $points, $transferred]) {
+            PlayerRoundScore::query()->create([
+                'game_session_id' => $game->id, 'game_round_id' => $round->id, 'participant_id' => $players[$index]['model']->id,
+                'team_id' => $players[$index]['model']->team_id, 'position' => $position, 'points' => $points, 'transferred' => $transferred,
+            ]);
+        }
+
+        $best = app(GameRecap::class)->build($game->fresh('settings'))['best_player'];
+
+        $this->assertSame($players[2]['model']->id, $best['id']);
+        $this->assertSame(200, $best['points']);
+        $this->assertSame($teams[1]->id, $best['team']['id']);
     }
 
     private function cookieName(GameSession $game): string

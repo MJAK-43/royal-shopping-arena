@@ -7,6 +7,7 @@ use App\Models\CardActivation;
 use App\Models\GameSession;
 use App\Models\MemoryGameAttempt;
 use App\Models\MiniGameSession;
+use App\Models\PlayerRoundScore;
 use App\Models\PointTransaction;
 use Illuminate\Support\Collection;
 
@@ -57,6 +58,9 @@ final class GameRecap
      */
     private function bestPlayer(GameSession $game): ?array
     {
+        if ($game->settings?->isPlayersMode()) {
+            return $this->bestScorer($game);
+        }
         $won = MiniGameSession::query()->where('game_session_id', $game->id)->whereNotNull('winner_team_id')->pluck('winner_team_id', 'id');
         $played = Answer::query()->where('game_session_id', $game->id)->get(['mini_game_session_id', 'participant_id', 'team_id'])
             ->map(fn ($answer) => [$answer->mini_game_session_id, $answer->participant_id, $answer->team_id])
@@ -81,6 +85,39 @@ final class GameRecap
             'team' => $best['player']->team?->only(['id', 'name', 'color']),
             'wins' => $best['wins'],
             'cards' => $best['cards'],
+        ];
+    }
+
+    /**
+     * The Players mode: the player who kept the most points for their team (the points they scored in the
+     * inaugurations, less those a lost duel took away), then the one who was first most often.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function bestScorer(GameSession $game): ?array
+    {
+        $best = PlayerRoundScore::query()->where('game_session_id', $game->id)->with('participant.team:id,name,color')->get()
+            ->groupBy('participant_id')
+            ->map(fn (Collection $scores) => [
+                'player' => $scores->first()->participant,
+                'points' => (int) $scores->sum(fn (PlayerRoundScore $score) => $score->points - $score->transferred),
+                'wins' => $scores->where('position', 1)->count(),
+            ])
+            ->filter(fn (array $row) => $row['player'] && $row['points'] > 0)
+            ->sort(fn (array $left, array $right) => [$right['points'], $right['wins'], $left['player']->id] <=> [$left['points'], $left['wins'], $right['player']->id])
+            ->first();
+        if (! $best) {
+            return null;
+        }
+
+        return [
+            'id' => $best['player']->id,
+            'nickname' => $best['player']->nickname,
+            'avatar' => $best['player']->avatar,
+            'team' => $best['player']->team?->only(['id', 'name', 'color']),
+            'wins' => $best['wins'],
+            'cards' => 0,
+            'points' => $best['points'],
         ];
     }
 

@@ -121,6 +121,20 @@ final class PlayerPerformance
                 $answers->sum(fn (Answer $answer) => $usageOf($answer)?->content ? $this->engine->baccalaureateScore($answer, $usageOf($answer)->content) : 0),
                 -$answers->sum($elapsed),
             ],
+            // The Royal pyramid: whole levels right first, then every object put on its right floor, then speed.
+            'royal_pyramid' => (function () use ($answers, $usageOf, $value, $elapsed) {
+                $levels = 0;
+                $placed = 0;
+                foreach ($answers as $answer) {
+                    $correct = $this->placements((string) data_get($usageOf($answer)?->content?->correct_answer, 'value', ''));
+                    $given = $this->placements($value($answer));
+                    $right = collect($correct)->filter(fn (string $floor, string $item) => ($given[$item] ?? null) === $floor)->count();
+                    $placed += $right;
+                    $levels += $correct !== [] && $right === count($correct) ? 1 : 0;
+                }
+
+                return [$levels, $placed, -$answers->sum($elapsed)];
+            })(),
             'extreme_wheel' => [(int) round($answers->sum(fn (Answer $answer) => (float) data_get($answer->answer, 'value', 0))), -$answers->sum($elapsed)],
             // Questions with one right answer (general knowledge, logic, suites, investigation, pyramid).
             default => (function () use ($answers, $usageOf, $elapsed) {
@@ -134,6 +148,20 @@ final class PlayerPerformance
                 return [$right->count(), -$right->sum($elapsed)];
             })(),
         };
+    }
+
+    /**
+     * The placements of a pyramid answer, "item:floor|item:floor", by item.
+     *
+     * @return array<string, string>
+     */
+    private function placements(string $value): array
+    {
+        return collect(explode('|', $value))->filter()->mapWithKeys(function (string $placement) {
+            [$item, $floor] = array_pad(explode(':', $placement, 2), 2, '');
+
+            return [trim($item) => trim($floor)];
+        })->all();
     }
 
     /**

@@ -12,6 +12,7 @@ export type Recap = {
         team: { id: number; name: string; color: string } | null;
         wins: number;
         cards: number;
+        points?: number;
     } | null;
     top_card: { key: string; name: string; count: number } | null;
     comeback: { team: { id: number; name: string; display_name: string; color: string }; from: number; to: number; rise: number } | null;
@@ -88,7 +89,12 @@ const share = async () => {
                     <PlayerAvatar :avatar="recap.best_player.avatar" size="lg" />
                     <div class="min-w-0">
                         <strong class="block truncate text-lg">{{ recap.best_player.nickname }}</strong>
-                        <small class="text-violet-100/60">
+                        <small v-if="recap.best_player.points !== undefined" class="text-violet-100/60">
+                            {{ recap.best_player.points }} pts gardés pour son équipe<template v-if="recap.best_player.wins">
+                                · {{ recap.best_player.wins }} fois 1er</template
+                            >
+                        </small>
+                        <small v-else class="text-violet-100/60">
                             {{ plural(recap.best_player.wins, 'victoire') }} d’épreuve · {{ plural(recap.best_player.cards, 'carte') }}
                         </small>
                     </div>

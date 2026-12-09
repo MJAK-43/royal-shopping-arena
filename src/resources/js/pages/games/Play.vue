@@ -2983,7 +2983,9 @@ onBeforeUnmount(() => {
                                         ? "L'organisateur peut lancer l'épreuve même si tout le monde n'est pas prêt."
                                         : phase_data.mini_game.type.slug === 'royal_duel'
                                           ? 'Les capitaines jouent pour leur équipe ; les cartes restent secrètes jusqu’au double dépôt.'
-                                          : "La majorité décide pour l'équipe. En cas d'égalité, la réponse du capitaine tranche."
+                                          : playersMode
+                                            ? 'Chaque joueur répond pour lui-même : il est classé seul et ses points vont à son équipe.'
+                                            : "La majorité décide pour l'équipe. En cas d'égalité, la réponse du capitaine tranche."
                                 }}
                             </p>
                         </template>
